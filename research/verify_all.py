@@ -67,6 +67,18 @@ def check_disclaimers(checks):
             "honesty.real_model_telemetry_used"],
         "claim_audit.json": ["n_claims", "gpu_tested",
                              "docs_without_disclaimer"],
+        "phase5_summary.json": ["kernels_all_pass", "n_kernels",
+                                "gpu_tested",
+                                "real_large_model_loaded",
+                                "weights_downloaded",
+                                "default_path_changed"],
+        "kernel_probe.json": ["all_pass", "bf16_is_lossy",
+                              "criterion_note"],
+        "p5_pipeline.json": ["kernel_self_consistency_pass",
+                             "quant_output_rel_l2_err",
+                             "weights_directly_usable"],
+        "gap_revision.json": ["n_full_cpu", "n_kernel_only",
+                              "n_need_real", "weights_directly_usable"],
     }
     for fn, paths in expect.items():
         p = os.path.join(OUT, fn)
@@ -153,6 +165,42 @@ def check_disclaimers(checks):
                         ps.get("gpu_tested") is False
                         and ps.get("weights_downloaded") is False
                         and ps.get("default_path_changed") is False))
+
+    # ---- 第五轮：P5 内核 ----
+    kp = json.load(open(os.path.join(OUT, "kernel_probe.json"),
+                        encoding="utf-8"))
+    checks.append(check("4 个适配内核与独立参考全部对上",
+                        kp.get("all_pass") is True
+                        and len(kp.get("rows", [])) >= 6,
+                        f"{len(kp.get('rows', []))} 条对拍"))
+    checks.append(check("BF16 如实标记为有损转换",
+                        kp.get("bf16_is_lossy") is True
+                        and kp.get("bf16_max_abs_err_vs_fp32", 0) > 0))
+    pl = json.load(open(os.path.join(OUT, "p5_pipeline.json"),
+                        encoding="utf-8"))
+    checks.append(check("合成链路自洽但量化有损被如实记录",
+                        pl.get("kernel_self_consistency_pass") is True
+                        and pl.get("quant_output_rel_l2_err", 0) > 0.05
+                        and pl.get("weights_directly_usable") is False))
+    gr = json.load(open(os.path.join(OUT, "gap_revision.json"),
+                        encoding="utf-8"))
+    checks.append(check("gap 三态计数自洽且未夸大",
+                        gr.get("n_full_cpu") == 2
+                        and gr.get("n_kernel_only") == 3
+                        and gr.get("n_need_real") == 5
+                        and gr.get("n_gaps") == 7
+                        and gr.get("weights_directly_usable") is False))
+    gm = open(os.path.join(OUT, "GPU_MIGRATION.md"),
+              encoding="utf-8").read()
+    checks.append(check("施工图 P5 状态已更新为部分推进",
+                        "部分推进" in gm
+                        and "内核写对了，端到端没做" in gm))
+    s5 = json.load(open(os.path.join(OUT, "phase5_summary.json"),
+                        encoding="utf-8"))
+    checks.append(check("第五轮标记未 GPU / 未下载权重 / 未改默认路径",
+                        s5.get("gpu_tested") is False
+                        and s5.get("weights_downloaded") is False
+                        and s5.get("default_path_changed") is False))
 
 
 def check_policy_parity(checks):
@@ -275,7 +323,8 @@ def write_index(result):
 python research/run_research.py     # 第一轮：trace 账本 + 六种策略 A/B
 python research/run_phase2.py       # 第二轮：门控 / 分组 / 全因子 / 偏移表
 python research/run_phase3.py       # 第四轮：命名适配 / trace 敏感性 / 声明审计
-python research/verify_all.py       # 收口：口径标记 + 同源 + 往返 + 接入层
+python research/run_phase5.py       # 第五轮：P5 计算图内核的 CPU 验证
+python research/verify_all.py       # 收口：口径标记 + 同源 + 往返 + 接入层 + 内核
 ```
 
 ## 第三、四轮
@@ -283,6 +332,7 @@ python research/verify_all.py       # 收口：口径标记 + 同源 + 往返 + 
 | 轮次 | 做了什么 | 结论 |
 |---|---|---|
 | 三（收口） | `--cache-policy` 接进运行时、`VictimSelector` 与离线同源、偏移表端到端重建 | 5/5 同源；默认 lru 未改；抓到 2 个真 bug |
+| 五（P5 内核） | 4 个适配内核（BF16 / 分组 int4 含 zero / SwiGLU / RoPE）与独立参考对拍，合成 Qwen3 链路 | 全部对上；但量化相对 L2 误差 0.2279，**有损**；7 项 gap 仍 5 项需真实权重+GPU |
 | 四（接入层） | 4 套主流 MoE 命名适配、外部 trace 导入与敏感性、全仓声明审计、**GPU 迁移施工图** | **名字能解析 ≠ 权重能直接用**（7 项 gap，CPU 仅可验 2 项）；上一轮「策略收益有限」是**负载依赖**结论；4 份旧报告补齐 0.1α 口径头 |
 
 第四轮产物：`name_probe/naming_report.json`、
@@ -307,7 +357,9 @@ P4（真实权重 + GPU + 同口径基线）与 P5（SwiGLU / 真实反量化 / 
 | `name_probe/naming_report.json` | 4 套主流 MoE 命名 + 语义 gap | 名字映射解决但权重不可直接用 |
 | `trace_sensitivity/sensitivity_report.json` | 4 套合成 trace 回放 | 策略结论负载依赖（高倾斜下 +14.93pp） |
 | `claim_audit.json` / `.md` | 14 条历史表述的口径登记 | 4 份旧报告已补 0.1α 头 |
-| `GPU_MIGRATION.md` | E1–E9 可执行施工图 | **全部尚未执行**，P4/P5 是硬门槛 |
+| `kernel_probe.json` / `p5_pipeline.json` | 4 个适配内核对拍 + 合成链路 | 内核写对了，端到端没做 |
+| `gap_revision.json` | 7 项 gap 三态修订 | 2 完整可验 / 3 仅内核 / 5 需真实权重+GPU |
+| `GPU_MIGRATION.md` | E1–E9 可执行施工图 | **全部尚未执行**；P5 已部分推进到「内核写对了」 |
 | `verify_all.json` | 本页自检结果 | 见下 |
 
 ## 收口自检
@@ -326,6 +378,8 @@ P4（真实权重 + GPU + 同口径基线）与 P5（SwiGLU / 真实反量化 / 
 - 预取注入延迟是解析式仿真，不是设备实测；
 - 4 套命名约定只用**合成的零权重假头部**验证，未下载任何真实 checkpoint；
 - 4 套敏感性 trace 全是**合成**，不是真实模型 router 遥测；
+- 第五轮 4 个内核与合成链路用的是**随机合成权重**，只证明内核逻辑写对，
+  不证明真实 checkpoint 可加载（真实 GPTQ actorder / 共享专家 / MLA / tokenizer 未对齐）；
 - 报告第十一章列出的 9 类结论，全部必须等真实 GPU + 真实权重
   （见 `GPU_MIGRATION.md` 的 E1–E9 与 P4/P5 门槛）。
 

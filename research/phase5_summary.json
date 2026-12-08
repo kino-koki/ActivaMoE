@@ -1,0 +1,20 @@
+{
+  "round": 5,
+  "focus": "P5 计算图内核的 CPU 侧可验证部分",
+  "kernels_all_pass": true,
+  "n_kernels": 6,
+  "pipeline_self_consistency_pass": true,
+  "quant_rel_l2_err": 0.227924,
+  "gap": {
+    "n_full_cpu": 2,
+    "n_kernel_only": 3,
+    "n_need_real": 5,
+    "weights_directly_usable": false,
+    "headline": "P5 从「完全未做」推进到「4 个内核在合成数据上写对了」；但 7 项 gap 里只有 2 项完整 CPU 可验、3 项仅内核可验，**5 项仍需真实权重 + GPU 做端到端对齐**。真实 GPTQ actorder、共享专家路由、MLA/GQA、tokenizer 都没碰。"
+  },
+  "gpu_tested": false,
+  "real_large_model_loaded": false,
+  "weights_downloaded": false,
+  "default_path_changed": false,
+  "category": "(c) 合成随机权重上的内核实现自检"
+}

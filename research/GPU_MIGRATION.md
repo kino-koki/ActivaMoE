@@ -14,12 +14,35 @@
 | P2 | 加载器抽象在 CPU 上通过一致性测试 | ✅ 已完成 | 偏移表重建：分片逐字节相同、三后端 3/3 |
 | P3 | 命名适配 + 语义 gap 清单 | ✅ 本轮完成 | `research/name_probe/naming_report.json` 4/4 |
 | P4 | 真实权重 + 可用 GPU + 同口径基线系统 | ❌ **未满足** | 需要外部资源 |
-| P5 | 专家前向改为 SwiGLU / 真实量化反量化 / RoPE | ❌ **未满足** | 见 G1–G6 |
+| P5 | 专家前向改为 SwiGLU / 真实量化反量化 / RoPE | ⚠️ **部分推进**：4 个内核在合成数据上 CPU 验过；**端到端仍未满足** | `python research/run_phase5.py`，见下《P5 内核》 |
 
 **P4 / P5 是硬门槛**。在它们到位前，任何「GPU 加速比」都是编造。
 尤其注意 `naming.py` 的结论：**能解析出 `(层,专家)` 偏移表 ≠ 能加载
-真实 MoE 权重**；7 项语义 gap 里只有 2 项在 CPU 侧可验，5 项必须配合
-真实权重与 GPU。
+真实 MoE 权重**。
+
+### P5 内核：CPU 侧已验到哪一步（第五轮）
+
+`activamoe/kernels.py` + `python research/run_phase5.py` 把 P5 里
+**内核逻辑本身**在合成随机权重上验实了，每个都与独立手写参考对拍：
+
+| 内核 | 对拍结果 | 覆盖 gap |
+|---|---|---|
+| `f32_to_bf16` / `bf16_to_f32`（RTN 位操作） | 位级再编码完全一致 | G7 |
+| `group_int4_dequantize`（group_size + zero + scale + nibble 交错） | 0 误差 | G3 的逻辑部分 |
+| `swiglu_ffn`（SiLU(gate)⊙up→down） | ≤ 4.5e-8 | G1 的逻辑部分 |
+| `rope`（rotate_half，pos=0/7/31） | ≤ 1.5e-7 | G6 的逻辑部分 |
+
+合成 Qwen3 风格链路跑通，但**量化输出相对 L2 误差 0.2279**
+（group_size 4→16 时元数据从 1024B 降到 256B、误差从 0.175 升到
+0.279）——有损，不是「量化无损」。BF16 再叠加 6.3e-4 输出误差。
+
+**关键限定**：7 项 gap 现在是三态——**2 项完整 CPU 可验**（G2/G7）、
+**3 项仅内核 CPU 可验**（G1/G3/G6）、**5 项仍需真实权重 + GPU 做端到端
+对齐**（G1/G3/G4/G5/G6）。真实 GPTQ 的 actorder、scale/zero 排布、
+共享专家路由、MLA/GQA、tokenizer 一个都没碰；
+`weights_directly_usable` 仍是 **False**，内核也**没有接入默认推理路径**。
+
+所以 P5 的准确状态是「**内核写对了，端到端没做**」，不是「已完成」。
 
 ## 1. 最小硬件 / 软件配置（建议，不是已拥有）
 

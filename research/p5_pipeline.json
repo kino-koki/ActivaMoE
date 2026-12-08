@@ -1,0 +1,50 @@
+{
+  "config": {
+    "d": 16,
+    "ff": 32,
+    "group_size": 8,
+    "seed": 11,
+    "synthetic": true
+  },
+  "kernel_self_consistency_max_abs_err": 5.21540641784668e-08,
+  "kernel_self_consistency_pass": true,
+  "quant_output_max_abs_err": 0.0628560483455658,
+  "quant_output_rel_l2_err": 0.227924,
+  "weight_max_abs_err": {
+    "gate": 0.063946,
+    "up": 0.058543,
+    "down": 0.060159
+  },
+  "bf16_output_max_abs_err": 0.0006292015314102173,
+  "bf16_weight_max_abs_err": {
+    "gate": 0.00177,
+    "up": 0.001945,
+    "down": 0.001883
+  },
+  "group_size_curve": [
+    {
+      "group_size": 4,
+      "n_groups_per_col": 4,
+      "scale_bytes": 1024,
+      "output_max_abs_err": 0.05108170211315155,
+      "output_rel_l2_err": 0.17521129548549652
+    },
+    {
+      "group_size": 8,
+      "n_groups_per_col": 2,
+      "scale_bytes": 512,
+      "output_max_abs_err": 0.0628560483455658,
+      "output_rel_l2_err": 0.22792425751686096
+    },
+    {
+      "group_size": 16,
+      "n_groups_per_col": 1,
+      "scale_bytes": 256,
+      "output_max_abs_err": 0.0683358758687973,
+      "output_rel_l2_err": 0.27920565009117126
+    }
+  ],
+  "negative_finding": "分组 int4 是有损的：输出相对 L2 误差随 group_size 增大而上升，同时 scale/zero 元数据字节数下降；省字节与保精度是硬权衡。BF16 往返再叠加一层误差。这些都不是「量化无损」的证据。",
+  "weights_directly_usable": false,
+  "scope": "合成随机权重；未下载/加载任何真实 checkpoint；未接入默认推理路径；无 GPU"
+}

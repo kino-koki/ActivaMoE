@@ -1,0 +1,100 @@
+{
+  "entries": [
+    {
+      "id": "G1",
+      "item": "FFN 计算图",
+      "was": "必须真实 GPU + 权重",
+      "now": "SwiGLU 前向内核 CPU 可验（合成数据）；接入真实模型仍需改写 runtime._step 并用真权重对齐",
+      "kernel": "swiglu_ffn",
+      "cpu_kernel_verified": true,
+      "cpu_end_to_end_verifiable": false,
+      "requires_real_weights": true
+    },
+    {
+      "id": "G2",
+      "item": "bias",
+      "was": "保持原状态",
+      "now": "低：缺项补零即可，但要写进适配层契约",
+      "kernel": null,
+      "cpu_kernel_verified": false,
+      "cpu_end_to_end_verifiable": true,
+      "requires_real_weights": false
+    },
+    {
+      "id": "G3",
+      "item": "量化打包",
+      "was": "必须真实 GPU + 权重",
+      "now": "分组 int4（含 zero/scale/group_size）反量化内核 CPU 可验；真实 GPTQ actorder / 打包顺序仍未对齐",
+      "kernel": "group_int4_dequantize",
+      "cpu_kernel_verified": true,
+      "cpu_end_to_end_verifiable": false,
+      "requires_real_weights": true
+    },
+    {
+      "id": "G4",
+      "item": "共享专家",
+      "was": "保持原状态",
+      "now": "中：改变路由局部性与缓存命中；文献已证共享专家会拉低路由一致性",
+      "kernel": null,
+      "cpu_kernel_verified": false,
+      "cpu_end_to_end_verifiable": false,
+      "requires_real_weights": true
+    },
+    {
+      "id": "G5",
+      "item": "router 结构",
+      "was": "保持原状态",
+      "now": "中：激活集合不同，缓存/预取结论不可直接迁移",
+      "kernel": null,
+      "cpu_kernel_verified": false,
+      "cpu_end_to_end_verifiable": false,
+      "requires_real_weights": true
+    },
+    {
+      "id": "G6",
+      "item": "注意力与位置编码",
+      "was": "必须真实 GPU + 权重",
+      "now": "RoPE rotate_half 内核 CPU 可验；MLA / GQA / KV cache 语义与绝对位置表替换仍未做",
+      "kernel": "rope",
+      "cpu_kernel_verified": true,
+      "cpu_end_to_end_verifiable": false,
+      "requires_real_weights": true
+    },
+    {
+      "id": "G7",
+      "item": "张量命名与 dtype",
+      "was": "本模块解决",
+      "now": "命名解析 + BF16 位级往返 CPU 可验",
+      "kernel": "f32_to_bf16 / bf16_to_f32",
+      "cpu_kernel_verified": true,
+      "cpu_end_to_end_verifiable": true,
+      "requires_real_weights": false
+    }
+  ],
+  "full_cpu_verifiable": [
+    "G2",
+    "G7"
+  ],
+  "kernel_only_cpu_verifiable": [
+    "G1",
+    "G3",
+    "G6"
+  ],
+  "still_requires_real_weights_gpu": [
+    "G1",
+    "G3",
+    "G6",
+    "G4",
+    "G5"
+  ],
+  "n_gaps": 7,
+  "n_full_cpu": 2,
+  "n_kernel_only": 3,
+  "n_need_real": 5,
+  "weights_directly_usable": false,
+  "headline": "P5 从「完全未做」推进到「4 个内核在合成数据上写对了」；但 7 项 gap 里只有 2 项完整 CPU 可验、3 项仅内核可验，**5 项仍需真实权重 + GPU 做端到端对齐**。真实 GPTQ actorder、共享专家路由、MLA/GQA、tokenizer 都没碰。",
+  "gpu_tested": false,
+  "real_large_model_loaded": false,
+  "weights_downloaded": false,
+  "default_path_changed": false
+}

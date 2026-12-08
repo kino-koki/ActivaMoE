@@ -1,0 +1,62 @@
+{
+  "rows": [
+    {
+      "kernel": "bf16_rtn",
+      "max_abs_err": 0.013669967651367188,
+      "rel_l2_err": 0.0018200326012447476,
+      "bit_exact_reencode": true,
+      "criterion": "bit_exact_reencode（BF16 本身有损，不能要求与 fp32 原值相等）",
+      "pass": true,
+      "reference": "位操作 RTN vs 原位再编码"
+    },
+    {
+      "kernel": "group_int4_dequant",
+      "max_abs_err": 0.0,
+      "bit_exact_reencode": true,
+      "reference": "逐组 (q-zero)*scale 定义展开",
+      "criterion": "max_abs_err < 2e-5（对独立参考）",
+      "pass": true
+    },
+    {
+      "kernel": "swiglu_ffn",
+      "max_abs_err": 4.470348358154297e-08,
+      "bit_exact_reencode": false,
+      "reference": "独立逐元素三重循环",
+      "criterion": "max_abs_err < 2e-5（对独立参考）",
+      "pass": true
+    },
+    {
+      "kernel": "rope_pos0",
+      "max_abs_err": 0.0,
+      "bit_exact_reencode": true,
+      "reference": "复数乘法 rotate_half",
+      "criterion": "max_abs_err < 2e-5（对独立参考）",
+      "pass": true
+    },
+    {
+      "kernel": "rope_pos7",
+      "max_abs_err": 5.960464477539063e-08,
+      "bit_exact_reencode": false,
+      "reference": "复数乘法 rotate_half",
+      "criterion": "max_abs_err < 2e-5（对独立参考）",
+      "pass": true
+    },
+    {
+      "kernel": "rope_pos31",
+      "max_abs_err": 1.4901161193847656e-07,
+      "bit_exact_reencode": false,
+      "reference": "复数乘法 rotate_half",
+      "criterion": "max_abs_err < 2e-5（对独立参考）",
+      "pass": true
+    }
+  ],
+  "all_pass": true,
+  "max_err_overall": 0.013669967651367188,
+  "bf16_is_lossy": true,
+  "bf16_max_abs_err_vs_fp32": 0.013669967651367188,
+  "criterion_note": "BF16 往返按「位级再编码一致」判定；用与 fp32 原值的误差去判会误判为失败——那是量化本身的损失，不是实现 bug。第一版探针正是踩了这个口径错误，已修。",
+  "synthetic_data_only": true,
+  "gpu_tested": false,
+  "real_large_model_loaded": false,
+  "honesty": "这只证明 4 个**内核实现**在合成数据上写对了。真实 GPTQ 的 actorder / scale 排布 / zero 类型、真实 BF16 张量布局、共享专家路由、RoPE 变体、tokenizer 都未对齐；`weights_directly_usable` 仍为 False。本模块不接入默认推理路径。"
+}

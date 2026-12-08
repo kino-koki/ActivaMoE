@@ -1043,5 +1043,86 @@
     "real_large_model_loaded": false,
     "production_ready": false,
     "cpu_side_status": "机制+接入层+一致性全部收口；剩余仅 P4/P5 硬件门槛"
+  },
+  "round13_p5_kernels": {
+    "trigger": "继续完善：把 P5 计算图门槛里内核逻辑在 CPU 侧验实",
+    "version_unchanged": "0.1α (0.1a0)",
+    "default_path_behavior_unchanged": true,
+    "new_modules": [
+      "activamoe/kernels.py",
+      "research/run_phase5.py"
+    ],
+    "kernels": {
+      "f32_to_bf16/bf16_to_f32": "RTN 位操作，位级再编码完全一致",
+      "group_int4_dequantize": "group_size + zero + scale + nibble 交错，与逐组定义展开 0 误差",
+      "swiglu_ffn": "SiLU(gate)⊙up→down，与独立三重循环参考 max err 4.47e-8",
+      "rope": "rotate_half pos=0/7/31，与复数乘法参考 max err 1.49e-7",
+      "all_pass": true,
+      "n_probe_rows": 6,
+      "bf16_lossy": true,
+      "bf16_max_abs_err_vs_fp32": 0.01367,
+      "criterion_bug_fixed": "第一版用「与 fp32 原值误差<2e-5」判 BF16，误判失败；改为按位级再编码一致判定，有损误差单列"
+    },
+    "synthetic_pipeline": {
+      "config": "d=16 ff=32 group_size=8 seed=11，合成随机权重",
+      "kernel_self_consistency_max_abs_err": 5.215e-08,
+      "pass": true,
+      "quant_output_rel_l2_err": 0.227924,
+      "bf16_output_max_abs_err": 0.000629,
+      "group_size_curve": [
+        {
+          "gs": 4,
+          "scale_bytes": 1024,
+          "rel_l2": 0.17521
+        },
+        {
+          "gs": 8,
+          "scale_bytes": 512,
+          "rel_l2": 0.22792
+        },
+        {
+          "gs": 16,
+          "scale_bytes": 256,
+          "rel_l2": 0.27921
+        }
+      ],
+      "negative_finding": "省元数据字节与保精度是硬权衡；量化有损，合成链路能跑通 ≠ 精度可用"
+    },
+    "gap_revision": {
+      "three_state": "2 完整 CPU 可验(G2/G7) / 3 仅内核 CPU 可验(G1/G3/G6) / 5 仍需真实权重+GPU(G1/G3/G4/G5/G6)",
+      "n_full_cpu": 2,
+      "n_kernel_only": 3,
+      "n_need_real": 5,
+      "n_gaps": 7,
+      "weights_directly_usable": false,
+      "count_bug_fixed": "第一版重复 append 导致计数 4/6/10 超出总数 7，已修",
+      "p5_status": "从「完全未做」推进到「内核写对了，端到端没做」，不是已完成；GPU_MIGRATION.md P5 行已更新"
+    },
+    "selfcheck": {
+      "verify_all": "41/41",
+      "product": "70/70",
+      "framework": "52/52",
+      "single": "48/48",
+      "quant_three_backends": "48/48 each",
+      "pool_2w": "24/24",
+      "pool_3w": "24/24"
+    },
+    "gpu_tested": false,
+    "real_large_model_loaded": false,
+    "weights_downloaded": false,
+    "production_ready": false,
+    "cpu_side_status": "P5 内核逻辑已验；P4/P5 端到端仍为硬门槛"
+  },
+  "test_environment_note": {
+    "runtime_dependency": "仅 numpy（wheel 为纯 Python，不依赖 torch/safetensors）",
+    "test_only_dependencies": [
+      "autograd",
+      "safetensors",
+      "requests",
+      "matplotlib"
+    ],
+    "observed": "本沙盒第三方包会在某些轮次被重置；本轮曾出现 autograd/safetensors 缺失导致主框架 47/52、产品自检未启动，重装后恢复 52/52 与 70/70",
+    "not_a_code_defect": true,
+    "repro": "python -m pip install autograd safetensors 后再跑主框架/产品自检"
   }
 }

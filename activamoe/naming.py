@@ -100,6 +100,21 @@ SEMANTIC_GAP = [
      "cpu_verifiable": True},
 ]
 
+# 第五轮修订：把「CPU 可验」拆成三态，避免把「内核写对了」夸大
+# 成「gap 已关闭」。权威版本见 research/gap_revision.json。
+_KERNEL_VERIFIED = {
+    "G1": "swiglu_ffn",
+    "G3": "group_int4_dequantize",
+    "G6": "rope",
+    "G7": "f32_to_bf16 / bf16_to_f32",
+}
+for _g in SEMANTIC_GAP:
+    _g["cpu_kernel_verified"] = _g["id"] in _KERNEL_VERIFIED
+    _g["kernel_name"] = _KERNEL_VERIFIED.get(_g["id"])
+    _g["cpu_end_to_end_verifiable"] = bool(_g["cpu_verifiable"])
+    _g["requires_real_weights_gpu"] = not bool(_g["cpu_verifiable"])
+
+
 
 # ---------------------------------------------------------------- 头部解析
 def read_header(path: str) -> dict:
@@ -204,6 +219,15 @@ def compatibility_report(parsed: dict) -> dict:
         "gap_total": len(SEMANTIC_GAP),
         "gap_cpu_verifiable_now": sum(1 for g in SEMANTIC_GAP
                                       if g["cpu_verifiable"]),
+        "gap_cpu_kernel_verified_now": sum(
+            1 for g in SEMANTIC_GAP if g.get("cpu_kernel_verified")),
+        "gap_requires_real_weights_gpu": sum(
+            1 for g in SEMANTIC_GAP
+            if g.get("requires_real_weights_gpu")),
+        "gap_three_state_note": (
+            "2 项完整 CPU 可验（G2/G7）、3 项仅内核 CPU 可验（G1/G3/G6）、"
+            "5 项仍需真实权重+GPU 端到端对齐（G1/G3/G4/G5/G6）。"
+            "内核正确 ≠ gap 关闭；权威三态见 research/gap_revision.json"),
         "conclusion": (
             "「能解析出 (层,专家) 偏移表」不等于「能加载真实 MoE 权重」。"
             "本原型当前前向是 GELU 两矩阵 + 绝对位置表 + 自研裸 int4，"

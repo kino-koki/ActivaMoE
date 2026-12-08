@@ -11,7 +11,8 @@
 python research/run_research.py     # 第一轮：trace 账本 + 六种策略 A/B
 python research/run_phase2.py       # 第二轮：门控 / 分组 / 全因子 / 偏移表
 python research/run_phase3.py       # 第四轮：命名适配 / trace 敏感性 / 声明审计
-python research/verify_all.py       # 收口：口径标记 + 同源 + 往返 + 接入层
+python research/run_phase5.py       # 第五轮：P5 计算图内核的 CPU 验证
+python research/verify_all.py       # 收口：口径标记 + 同源 + 往返 + 接入层 + 内核
 ```
 
 ## 第三、四轮
@@ -19,6 +20,7 @@ python research/verify_all.py       # 收口：口径标记 + 同源 + 往返 + 
 | 轮次 | 做了什么 | 结论 |
 |---|---|---|
 | 三（收口） | `--cache-policy` 接进运行时、`VictimSelector` 与离线同源、偏移表端到端重建 | 5/5 同源；默认 lru 未改；抓到 2 个真 bug |
+| 五（P5 内核） | 4 个适配内核（BF16 / 分组 int4 含 zero / SwiGLU / RoPE）与独立参考对拍，合成 Qwen3 链路 | 全部对上；但量化相对 L2 误差 0.2279，**有损**；7 项 gap 仍 5 项需真实权重+GPU |
 | 四（接入层） | 4 套主流 MoE 命名适配、外部 trace 导入与敏感性、全仓声明审计、**GPU 迁移施工图** | **名字能解析 ≠ 权重能直接用**（7 项 gap，CPU 仅可验 2 项）；上一轮「策略收益有限」是**负载依赖**结论；4 份旧报告补齐 0.1α 口径头 |
 
 第四轮产物：`name_probe/naming_report.json`、
@@ -43,12 +45,14 @@ P4（真实权重 + GPU + 同口径基线）与 P5（SwiGLU / 真实反量化 / 
 | `name_probe/naming_report.json` | 4 套主流 MoE 命名 + 语义 gap | 名字映射解决但权重不可直接用 |
 | `trace_sensitivity/sensitivity_report.json` | 4 套合成 trace 回放 | 策略结论负载依赖（高倾斜下 +14.93pp） |
 | `claim_audit.json` / `.md` | 14 条历史表述的口径登记 | 4 份旧报告已补 0.1α 头 |
-| `GPU_MIGRATION.md` | E1–E9 可执行施工图 | **全部尚未执行**，P4/P5 是硬门槛 |
+| `kernel_probe.json` / `p5_pipeline.json` | 4 个适配内核对拍 + 合成链路 | 内核写对了，端到端没做 |
+| `gap_revision.json` | 7 项 gap 三态修订 | 2 完整可验 / 3 仅内核 / 5 需真实权重+GPU |
+| `GPU_MIGRATION.md` | E1–E9 可执行施工图 | **全部尚未执行**；P5 已部分推进到「内核写对了」 |
 | `verify_all.json` | 本页自检结果 | 见下 |
 
 ## 收口自检
 
-- 检查项 **31/31** 通过
+- 检查项 **41/41** 通过
 - 运行时缓存与离线 A/B **同源**（`VictimSelector`），默认策略仍是 `lru`
 - `--cache-policy` / `--gemm-backend` 为可开关能力，**未改默认推理路径**
 
@@ -60,6 +64,8 @@ P4（真实权重 + GPU + 同口径基线）与 P5（SwiGLU / 真实反量化 / 
 - 预取注入延迟是解析式仿真，不是设备实测；
 - 4 套命名约定只用**合成的零权重假头部**验证，未下载任何真实 checkpoint；
 - 4 套敏感性 trace 全是**合成**，不是真实模型 router 遥测；
+- 第五轮 4 个内核与合成链路用的是**随机合成权重**，只证明内核逻辑写对，
+  不证明真实 checkpoint 可加载（真实 GPTQ actorder / 共享专家 / MLA / tokenizer 未对齐）；
 - 报告第十一章列出的 9 类结论，全部必须等真实 GPU + 真实权重
   （见 `GPU_MIGRATION.md` 的 E1–E9 与 P4/P5 门槛）。
 

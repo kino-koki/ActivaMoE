@@ -24,6 +24,12 @@ from .offsets import (parse_safetensors_header, build_expert_offset_table,
 from .naming import (CONVENTIONS, SEMANTIC_GAP, detect_convention,
                      parse_named_offsets, compatibility_report,
                      naming_report, read_header)
+from .kernels import (f32_to_bf16, bf16_to_f32, bf16_roundtrip,
+                      group_int4_quantize, group_int4_dequantize,
+                      silu, swiglu_ffn, swiglu_reference,
+                      rope, rope_reference,
+                      kernel_probe, synthetic_qwen3_pipeline,
+                      GAP_REVISION)
 from .trace_io import (TRACE_FORMAT, validate_trace, load_trace,
                        export_trace, synth_trace, locality_stats,
                        replay, sensitivity_report)

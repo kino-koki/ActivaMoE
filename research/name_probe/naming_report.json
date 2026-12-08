@@ -153,7 +153,11 @@
         "ours": "GELU 两矩阵 W1/b1/W2/b2",
         "theirs": "SwiGLU 三矩阵 gate/up/down（SiLU(gate) ⊙ up → down）",
         "impact": "致命：张量数量、形状、前向都不同，必须重写专家前向，不能只改名字映射",
-        "cpu_verifiable": false
+        "cpu_verifiable": false,
+        "cpu_kernel_verified": true,
+        "kernel_name": "swiglu_ffn",
+        "cpu_end_to_end_verifiable": false,
+        "requires_real_weights_gpu": true
       },
       {
         "id": "G2",
@@ -161,7 +165,11 @@
         "ours": "每个专家有 b1/b2",
         "theirs": "主流 MoE 专家通常无 bias",
         "impact": "低：缺项补零即可，但要写进适配层契约",
-        "cpu_verifiable": true
+        "cpu_verifiable": true,
+        "cpu_kernel_verified": false,
+        "kernel_name": null,
+        "cpu_end_to_end_verifiable": true,
+        "requires_real_weights_gpu": false
       },
       {
         "id": "G3",
@@ -169,7 +177,11 @@
         "ours": "自研 per-tensor/per-channel int8/int4 + scale，裸字节分片",
         "theirs": "GPTQ / AWQ / GGUF 的分组量化（group_size、zero point、交错 nibble、actorder）",
         "impact": "致命：字节布局不兼容，需按真实格式实现反量化内核",
-        "cpu_verifiable": false
+        "cpu_verifiable": false,
+        "cpu_kernel_verified": true,
+        "kernel_name": "group_int4_dequantize",
+        "cpu_end_to_end_verifiable": false,
+        "requires_real_weights_gpu": true
       },
       {
         "id": "G4",
@@ -177,7 +189,11 @@
         "ours": "无",
         "theirs": "Qwen3-MoE / DeepSeek 常含 shared_expert 恒定参与",
         "impact": "中：改变路由局部性与缓存命中；文献已证共享专家会拉低路由一致性",
-        "cpu_verifiable": false
+        "cpu_verifiable": false,
+        "cpu_kernel_verified": false,
+        "kernel_name": null,
+        "cpu_end_to_end_verifiable": false,
+        "requires_real_weights_gpu": true
       },
       {
         "id": "G5",
@@ -185,7 +201,11 @@
         "ours": "L{l}.router 单层线性 + top-k",
         "theirs": "gate.weight + e_score_correction_bias + norm/top-k 变体",
         "impact": "中：激活集合不同，缓存/预取结论不可直接迁移",
-        "cpu_verifiable": false
+        "cpu_verifiable": false,
+        "cpu_kernel_verified": false,
+        "kernel_name": null,
+        "cpu_end_to_end_verifiable": false,
+        "requires_real_weights_gpu": true
       },
       {
         "id": "G6",
@@ -193,7 +213,11 @@
         "ours": "绝对位置表 + 单层简化 attn",
         "theirs": "RoPE / MLA / GQA + KV cache 语义",
         "impact": "致命：会话等价性与窗口行为都不同",
-        "cpu_verifiable": false
+        "cpu_verifiable": false,
+        "cpu_kernel_verified": true,
+        "kernel_name": "rope",
+        "cpu_end_to_end_verifiable": false,
+        "requires_real_weights_gpu": true
       },
       {
         "id": "G7",
@@ -201,11 +225,18 @@
         "ours": "L0.E0.W1 / F32",
         "theirs": "model.layers.0... / BF16、F16、打包 int4",
         "impact": "**本模块解决这一项**；其余 G1–G6 仍未解决",
-        "cpu_verifiable": true
+        "cpu_verifiable": true,
+        "cpu_kernel_verified": true,
+        "kernel_name": "f32_to_bf16 / bf16_to_f32",
+        "cpu_end_to_end_verifiable": true,
+        "requires_real_weights_gpu": false
       }
     ],
     "gap_total": 7,
     "gap_cpu_verifiable_now": 2,
+    "gap_cpu_kernel_verified_now": 4,
+    "gap_requires_real_weights_gpu": 5,
+    "gap_three_state_note": "2 项完整 CPU 可验（G2/G7）、3 项仅内核 CPU 可验（G1/G3/G6）、5 项仍需真实权重+GPU 端到端对齐（G1/G3/G4/G5/G6）。内核正确 ≠ gap 关闭；权威三态见 research/gap_revision.json",
     "conclusion": "「能解析出 (层,专家) 偏移表」不等于「能加载真实 MoE 权重」。本原型当前前向是 GELU 两矩阵 + 绝对位置表 + 自研裸 int4，与主流 SwiGLU/BF16/GPTQ/RoPE 模型不兼容；需要重写专家前向、反量化内核与注意力，且这些必须配合真实权重与 GPU 才能验证。",
     "gpu_tested": false,
     "real_large_model_loaded": false,

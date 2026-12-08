@@ -51,6 +51,26 @@
       "detail": ""
     },
     {
+      "name": "phase5_summary.json 口径字段齐全",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "kernel_probe.json 口径字段齐全",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "p5_pipeline.json 口径字段齐全",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "gap_revision.json 口径字段齐全",
+      "ok": true,
+      "detail": ""
+    },
+    {
       "name": "预取实验标记为非性能结论",
       "ok": true,
       "detail": ""
@@ -126,6 +146,36 @@
       "detail": ""
     },
     {
+      "name": "4 个适配内核与独立参考全部对上",
+      "ok": true,
+      "detail": "6 条对拍"
+    },
+    {
+      "name": "BF16 如实标记为有损转换",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "合成链路自洽但量化有损被如实记录",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "gap 三态计数自洽且未夸大",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "施工图 P5 状态已更新为部分推进",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "第五轮标记未 GPU / 未下载权重 / 未改默认路径",
+      "ok": true,
+      "detail": ""
+    },
+    {
       "name": "运行时与离线策略同源（全部命中数相等）",
       "ok": true,
       "detail": "5/5"
@@ -156,8 +206,8 @@
       "detail": ""
     }
   ],
-  "passed": 31,
-  "total": 31,
+  "passed": 41,
+  "total": 41,
   "parity": [
     {
       "policy": "lru",
