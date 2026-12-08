@@ -96,12 +96,114 @@ SEMANTIC_GAP = [
      "cpu_verifiable": False},
     {"id": "G7", "item": "张量命名与 dtype", "ours": "L0.E0.W1 / F32",
      "theirs": "model.layers.0... / BF16、F16、打包 int4",
-     "impact": "**本模块解决这一项**；其余 G1–G6 仍未解决",
-     "cpu_verifiable": True},
+     "impact": "**部分解决**：旧分立格式可验；真实最新 transformers "
+               "用 3D 融合张量，旧约定 0 命中，本轮补了融合约定但"
+               "仍未用真实 checkpoint 验证。其余 G1–G6 仍未解决",
+     "cpu_verifiable": False},
 ]
 
+# 第七轮修订：与真实 transformers 建模源码核对后发现，最新实现把专家
+# 权重存成 3D 融合张量（mlp.experts.gate_up_proj / down_proj），
+# **没有 per-expert 独立名字**；旧 4 套约定在真实规范下 expert 命中 0。
+# 因此 G7 从「本模块解决」下调为「部分解决」。权威三态见
+# research/gap_revision_v7.json（v5 的 2/3/5 已过时）。
+_FUSED_REGEX = {
+    "gate_up": re.compile(
+        r"^model\.layers\.(\d+)\.mlp\.experts\.gate_up_proj$"),
+    "down": re.compile(
+        r"^model\.layers\.(\d+)\.mlp\.experts\.down_proj$"),
+    "router": re.compile(
+        r"^model\.layers\.(\d+)\.mlp\.gate\.weight$"),
+    "dense_mlp": re.compile(
+        r"^model\.layers\.(\d+)\.mlp\.(gate_proj|up_proj|down_proj)"
+        r"\.weight$"),
+}
+
+
+def parse_fused_offsets(path: str) -> dict:
+    """解析**真实最新 transformers** 的融合 3D 专家张量偏移表。
+
+    与 ``parse_named_offsets`` 不同：这里每个 `(层,专家)` 不是独立张量，
+    而是 ``gate_up_proj`` / ``down_proj`` 两个大张量里的一段切片。
+    返回每个专家的**字节区间**，供「只加载激活参数」直接 pread。
+
+    ``gate_up_proj`` shape (E, 2*ff, d) → 每专家 2*ff*d*itemsize 字节；
+    ``down_proj``   shape (E, d, ff)   → 每专家 d*ff*itemsize 字节。
+    """
+    from .kernels import f32_to_bf16  # noqa: F401  仅确认依赖可用
+    h = read_header(path)
+    itemsize_by_dt = {"BF16": 2, "F16": 2, "F32": 4, "U8": 1}
+    entries, errors = {}, []
+    gate_up, down, routers, dense_mlp = {}, {}, {}, []
+    for name, info in h["tensors"].items():
+        a, b = info["data_offsets"]
+        rec = {"name": name, "offset": a + h["data_start"],
+               "length": b - a, "shape": info["shape"],
+               "dtype": info["dtype"]}
+        m = _FUSED_REGEX["gate_up"].match(name)
+        if m:
+            gate_up[int(m.group(1))] = rec; continue
+        m = _FUSED_REGEX["down"].match(name)
+        if m:
+            down[int(m.group(1))] = rec; continue
+        m = _FUSED_REGEX["router"].match(name)
+        if m:
+            routers[int(m.group(1))] = rec; continue
+        m = _FUSED_REGEX["dense_mlp"].match(name)
+        if m:
+            dense_mlp.append(int(m.group(1))); continue
+
+    for l in sorted(set(gate_up) & set(down)):
+        gu, dn = gate_up[l], down[l]
+        if len(gu["shape"]) != 3 or len(dn["shape"]) != 3:
+            errors.append(f"L{l} 融合张量不是 3D: "
+                          f"{gu['shape']} / {dn['shape']}")
+            continue
+        E, twice_ff, d = gu["shape"]
+        E2, d2, ff = dn["shape"]
+        if (E, d) != (E2, d2) or twice_ff != 2 * ff:
+            errors.append(f"L{l} 融合 shape 不自洽: "
+                          f"gu={gu['shape']} dn={dn['shape']}")
+            continue
+        itemsize = itemsize_by_dt.get(gu["dtype"], 2)
+        gu_per = 2 * ff * d * itemsize
+        dn_per = d * ff * itemsize
+        for e in range(E):
+            entries[f"L{l}.E{e}"] = {
+                "layer": l, "expert": e,
+                "gate_up": [gu["offset"] + e * gu_per,
+                            gu["offset"] + (e + 1) * gu_per],
+                "down": [dn["offset"] + e * dn_per,
+                         dn["offset"] + (e + 1) * dn_per],
+                "bytes": gu_per + dn_per,
+                "n_reads": 2,
+                "dtype": gu["dtype"],
+            }
+    return {
+        "format": "hf-fused-moe-offset-table/v1",
+        "source": os.path.basename(path),
+        "data_start": h["data_start"],
+        "n_moe_layers": len(set(gate_up) & set(down)),
+        "moe_layers": sorted(set(gate_up) & set(down)),
+        "n_dense_mlp_layers": len(dense_mlp),
+        "n_routers": len(routers),
+        "n_expert_entries": len(entries),
+        "entries": entries,
+        "shapes": {"gate_up_proj": "[E, 2*ff, d]",
+                   "down_proj": "[E, d, ff]"},
+        "n_pread_per_expert": 2,
+        "integrity_errors": errors[:20],
+        "n_integrity_errors": len(errors),
+        "note": "真实最新 transformers 是 3D 融合张量；按需加载 = 从两个"
+                "不相邻张量各切一片，不是 1 个连续 slot。"
+                "本函数只读头部，不读权重数据区。",
+        "real_checkpoint_loaded": False,
+        "gpu_tested": False,
+    }
+
+
 # 第五轮修订：把「CPU 可验」拆成三态，避免把「内核写对了」夸大
-# 成「gap 已关闭」。权威版本见 research/gap_revision.json。
+# 成「gap 已关闭」。第七轮后权威版本见 research/gap_revision_v7.json。
 _KERNEL_VERIFIED = {
     "G1": "swiglu_ffn",
     "G3": "group_int4_dequantize",
@@ -112,7 +214,12 @@ for _g in SEMANTIC_GAP:
     _g["cpu_kernel_verified"] = _g["id"] in _KERNEL_VERIFIED
     _g["kernel_name"] = _KERNEL_VERIFIED.get(_g["id"])
     _g["cpu_end_to_end_verifiable"] = bool(_g["cpu_verifiable"])
-    _g["requires_real_weights_gpu"] = not bool(_g["cpu_verifiable"])
+    _g["requires_real_weights_gpu"] = True   # 第七轮：G7 也需真实文件验证
+    if _g["id"] == "G7":
+        _g["cpu_kernel_verified"] = True
+        _g["kernel_name"] = "parse_fused_offsets"
+        _g["real_spec_source"] = "GitHub raw transformers 建模源码"
+        _g["legacy_conventions_real_expert_hits"] = 0
 
 
 
@@ -225,9 +332,12 @@ def compatibility_report(parsed: dict) -> dict:
             1 for g in SEMANTIC_GAP
             if g.get("requires_real_weights_gpu")),
         "gap_three_state_note": (
-            "2 项完整 CPU 可验（G2/G7）、3 项仅内核 CPU 可验（G1/G3/G6）、"
-            "5 项仍需真实权重+GPU 端到端对齐（G1/G3/G4/G5/G6）。"
-            "内核正确 ≠ gap 关闭；权威三态见 research/gap_revision.json"),
+            "第七轮修订：1 项完整 CPU 可验（G2）、4 项仅内核/约定 CPU 可验"
+            "（G1/G3/G6/G7）、6 项仍需真实权重+GPU 端到端对齐"
+            "（G1/G3/G4/G5/G6/G7）。G7 已从『已解决』下调：真实最新"
+            " transformers 用 3D 融合张量，旧 4 套约定 expert 命中 0。"
+            "内核正确 ≠ gap 关闭；权威三态见 research/gap_revision_v7.json，"
+            "v5 的 2/3/5 已过时"),
         "conclusion": (
             "「能解析出 (层,专家) 偏移表」不等于「能加载真实 MoE 权重」。"
             "本原型当前前向是 GELU 两矩阵 + 绝对位置表 + 自研裸 int4，"

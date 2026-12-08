@@ -1,0 +1,30 @@
+{
+  "round": 7,
+  "focus": "与真实 HF 建模源码核对命名契约（不重复已否决机制）",
+  "spec_source": "GitHub raw transformers 建模源码",
+  "weights_download_attempted": true,
+  "weights_download_result": "403 policy_default_denied",
+  "real_checkpoint_loaded": false,
+  "legacy_expert_hits_on_real_names": 0,
+  "fused_expert_hits": 3,
+  "new_conventions_added": [
+    "qwen3moe_fused",
+    "mixtral_fused"
+  ],
+  "parse_fused_offsets_ok": true,
+  "n_pread_per_expert_fused": 2,
+  "sparse_layers_naive_overestimate": 7,
+  "gap_v7": {
+    "n_full_cpu": 1,
+    "n_kernel_only": 4,
+    "n_need_real": 6,
+    "counts_consistent": true
+  },
+  "p5_status": "内核写对了 + 合成链路闭环 + 真实建模源码契约核对；真实 checkpoint 端到端仍未做",
+  "gpu_tested": false,
+  "real_large_model_loaded": false,
+  "weights_downloaded": false,
+  "default_path_changed": false,
+  "weights_directly_usable": false,
+  "category": "(c) 公开源码静态核对 + 结构计算"
+}

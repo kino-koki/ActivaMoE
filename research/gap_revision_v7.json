@@ -1,0 +1,53 @@
+{
+  "revision": 7,
+  "supersedes": "gap_revision.json (v5: 2/3/5)",
+  "reason": "第七轮与真实 transformers 建模源码核对发现：最新实现把专家权重存成 3D 融合张量（mlp.experts.gate_up_proj / down_proj），没有 per-expert 独立名字；旧 4 套约定在真实规范下 **expert 命中 0**。此前『G7 已解决 / 4/4 自动识别全对』只是在自造假头部上成立，不能推广到真实 checkpoint。",
+  "g7_revision": {
+    "was": "完整 CPU 可验（本模块解决）",
+    "now": "仅内核/约定 CPU 可验 + 仍需真实 checkpoint 验证",
+    "legacy_conventions_real_expert_hits": 0,
+    "new_conventions_added": [
+      "qwen3moe_fused",
+      "mixtral_fused"
+    ],
+    "parse_fused_offsets_verified_on": "合成融合假头部（非真实权重）",
+    "real_spec_source": "GitHub raw transformers 建模源码",
+    "real_checkpoint_loaded": false
+  },
+  "three_state": {
+    "full_cpu_verifiable": [
+      "G2"
+    ],
+    "kernel_or_convention_only_cpu": [
+      "G1",
+      "G3",
+      "G6",
+      "G7"
+    ],
+    "only_real_weights_gpu_no_cpu_check": [
+      "G4",
+      "G5"
+    ],
+    "still_requires_real_weights_gpu": [
+      "G1",
+      "G3",
+      "G4",
+      "G5",
+      "G6",
+      "G7"
+    ],
+    "note": "前三类互斥（1+4+2=7）；第四类是重叠视图（含前两类中仍需真实权重对齐的项），不是独立分区"
+  },
+  "n_full_cpu": 1,
+  "n_kernel_only": 4,
+  "n_only_real": 2,
+  "n_need_real": 6,
+  "n_gaps": 7,
+  "counts_consistent": true,
+  "weights_directly_usable": false,
+  "headline": "P5/G7 的准确状态：内核写对了 + 合成计算图链路闭环 + 与真实建模源码核对过契约；但**真实 checkpoint 一个都没加载过**，且刚发现旧命名约定对真实融合格式 0 命中。7 项 gap 里 6 项仍需真实权重 + GPU 端到端对齐。",
+  "gpu_tested": false,
+  "real_large_model_loaded": false,
+  "weights_downloaded": false,
+  "default_path_changed": false
+}

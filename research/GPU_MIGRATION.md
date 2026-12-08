@@ -14,7 +14,7 @@
 | P2 | 加载器抽象在 CPU 上通过一致性测试 | ✅ 已完成 | 偏移表重建：分片逐字节相同、三后端 3/3 |
 | P3 | 命名适配 + 语义 gap 清单 | ✅ 本轮完成 | `research/name_probe/naming_report.json` 4/4 |
 | P4 | 真实权重 + 可用 GPU + 同口径基线系统 | ❌ **未满足** | 需要外部资源 |
-| P5 | 专家前向改为 SwiGLU / 真实量化反量化 / RoPE | ⚠️ **部分推进**：4 个内核 + **合成计算图链路**在 CPU 验过；**真实权重端到端仍未满足** | `python research/run_phase5.py` + `run_phase6.py`，见下两节 |
+| P5 | 专家前向改为 SwiGLU / 真实量化反量化 / RoPE | ⚠️ **部分推进**：4 个内核 + **合成计算图链路** + **真实建模源码契约核对**；**真实权重端到端仍未满足** | `run_phase5/6/7.py`，见下三节 |
 
 **P4 / P5 是硬门槛**。在它们到位前，任何「GPU 加速比」都是编造。
 尤其注意 `naming.py` 的结论：**能解析出 `(层,专家)` 偏移表 ≠ 能加载
@@ -36,10 +36,12 @@
 （group_size 4→16 时元数据从 1024B 降到 256B、误差从 0.175 升到
 0.279）——有损，不是「量化无损」。BF16 再叠加 6.3e-4 输出误差。
 
-**关键限定**：7 项 gap 现在是三态——**2 项完整 CPU 可验**（G2/G7）、
-**3 项仅内核 CPU 可验**（G1/G3/G6）、**5 项仍需真实权重 + GPU 做端到端
-对齐**（G1/G3/G4/G5/G6）。真实 GPTQ 的 actorder、scale/zero 排布、
-共享专家路由、MLA/GQA、tokenizer 一个都没碰；
+**关键限定（v5 状态，已被第七轮修订）**：当时写的是 2/3/5 三态。
+第七轮与真实 transformers 建模源码核对后发现 **G7 命名适配被高估**
+（旧约定对真实融合张量 0 命中），现已下调；权威三态见
+`research/gap_revision_v7.json`：**1 项完整 CPU 可验 / 4 项仅内核或
+约定 CPU 可验 / 6 项仍需真实权重 + GPU**。真实 GPTQ 的 actorder、
+scale/zero 排布、共享专家路由、MLA/GQA、tokenizer 一个都没碰；
 `weights_directly_usable` 仍是 **False**，内核也**没有接入默认推理路径**。
 
 所以 P5 的准确状态是「**内核写对了，端到端没做**」，不是「已完成」。
@@ -98,6 +100,51 @@
 
 **P5 现在准确说法**：内核写对了 + 合成计算图链路闭环，
 **真实权重端到端没做**。
+
+### 第七轮：与真实 HF 建模源码核对契约（挖出一个高估）
+
+前六轮的命名适配（含第四轮「4/4 自动识别全对」）**只用自己造的假头部**
+验证。本轮从 GitHub raw 取 `transformers` 的 Qwen3-MoE / Mixtral 建模
+源码做静态核对（`research/real_spec/source_manifest.json` 记了 URL 与
+关键行号；再次尝试下载真实 checkpoint 仍被沙盒出网策略 **403 拒绝**，
+所以这是**源码级**核对，不是权重文件验证）。
+
+**核心发现：真实最新实现根本没有 per-expert 独立张量名。**
+
+| 真实 state_dict | 形状 | 源码行 |
+|---|---|---|
+| `model.layers.{l}.mlp.experts.gate_up_proj` | `(E, 2*ff, d)` 3D 融合 | qwen3_moe L219 |
+| `model.layers.{l}.mlp.experts.down_proj` | `(E, d, ff)` 3D 融合 | L220 |
+| `model.layers.{l}.mlp.gate.weight` | `(E, d)` router | L257 |
+
+把旧 4 套约定对这组真实名字跑一遍：**expert 命中 0**（仅
+`qwen3moe_hf` 的 router 正则碰巧对上 1 处）。也就是说第四轮那句
+「名字映射解决」准确含义是「**我自定义/历史分立格式**可解析」，
+不能推广到真实 checkpoint —— **G7 从「已解决」下调为「部分解决」**。
+
+本轮补了 `qwen3moe_fused` / `mixtral_fused` 两套约定与
+`parse_fused_offsets()`（合成融合假头部验证：3 个 MoE 层、24 个专家
+条目、错误 0、每专家 2 次 pread）。由此得到三条结构结论：
+
+1. **I/O 模式不同**：融合格式下激活专家 e 不是「一个连续 slot」，而是
+   从 `gate_up_proj` 与 `down_proj` 两个**不相邻**大张量各切一片 →
+   **每专家至少 2 次 pread**。第六轮合成链路的「单连续 slot」是自定义
+   格式的便利，不是真实 HF 契约；缓存槽位与预取粒度要按「双张量切片」
+   重设。总字节数与分立格式相同，省的仍是驻留不是字节。
+2. **层数会被高估**：`decoder_sparse_step` / `mlp_only_layers` 决定哪些
+   层是 MoE（源码 L310-315）。12 层、step=2、mlp_only=[0,3] 时只有
+   **5 层** MoE，朴素 `max(layer_idx)+1` 会高估 7 层，进而高估槽位账。
+3. **共享专家编码为额外路由类**：`one_hot(..., num_classes=E+1)`，
+   `expert_idx == E` 时 Experts 模块内 `continue`（L231/237），
+   不是独立张量名。
+
+**gap 三态修订（v5 → v7）**：2/3/5 → **1/4/6**（互斥分类 1+4+2=7，
+第四类「需真实权重」是重叠视图）。7 项里 **6 项仍需真实权重 + GPU**
+端到端对齐。`research/gap_revision.json` 已标记为 historical。
+
+**边界**：规范来源是公开建模源码，不是权重文件；融合约定仍只用合成
+假头部验证；没有 GPU 实测、没有下载或加载真实大模型权重、默认推理
+路径未改。
 
 ## 1. 最小硬件 / 软件配置（建议，不是已拥有）
 

@@ -1309,3 +1309,47 @@ fp32 逐 token 一致率 100% / 25%（有共享时第 1 步分岔），如实记
 
 **结论**：不引入真实权重或 GPU，CPU 侧已产生不了新的实证结论；
 剩下只有 P4（卡 + 真权重 + 同口径基线）与 P5 端到端对接。
+
+---
+
+# 第十四轮（0.1α 源码核对）：命名约定对真实 transformers 契约的复核
+
+> 版本仍 **0.1α**（`0.1a0`）。**默认推理路径未改、没有 GPU 实测、
+> 没有下载或加载任何真实大模型权重**。一键复现
+> `python research/run_phase7.py`；施工图见
+> [research/GPU_MIGRATION.md](research/GPU_MIGRATION.md)。
+
+前六轮的命名适配**只用自己造的假头部验证**。本轮取 GitHub raw 上
+`transformers` 的 Qwen3-MoE / Mixtral / Qwen3MoeConfig 建模源码
+（Apache-2.0，来源与 19 条关键行摘录存于
+`research/real_spec/source_manifest.json`）；**再次尝试下载真实
+checkpoint 仍被沙盒出网策略 403 拒绝**，所以是源码级核对。
+
+**核心发现**：真实最新实现把专家权重存成 **3D 融合张量**
+`mlp.experts.gate_up_proj (E,2*ff,d)` 与 `mlp.experts.down_proj (E,d,ff)`，
+**没有 per-expert 独立名字**。把旧 4 套约定对真实 state_dict 名字跑一遍：
+**expert 命中 0**（仅 `qwen3moe_hf` 的 router 正则碰巧对上 1 处）。
+第四轮「4/4 自动识别全对 / G7 名字映射解决」只在自造假头部上成立，
+**G7 从「已解决」下调为「部分解决」**。
+
+新增 `qwen3moe_fused` / `mixtral_fused` 约定与 `parse_fused_offsets()`
+（合成融合假头部验证：3 MoE 层 / 24 专家条目 / 错误 0 / 每专家 2 次
+pread）。三条结构结论：
+
+- 融合格式下激活专家 = 两个**不相邻**大张量各切一片 → **每专家至少
+  2 次 pread**；第六轮「单连续 slot」是自定义格式便利，不是真实 HF
+  契约，缓存槽位与预取粒度要按双张量切片重设。
+- `decoder_sparse_step` / `mlp_only_layers` 决定 MoE 层：12 层 step=2
+  时只有 **5 层** MoE，朴素 `max(layer)+1` 高估 7 层。
+- 共享专家编码为 `one_hot(num_classes=E+1)` 的额外路由类，非独立张量名。
+
+**gap 三态修订 2/3/5 → 1/4/6**：v5 文件已标记 historical；v7 互斥
+分类 1 完整 CPU 可验 / 4 仅内核或约定 CPU 可验 / 2 直接需真实权重，
+重叠视图 **6 项仍需真实权重 + GPU**。
+
+回归：复现自检 **61/61**、产品 70/70、主框架 52/52、单进程 48/48、
+量化三后端各 48/48、池 2w/3w 各 24/24。
+
+**结论**：CPU 侧连「真实 HF 契约长什么样、我们此前假设差在哪」都
+写清了，并修正了一处持续三轮的高估。剩下只有真实 checkpoint 与 GPU；
+在此之前不写「可用」「超越」。

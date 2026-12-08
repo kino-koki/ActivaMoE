@@ -1191,5 +1191,68 @@
       "pool_3w": "24/24"
     },
     "cpu_side_status": "合成计算图链路闭环；剩余真实权重+GPU 端到端"
+  },
+  "round15_real_spec_check": {
+    "trigger": "继续完善：把命名约定拿去和真实 HF 建模源码核对（不做重复机制）",
+    "version_unchanged": "0.1α (0.1a0)",
+    "default_path_behavior_unchanged": true,
+    "new_modules": [
+      "activamoe/spec_check.py",
+      "research/run_phase7.py"
+    ],
+    "spec_source": {
+      "type": "GitHub raw 上的 transformers 公开建模源码（Apache-2.0）",
+      "files": [
+        "modeling_qwen3_moe.py",
+        "modeling_mixtral.py",
+        "configuration_qwen3_moe.py"
+      ],
+      "local_artifact": "research/real_spec/source_manifest.json（URL+关键行摘录，不提交第三方完整源码副本）",
+      "weights_download_attempted": true,
+      "weights_download_result": "403 policy_default_denied（huggingface.co / hf-mirror.com）",
+      "real_checkpoint_loaded": false,
+      "source_level": "源码级静态核对，非权重文件验证"
+    },
+    "core_finding": {
+      "real_state_dict": "model.layers.{l}.mlp.experts.gate_up_proj (E,2*ff,d) / down_proj (E,d,ff) —— 3D 融合，无 per-expert 独立名",
+      "legacy_conventions_expert_hits_on_real_names": 0,
+      "router_only_hit": 1,
+      "headline": "第四轮「4/4 自动识别全对 / G7 名字映射解决」只在自造假头部上成立；对真实最新 transformers 融合格式 expert 命中 0，G7 从「已解决」下调为「部分解决」",
+      "severity": "高估被抓到并修正，不是新功能"
+    },
+    "new_capabilities": {
+      "fused_conventions": [
+        "qwen3moe_fused",
+        "mixtral_fused"
+      ],
+      "parse_fused_offsets": "合成融合假头部验证：3 MoE 层 / 24 专家条目 / 错误 0 / 每专家 2 次 pread",
+      "fake_is_synthetic": true
+    },
+    "structural_findings": [
+      "融合格式下激活专家 = 两个不相邻大张量各切一片 → 每专家至少 2 次 pread；第六轮「单连续 slot」是自定义格式便利，不是真实 HF 契约",
+      "decoder_sparse_step / mlp_only_layers 决定 MoE 层；12 层 step=2 mlp_only=[0,3] 实测 5 层 MoE，朴素 max(layer)+1 高估 7 层",
+      "共享专家编码为 one_hot(num_classes=E+1) 的额外路由类，非独立张量名"
+    ],
+    "gap_revision": {
+      "v5": "2/3/5（已标记 historical，superseded_by=gap_revision_v7.json）",
+      "v7": "1 完整 CPU 可验(G2) / 4 仅内核或约定 CPU 可验(G1,G3,G6,G7) / 2 无任何 CPU 验证(G4,G5)；重叠视图 6 项仍需真实权重+GPU",
+      "mutually_exclusive": "1+4+2=7 自洽",
+      "n_need_real": 6,
+      "weights_directly_usable": false
+    },
+    "selfcheck": {
+      "verify_all": "61/61",
+      "product": "70/70",
+      "framework": "52/52",
+      "single": "48/48",
+      "quant_three_backends": "48/48 each",
+      "pool_2w": "24/24",
+      "pool_3w": "24/24"
+    },
+    "gpu_tested": false,
+    "real_large_model_loaded": false,
+    "weights_downloaded": false,
+    "production_ready": false,
+    "p5_status": "内核写对了 + 合成链路闭环 + 真实建模源码契约核对；真实 checkpoint 端到端仍未做"
   }
 }

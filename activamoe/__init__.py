@@ -22,8 +22,11 @@ from .offsets import (parse_safetensors_header, build_expert_offset_table,
                       offset_table_report, build_model_from_offsets,
                       OffsetTable)
 from .naming import (CONVENTIONS, SEMANTIC_GAP, detect_convention,
-                     parse_named_offsets, compatibility_report,
-                     naming_report, read_header)
+                     parse_named_offsets, parse_fused_offsets,
+                     compatibility_report, naming_report, read_header)
+from .spec_check import (REAL_SPEC, FUSED_CONVENTIONS,
+                         check_against_real_spec, fused_expert_slices,
+                         sparse_layer_account, spec_probe)
 from .graph import (FORMAT as SYNTH_GRAPH_FORMAT, build_checkpoint,
                     read_header as read_graph_header,
                     SyntheticMoERunner, exact_forward,

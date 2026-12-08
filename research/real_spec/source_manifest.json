@@ -1,0 +1,40 @@
+{
+  "source_type": "公开建模源码（非权重文件）",
+  "license": "Apache-2.0 (huggingface/transformers)",
+  "urls": [
+    "https://raw.githubusercontent.com/huggingface/transformers/main/src/transformers/models/qwen3_moe/modeling_qwen3_moe.py",
+    "https://raw.githubusercontent.com/huggingface/transformers/main/src/transformers/models/mixtral/modeling_mixtral.py",
+    "https://raw.githubusercontent.com/huggingface/transformers/main/src/transformers/models/qwen3_moe/configuration_qwen3_moe.py"
+  ],
+  "fetch_result": "HTTP 200，GitHub raw 可达",
+  "weights_download_attempted": true,
+  "weights_download_result": "403 policy_default_denied (huggingface.co / hf-mirror.com)",
+  "note": "只保留来源 URL + 关键行号/摘录，不提交第三方完整源码副本",
+  "key_lines": {
+    "modeling_qwen3_moe.py": {
+      "219": "self.gate_up_proj = nn.Parameter(torch.empty(self.num_experts, 2 * self.intermediate_dim, self.hidden_dim))",
+      "220": "self.down_proj = nn.Parameter(torch.empty(self.num_experts, self.hidden_dim, self.intermediate_dim))",
+      "231": "expert_mask = torch.nn.functional.one_hot(top_k_index, num_classes=self.num_experts + 1)",
+      "237": "if expert_idx == self.num_experts:",
+      "241": "gate, up = nn.functional.linear(current_state, self.gate_up_proj[expert_idx]).chunk(2, dim=-1)",
+      "257": "self.weight = nn.Parameter(torch.zeros(self.num_experts, self.hidden_dim))",
+      "311": "config.num_experts > 0 and (layer_idx + 1) % config.decoder_sparse_step == 0",
+      "313": "self.mlp = Qwen3MoeSparseMoeBlock(config)",
+      "315": "self.mlp = Qwen3MoeMLP(config, intermediate_size=config.intermediate_size)"
+    },
+    "modeling_mixtral.py": {
+      "65": "self.gate_up_proj = nn.Parameter(torch.empty(self.num_experts, 2 * self.intermediate_dim, self.hidden_dim))",
+      "66": "self.down_proj = nn.Parameter(torch.empty(self.num_experts, self.hidden_dim, self.intermediate_dim))",
+      "102": "self.weight = nn.Parameter(torch.empty(self.num_experts, self.hidden_dim))",
+      "338": "self.mlp = MixtralSparseMoeBlock(config)"
+    },
+    "configuration_qwen3_moe.py": {
+      "94": "decoder_sparse_step: int = 1",
+      "95": "moe_intermediate_size: int = 768",
+      "96": "num_experts_per_tok: int = 8",
+      "97": "num_experts: int = 128",
+      "98": "norm_topk_prob: bool = False",
+      "108": "self.mlp_only_layers = [] if self.mlp_only_layers is None else self.mlp_only_layers"
+    }
+  }
+}

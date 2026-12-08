@@ -220,7 +220,8 @@ python research/run_phase2.py       # 门控 / 分组 / 全因子 / 偏移表
 python research/run_phase3.py       # 第四轮：命名适配 / trace 敏感性 / 声明审计
 python research/run_phase5.py       # 第五轮：P5 计算图内核的 CPU 验证
 python research/run_phase6.py       # 第六轮：合成 Qwen3-MoE 计算图链路闭环
-python research/verify_all.py       # 49 项口径 + 同源 + 往返 + 接入层 + 内核 + 链路自检
+python research/run_phase7.py       # 第七轮：与真实 HF 建模源码核对契约
+python research/verify_all.py       # 61 项口径 + 同源 + 往返 + 接入层 + 内核 + 链路 + 契约自检
 ```
 
 一页索引见 `research/repro_index.md`；**跨硬件门槛的施工图**见
@@ -233,6 +234,9 @@ python research/verify_all.py       # 49 项口径 + 同源 + 往返 + 接入层
 （非 GPTQ/AWQ）+ 固定 seed 随机权重，只跑 MoE block + 线性 head、
 无 attention/KV/tokenizer，且**未接入默认推理路径**。两者都只证明
 CPU 侧逻辑写对，不代表真实 checkpoint 可加载；
+第七轮规范来自 **GitHub raw 上的 transformers 建模源码**（真实 checkpoint
+下载仍被 403 拒绝），**没有解析或加载过任何真实权重文件**；且发现旧 4 套
+命名约定对真实融合张量 **expert 命中 0**，G7 已下调。
 详见 `research/借鉴引入.md`。
 
 ## 5b. 压测与产品自检

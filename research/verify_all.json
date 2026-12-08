@@ -81,6 +81,26 @@
       "detail": ""
     },
     {
+      "name": "phase7_summary.json 口径字段齐全",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "real_spec/source_manifest.json 口径字段齐全",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "real_spec/spec_probe.json 口径字段齐全",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "gap_revision_v7.json 口径字段齐全",
+      "ok": true,
+      "detail": ""
+    },
+    {
       "name": "预取实验标记为非性能结论",
       "ok": true,
       "detail": ""
@@ -216,6 +236,46 @@
       "detail": ""
     },
     {
+      "name": "第七轮标记未 GPU / 未下载权重 / 未改默认路径",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "规范来源标为公开建模源码（非权重文件）",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "旧 4 套约定对真实融合名字 expert 命中 0",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "融合格式如实记录每专家 2 次 pread",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "稀疏层规则高估被量化记录",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "G7 下调后三态 1/4/6 自洽",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "v5 gap 文件标记为已被 v7 取代",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "施工图已写明第七轮契约核对与 G7 下调",
+      "ok": true,
+      "detail": ""
+    },
+    {
       "name": "运行时与离线策略同源（全部命中数相等）",
       "ok": true,
       "detail": "5/5"
@@ -246,8 +306,8 @@
       "detail": ""
     }
   ],
-  "passed": 49,
-  "total": 49,
+  "passed": 61,
+  "total": 61,
   "parity": [
     {
       "policy": "lru",

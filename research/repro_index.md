@@ -13,7 +13,8 @@ python research/run_phase2.py       # 第二轮：门控 / 分组 / 全因子 / 
 python research/run_phase3.py       # 第四轮：命名适配 / trace 敏感性 / 声明审计
 python research/run_phase5.py       # 第五轮：P5 计算图内核的 CPU 验证
 python research/run_phase6.py       # 第六轮：合成 Qwen3-MoE 计算图链路闭环
-python research/verify_all.py       # 收口：口径 + 同源 + 往返 + 接入层 + 内核 + 链路
+python research/run_phase7.py       # 第七轮：与真实 HF 建模源码核对契约
+python research/verify_all.py       # 收口：口径 + 同源 + 往返 + 接入层 + 内核 + 链路 + 契约
 ```
 
 ## 第三、四轮
@@ -23,6 +24,7 @@ python research/verify_all.py       # 收口：口径 + 同源 + 往返 + 接入
 | 三（收口） | `--cache-policy` 接进运行时、`VictimSelector` 与离线同源、偏移表端到端重建 | 5/5 同源；默认 lru 未改；抓到 2 个真 bug |
 | 五（P5 内核） | 4 个适配内核（BF16 / 分组 int4 含 zero / SwiGLU / RoPE）与独立参考对拍，合成 Qwen3 链路 | 全部对上；但量化相对 L2 误差 0.2279，**有损**；7 项 gap 仍 5 项需真实权重+GPU |
 | 六（链路闭环） | 命名/偏移 → 按 (层,专家) 分片 → 只读激活专家 → int4/BF16 → SwiGLU → greedy；G4 共享专家结构账 | 6/6 硬检查；发现**激活漂移**（量化改变后续步 router top-k）；省驻留上限降 0.03~8.33pp |
+| 七（源码核对） | 取 `transformers` 真实建模源码，把 4 套命名约定对其 state_dict 跑一遍；补融合约定与按专家切片 | **旧约定 expert 命中 0**（此前 4/4 只是自造假头部自验）；融合格式每专家 **2 次 pread**；MoE 层数被朴素推断高估 7 层；**G7 下调**，三态 2/3/5 → **1/4/6** |
 | 四（接入层） | 4 套主流 MoE 命名适配、外部 trace 导入与敏感性、全仓声明审计、**GPU 迁移施工图** | **名字能解析 ≠ 权重能直接用**（7 项 gap，CPU 仅可验 2 项）；上一轮「策略收益有限」是**负载依赖**结论；4 份旧报告补齐 0.1α 口径头 |
 
 第四轮产物：`name_probe/naming_report.json`、
@@ -51,12 +53,15 @@ P4（真实权重 + GPU + 同口径基线）与 P5（SwiGLU / 真实反量化 / 
 | `gap_revision.json` | 7 项 gap 三态修订 | 2 完整可验 / 3 仅内核 / 5 需真实权重+GPU |
 | `graph_bridge/graph_bridge_report.json` | 合成 Qwen3-MoE 计算图链路 6 组变体 | 6/6 硬检查；含激活漂移与缓存 pread 账 |
 | `phase6_summary.json` | 第六轮摘要 | G4 结构账 CPU 可验，路由局部性仍需真权重 |
-| `GPU_MIGRATION.md` | E1–E9 可执行施工图 | **全部尚未执行**；P5 = 内核写对了 + 合成链路闭环，真实权重端到端没做 |
+| `real_spec/source_manifest.json` | 真实建模源码 URL + 关键行摘录 | 权重下载仍 403；**源码级**核对，非权重文件验证 |
+| `real_spec/spec_probe.json` | 旧约定命中矩阵 / 融合切片 / 稀疏层 | 0 命中 / 2 次 pread / 高估 7 层 |
+| `gap_revision_v7.json` | G7 下调后的权威三态 | **1/4/6**，v5 的 2/3/5 已标记 historical |
+| `GPU_MIGRATION.md` | E1–E9 可执行施工图 | **全部尚未执行**；P5 = 内核 + 合成链路 + 源码契约核对，真实权重端到端没做 |
 | `verify_all.json` | 本页自检结果 | 见下 |
 
 ## 收口自检
 
-- 检查项 **49/49** 通过
+- 检查项 **61/61** 通过
 - 运行时缓存与离线 A/B **同源**（`VictimSelector`），默认策略仍是 `lru`
 - `--cache-policy` / `--gemm-backend` 为可开关能力，**未改默认推理路径**
 
@@ -74,6 +79,9 @@ P4（真实权重 + GPU + 同口径基线）与 P5（SwiGLU / 真实反量化 / 
   KV cache / tokenizer / 真实位置编码，只跑 MoE block + 线性 head；
   **未接入默认 `runtime._step`**；量化相对 fp32 的逐 token 一致率 100% / 25%
   如实记录，不是「量化无损」的证据；
+- 第七轮规范来自 **GitHub raw 上的 transformers 建模源码**，真实 checkpoint
+  下载仍被 403 拒绝，**没有解析或加载过任何真实权重文件**；融合约定只用
+  合成假头部验证；旧 4 套约定对真实融合名字 expert 命中 0；
 - 报告第十一章列出的 9 类结论，全部必须等真实 GPU + 真实权重
   （见 `GPU_MIGRATION.md` 的 E1–E9 与 P4/P5 门槛）。
 

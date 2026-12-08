@@ -1,0 +1,386 @@
+{
+  "format": "hf-fused-moe-offset-table/v1",
+  "source": "fake_fused_qwen3.safetensors",
+  "data_start": 1077,
+  "n_moe_layers": 3,
+  "moe_layers": [
+    0,
+    2,
+    4
+  ],
+  "n_dense_mlp_layers": 1,
+  "n_routers": 3,
+  "n_expert_entries": 24,
+  "entries": {
+    "L0.E0": {
+      "layer": 0,
+      "expert": 0,
+      "gate_up": [
+        1077,
+        3125
+      ],
+      "down": [
+        17461,
+        18485
+      ],
+      "bytes": 3072,
+      "n_reads": 2,
+      "dtype": "BF16"
+    },
+    "L0.E1": {
+      "layer": 0,
+      "expert": 1,
+      "gate_up": [
+        3125,
+        5173
+      ],
+      "down": [
+        18485,
+        19509
+      ],
+      "bytes": 3072,
+      "n_reads": 2,
+      "dtype": "BF16"
+    },
+    "L0.E2": {
+      "layer": 0,
+      "expert": 2,
+      "gate_up": [
+        5173,
+        7221
+      ],
+      "down": [
+        19509,
+        20533
+      ],
+      "bytes": 3072,
+      "n_reads": 2,
+      "dtype": "BF16"
+    },
+    "L0.E3": {
+      "layer": 0,
+      "expert": 3,
+      "gate_up": [
+        7221,
+        9269
+      ],
+      "down": [
+        20533,
+        21557
+      ],
+      "bytes": 3072,
+      "n_reads": 2,
+      "dtype": "BF16"
+    },
+    "L0.E4": {
+      "layer": 0,
+      "expert": 4,
+      "gate_up": [
+        9269,
+        11317
+      ],
+      "down": [
+        21557,
+        22581
+      ],
+      "bytes": 3072,
+      "n_reads": 2,
+      "dtype": "BF16"
+    },
+    "L0.E5": {
+      "layer": 0,
+      "expert": 5,
+      "gate_up": [
+        11317,
+        13365
+      ],
+      "down": [
+        22581,
+        23605
+      ],
+      "bytes": 3072,
+      "n_reads": 2,
+      "dtype": "BF16"
+    },
+    "L0.E6": {
+      "layer": 0,
+      "expert": 6,
+      "gate_up": [
+        13365,
+        15413
+      ],
+      "down": [
+        23605,
+        24629
+      ],
+      "bytes": 3072,
+      "n_reads": 2,
+      "dtype": "BF16"
+    },
+    "L0.E7": {
+      "layer": 0,
+      "expert": 7,
+      "gate_up": [
+        15413,
+        17461
+      ],
+      "down": [
+        24629,
+        25653
+      ],
+      "bytes": 3072,
+      "n_reads": 2,
+      "dtype": "BF16"
+    },
+    "L2.E0": {
+      "layer": 2,
+      "expert": 0,
+      "gate_up": [
+        25909,
+        27957
+      ],
+      "down": [
+        42293,
+        43317
+      ],
+      "bytes": 3072,
+      "n_reads": 2,
+      "dtype": "BF16"
+    },
+    "L2.E1": {
+      "layer": 2,
+      "expert": 1,
+      "gate_up": [
+        27957,
+        30005
+      ],
+      "down": [
+        43317,
+        44341
+      ],
+      "bytes": 3072,
+      "n_reads": 2,
+      "dtype": "BF16"
+    },
+    "L2.E2": {
+      "layer": 2,
+      "expert": 2,
+      "gate_up": [
+        30005,
+        32053
+      ],
+      "down": [
+        44341,
+        45365
+      ],
+      "bytes": 3072,
+      "n_reads": 2,
+      "dtype": "BF16"
+    },
+    "L2.E3": {
+      "layer": 2,
+      "expert": 3,
+      "gate_up": [
+        32053,
+        34101
+      ],
+      "down": [
+        45365,
+        46389
+      ],
+      "bytes": 3072,
+      "n_reads": 2,
+      "dtype": "BF16"
+    },
+    "L2.E4": {
+      "layer": 2,
+      "expert": 4,
+      "gate_up": [
+        34101,
+        36149
+      ],
+      "down": [
+        46389,
+        47413
+      ],
+      "bytes": 3072,
+      "n_reads": 2,
+      "dtype": "BF16"
+    },
+    "L2.E5": {
+      "layer": 2,
+      "expert": 5,
+      "gate_up": [
+        36149,
+        38197
+      ],
+      "down": [
+        47413,
+        48437
+      ],
+      "bytes": 3072,
+      "n_reads": 2,
+      "dtype": "BF16"
+    },
+    "L2.E6": {
+      "layer": 2,
+      "expert": 6,
+      "gate_up": [
+        38197,
+        40245
+      ],
+      "down": [
+        48437,
+        49461
+      ],
+      "bytes": 3072,
+      "n_reads": 2,
+      "dtype": "BF16"
+    },
+    "L2.E7": {
+      "layer": 2,
+      "expert": 7,
+      "gate_up": [
+        40245,
+        42293
+      ],
+      "down": [
+        49461,
+        50485
+      ],
+      "bytes": 3072,
+      "n_reads": 2,
+      "dtype": "BF16"
+    },
+    "L4.E0": {
+      "layer": 4,
+      "expert": 0,
+      "gate_up": [
+        50741,
+        52789
+      ],
+      "down": [
+        67125,
+        68149
+      ],
+      "bytes": 3072,
+      "n_reads": 2,
+      "dtype": "BF16"
+    },
+    "L4.E1": {
+      "layer": 4,
+      "expert": 1,
+      "gate_up": [
+        52789,
+        54837
+      ],
+      "down": [
+        68149,
+        69173
+      ],
+      "bytes": 3072,
+      "n_reads": 2,
+      "dtype": "BF16"
+    },
+    "L4.E2": {
+      "layer": 4,
+      "expert": 2,
+      "gate_up": [
+        54837,
+        56885
+      ],
+      "down": [
+        69173,
+        70197
+      ],
+      "bytes": 3072,
+      "n_reads": 2,
+      "dtype": "BF16"
+    },
+    "L4.E3": {
+      "layer": 4,
+      "expert": 3,
+      "gate_up": [
+        56885,
+        58933
+      ],
+      "down": [
+        70197,
+        71221
+      ],
+      "bytes": 3072,
+      "n_reads": 2,
+      "dtype": "BF16"
+    },
+    "L4.E4": {
+      "layer": 4,
+      "expert": 4,
+      "gate_up": [
+        58933,
+        60981
+      ],
+      "down": [
+        71221,
+        72245
+      ],
+      "bytes": 3072,
+      "n_reads": 2,
+      "dtype": "BF16"
+    },
+    "L4.E5": {
+      "layer": 4,
+      "expert": 5,
+      "gate_up": [
+        60981,
+        63029
+      ],
+      "down": [
+        72245,
+        73269
+      ],
+      "bytes": 3072,
+      "n_reads": 2,
+      "dtype": "BF16"
+    },
+    "L4.E6": {
+      "layer": 4,
+      "expert": 6,
+      "gate_up": [
+        63029,
+        65077
+      ],
+      "down": [
+        73269,
+        74293
+      ],
+      "bytes": 3072,
+      "n_reads": 2,
+      "dtype": "BF16"
+    },
+    "L4.E7": {
+      "layer": 4,
+      "expert": 7,
+      "gate_up": [
+        65077,
+        67125
+      ],
+      "down": [
+        74293,
+        75317
+      ],
+      "bytes": 3072,
+      "n_reads": 2,
+      "dtype": "BF16"
+    }
+  },
+  "shapes": {
+    "gate_up_proj": "[E, 2*ff, d]",
+    "down_proj": "[E, d, ff]"
+  },
+  "n_pread_per_expert": 2,
+  "integrity_errors": [],
+  "n_integrity_errors": 0,
+  "note": "真实最新 transformers 是 3D 融合张量；按需加载 = 从两个不相邻张量各切一片，不是 1 个连续 slot。本函数只读头部，不读权重数据区。",
+  "real_checkpoint_loaded": false,
+  "gpu_tested": false
+}

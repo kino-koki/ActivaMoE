@@ -84,6 +84,11 @@ def main():
             (full_cpu if g["cpu_verifiable"] else need_real).append(gid)
         entries.append(entry)
     gap = {
+        "status": "historical（v5）",
+        "superseded_by": "gap_revision_v7.json",
+        "note": "第七轮与真实 transformers 建模源码核对后，G7 从"
+                "『已解决』下调；本文件的 2/3/5 三态已过时，"
+                "权威版本见 gap_revision_v7.json（1/4/6）",
         "entries": entries,
         "full_cpu_verifiable": full_cpu,
         "kernel_only_cpu_verifiable": kernel_only,
