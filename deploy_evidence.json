@@ -753,5 +753,150 @@
   "stage": "experimental-alpha / research prototype",
   "gpu_tested": false,
   "gpu_note": "完全未在 GPU 上实测：无 CUDA/GPU 内核、无真实大模型权重、无 GPU 显存/吞吐数据。所有数字均为 CPU / 仿真 / 缩尺模型。",
-  "production_ready": false
+  "production_ready": false,
+  "round9_research": {
+    "trigger": "深度研究相似成功实验方向并借鉴引入",
+    "report": "research/相似方向深度研究与借鉴.md（25 条来源，三类证据分级，七类机制矩阵，五步最小实验清单，九条必须 GPU 的未来结论）",
+    "landed": "research/借鉴引入.md",
+    "new_modules": [
+      "activamoe/trace.py",
+      "activamoe/policies.py",
+      "research/run_research.py"
+    ],
+    "defaults_unchanged": true,
+    "note": "新模块为独立实验工具，默认不参与服务；未改推理路径",
+    "experiment_1_trace": {
+      "prompts": 8,
+      "decode_tokens_each": 32,
+      "access_events": 1344,
+      "adjacent_overlap_over_active": 0.3004,
+      "adjacent_overlap_jaccard": 0.2104,
+      "traffic_top20pct": 0.3988,
+      "io_ratio_read_over_shard_total": 6.8828,
+      "intra_token_dedup_saved_pct": 0.0,
+      "cross_request_aligned_merge": "1344 -> 431, 省 67.93%",
+      "bug_fixed": "第一版把整条 42 步轨迹压成一个集合得 98.81% 虚高，改为按 (step,request) 对齐合并"
+    },
+    "experiment_2_policy_ab": {
+      "capacities": [
+        4,
+        6,
+        8,
+        12
+      ],
+      "policies": 6,
+      "lru_hit_pct": [
+        26.93,
+        40.4,
+        59.23,
+        84.3
+      ],
+      "best_online_minus_lru_pp": [
+        2.16,
+        4.32,
+        1.34,
+        0.0
+      ],
+      "oracle_pin_hit_pct": [
+        30.21,
+        46.35,
+        62.65,
+        84.0
+      ],
+      "verdict": "可实现策略相对 LRU 最多 +4.32pp，四档均 <5pp；按报告判据写「本负载下替换策略收益有限，不值得增加复杂度」，跳到跨请求去重",
+      "wall_latency_measured": false,
+      "offline_simulation": true
+    },
+    "not_done": [
+      "预取门控+注入延迟扫描",
+      "跨请求 Jaccard 二次分组",
+      "量化×后端冷/热页全因子",
+      "safetensors/GGUF 偏移表解析",
+      "全部 9 类必须 GPU+真实权重的结论"
+    ],
+    "gpu_tested": false,
+    "production_ready": false,
+    "artifacts": [
+      "research/trace_ledger.json",
+      "research/policy_ab.json",
+      "research/policy_ab.png",
+      "research/相似方向深度研究与借鉴.md",
+      "research/借鉴引入.md"
+    ]
+  },
+  "round10_phase2": {
+    "trigger": "继续完善：把上一轮 4 个未做实验跑完",
+    "version_unchanged": "0.1α (0.1a0)",
+    "defaults_unchanged": true,
+    "new_modules": [
+      "activamoe/research_exp.py",
+      "activamoe/offsets.py",
+      "research/run_phase2.py"
+    ],
+    "artifacts": [
+      "research/prefetch_gate.json",
+      "research/grouping.json",
+      "research/quant_factor.json",
+      "research/offset_table.json",
+      "research/prefetch_gate.png"
+    ],
+    "experiment3_prefetch": {
+      "mincore_real": true,
+      "page_control_established": false,
+      "reason": "mincore 对分片恒报 0 页驻留，fadvise DONTNEED 无效，三档页状态等价",
+      "downgraded_to": "门控逻辑的形式验证（sanity check）",
+      "performance_claim": false,
+      "identity_warning": "gated-off 的 -67.15/-268.60ms 是解析模型恒等式（命中即扣注入延迟），不是性能发现",
+      "ratio_scan": "开启率由 window/delay 决定：ratio>=1 开、<1 关；compute_ms 0.05->2.0 时连 delay=8ms 也开启",
+      "absolute_02ms_turnpoint": "未复现也未否证（口径不同）"
+    },
+    "experiment4_grouping": {
+      "verdict": "否决接入默认路径",
+      "hit_delta_pp": 0.0,
+      "gemm_calls_change_pct_best": 108.58,
+      "true_run_baseline_ms": 33.7,
+      "true_run_grouped_ms": 33.57,
+      "paired_median_ms": 0.02,
+      "grouped_slower_n": "3/5",
+      "per_request_agree": "8/8",
+      "metric_bug_fixed": "第一版误用 batched_steps（步数）算 GEMM 变化，改为 wall 配对 + 离线集合口径"
+    },
+    "experiment5_quant_factor": {
+      "configs": 9,
+      "page_states": 2,
+      "cold_hot_control_established": false,
+      "hot_fp32_resident_ms": 4.67,
+      "hot_int4_resident_ms": 6.78,
+      "int4_resident_rss_delta_mib": 1.75,
+      "fp32_resident_rss_delta_mib": 2.62,
+      "hot_fp32_mmap_ms": 8.47,
+      "hot_int4_mmap_ms": 6.95,
+      "hot_fp32_sharded_pread_bytes": 3411968,
+      "hot_int4_sharded_pread_bytes": 589824,
+      "verdict": "位宽影响随后端反转：resident 下量化更慢（反量化开销），sharded/mmap 下因读盘字节少反而略快；不能笼统写「量化更慢」"
+    },
+    "experiment6_offsets": {
+      "safetensors_header_bytes": 6000,
+      "n_tensors": 82,
+      "n_layers": 2,
+      "n_experts": 8,
+      "n_expert_entries": 16,
+      "n_dense": 18,
+      "integrity_errors": 0,
+      "shard_bytewise": "16/16 passed",
+      "gguf": "未读未验证，from_gguf 明确抛 NotImplementedError",
+      "real_large_model_loaded": false
+    },
+    "five_steps_all_done": true,
+    "remaining": "仅报告第十一章 9 类必须 GPU+真实权重的结论",
+    "gpu_tested": false,
+    "production_ready": false,
+    "regression": {
+      "single": "48/48",
+      "quant_three_backends": "48/48 each",
+      "pool": "24/24",
+      "product": "62/62",
+      "framework": "52/52"
+    }
+  }
 }

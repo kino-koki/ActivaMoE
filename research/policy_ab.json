@@ -1,0 +1,1149 @@
+{
+  "config": {
+    "capacities": [
+      4,
+      6,
+      8,
+      12
+    ],
+    "slot_bytes": 69632,
+    "n_total_layer_expert": 16,
+    "access_seq_len": 1344,
+    "ttl": 16
+  },
+  "rows": [
+    {
+      "policy": "lru",
+      "capacity_experts": 4,
+      "resident_bytes": 278528,
+      "hits": 362,
+      "misses": 982,
+      "hit_rate_pct": 26.93,
+      "evictions": 978,
+      "cumulative_read_bytes": 68378624,
+      "read_over_shard_total": 61.375,
+      "resident_keys": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          5
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          5
+        ]
+      ],
+      "oracle": false,
+      "note": "lfu_oracle_pin 用整条 trace 的频次，含未来信息，只是上界参照，不是可实现策略；其余策略均为在线。"
+    },
+    {
+      "policy": "fifo",
+      "capacity_experts": 4,
+      "resident_bytes": 278528,
+      "hits": 170,
+      "misses": 1174,
+      "hit_rate_pct": 12.65,
+      "evictions": 1170,
+      "cumulative_read_bytes": 81747968,
+      "read_over_shard_total": 73.375,
+      "resident_keys": [
+        [
+          0,
+          4
+        ],
+        [
+          0,
+          7
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ]
+      ],
+      "oracle": false,
+      "note": "lfu_oracle_pin 用整条 trace 的频次，含未来信息，只是上界参照，不是可实现策略；其余策略均为在线。"
+    },
+    {
+      "policy": "lfu_online",
+      "capacity_experts": 4,
+      "resident_bytes": 278528,
+      "hits": 391,
+      "misses": 953,
+      "hit_rate_pct": 29.09,
+      "evictions": 949,
+      "cumulative_read_bytes": 66359296,
+      "read_over_shard_total": 59.5625,
+      "resident_keys": [
+        [
+          0,
+          3
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          4
+        ],
+        [
+          1,
+          5
+        ]
+      ],
+      "oracle": false,
+      "note": "lfu_oracle_pin 用整条 trace 的频次，含未来信息，只是上界参照，不是可实现策略；其余策略均为在线。"
+    },
+    {
+      "policy": "lfu_oracle_pin",
+      "capacity_experts": 4,
+      "resident_bytes": 278528,
+      "hits": 406,
+      "misses": 938,
+      "hit_rate_pct": 30.21,
+      "evictions": 934,
+      "cumulative_read_bytes": 65314816,
+      "read_over_shard_total": 58.625,
+      "resident_keys": [
+        [
+          0,
+          3
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          4
+        ],
+        [
+          1,
+          5
+        ]
+      ],
+      "oracle": true,
+      "note": "lfu_oracle_pin 用整条 trace 的频次，含未来信息，只是上界参照，不是可实现策略；其余策略均为在线。"
+    },
+    {
+      "policy": "shallow_first",
+      "capacity_experts": 4,
+      "resident_bytes": 278528,
+      "hits": 327,
+      "misses": 1017,
+      "hit_rate_pct": 24.33,
+      "evictions": 1013,
+      "cumulative_read_bytes": 70815744,
+      "read_over_shard_total": 63.5625,
+      "resident_keys": [
+        [
+          0,
+          3
+        ],
+        [
+          0,
+          5
+        ],
+        [
+          0,
+          6
+        ],
+        [
+          1,
+          1
+        ]
+      ],
+      "oracle": false,
+      "note": "lfu_oracle_pin 用整条 trace 的频次，含未来信息，只是上界参照，不是可实现策略；其余策略均为在线。"
+    },
+    {
+      "policy": "session_ttl_pin",
+      "capacity_experts": 4,
+      "resident_bytes": 278528,
+      "hits": 368,
+      "misses": 976,
+      "hit_rate_pct": 27.38,
+      "evictions": 972,
+      "cumulative_read_bytes": 67960832,
+      "read_over_shard_total": 61.0,
+      "resident_keys": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          5
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          5
+        ]
+      ],
+      "oracle": false,
+      "note": "lfu_oracle_pin 用整条 trace 的频次，含未来信息，只是上界参照，不是可实现策略；其余策略均为在线。"
+    },
+    {
+      "policy": "lru",
+      "capacity_experts": 6,
+      "resident_bytes": 417792,
+      "hits": 543,
+      "misses": 801,
+      "hit_rate_pct": 40.4,
+      "evictions": 795,
+      "cumulative_read_bytes": 55775232,
+      "read_over_shard_total": 50.0625,
+      "resident_keys": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          5
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          3
+        ],
+        [
+          1,
+          4
+        ],
+        [
+          1,
+          5
+        ]
+      ],
+      "oracle": false,
+      "note": "lfu_oracle_pin 用整条 trace 的频次，含未来信息，只是上界参照，不是可实现策略；其余策略均为在线。"
+    },
+    {
+      "policy": "fifo",
+      "capacity_experts": 6,
+      "resident_bytes": 417792,
+      "hits": 346,
+      "misses": 998,
+      "hit_rate_pct": 25.74,
+      "evictions": 992,
+      "cumulative_read_bytes": 69492736,
+      "read_over_shard_total": 62.375,
+      "resident_keys": [
+        [
+          0,
+          2
+        ],
+        [
+          0,
+          4
+        ],
+        [
+          0,
+          7
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          5
+        ]
+      ],
+      "oracle": false,
+      "note": "lfu_oracle_pin 用整条 trace 的频次，含未来信息，只是上界参照，不是可实现策略；其余策略均为在线。"
+    },
+    {
+      "policy": "lfu_online",
+      "capacity_experts": 6,
+      "resident_bytes": 417792,
+      "hits": 601,
+      "misses": 743,
+      "hit_rate_pct": 44.72,
+      "evictions": 737,
+      "cumulative_read_bytes": 51736576,
+      "read_over_shard_total": 46.4375,
+      "resident_keys": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          3
+        ],
+        [
+          0,
+          6
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          4
+        ],
+        [
+          1,
+          5
+        ]
+      ],
+      "oracle": false,
+      "note": "lfu_oracle_pin 用整条 trace 的频次，含未来信息，只是上界参照，不是可实现策略；其余策略均为在线。"
+    },
+    {
+      "policy": "lfu_oracle_pin",
+      "capacity_experts": 6,
+      "resident_bytes": 417792,
+      "hits": 623,
+      "misses": 721,
+      "hit_rate_pct": 46.35,
+      "evictions": 715,
+      "cumulative_read_bytes": 50204672,
+      "read_over_shard_total": 45.0625,
+      "resident_keys": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          3
+        ],
+        [
+          0,
+          6
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          4
+        ],
+        [
+          1,
+          5
+        ]
+      ],
+      "oracle": true,
+      "note": "lfu_oracle_pin 用整条 trace 的频次，含未来信息，只是上界参照，不是可实现策略；其余策略均为在线。"
+    },
+    {
+      "policy": "shallow_first",
+      "capacity_experts": 6,
+      "resident_bytes": 417792,
+      "hits": 519,
+      "misses": 825,
+      "hit_rate_pct": 38.62,
+      "evictions": 819,
+      "cumulative_read_bytes": 57446400,
+      "read_over_shard_total": 51.5625,
+      "resident_keys": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          1
+        ],
+        [
+          0,
+          4
+        ],
+        [
+          0,
+          5
+        ],
+        [
+          0,
+          6
+        ],
+        [
+          1,
+          1
+        ]
+      ],
+      "oracle": false,
+      "note": "lfu_oracle_pin 用整条 trace 的频次，含未来信息，只是上界参照，不是可实现策略；其余策略均为在线。"
+    },
+    {
+      "policy": "session_ttl_pin",
+      "capacity_experts": 6,
+      "resident_bytes": 417792,
+      "hits": 591,
+      "misses": 753,
+      "hit_rate_pct": 43.97,
+      "evictions": 747,
+      "cumulative_read_bytes": 52432896,
+      "read_over_shard_total": 47.0625,
+      "resident_keys": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          5
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          3
+        ],
+        [
+          1,
+          4
+        ],
+        [
+          1,
+          5
+        ]
+      ],
+      "oracle": false,
+      "note": "lfu_oracle_pin 用整条 trace 的频次，含未来信息，只是上界参照，不是可实现策略；其余策略均为在线。"
+    },
+    {
+      "policy": "lru",
+      "capacity_experts": 8,
+      "resident_bytes": 557056,
+      "hits": 796,
+      "misses": 548,
+      "hit_rate_pct": 59.23,
+      "evictions": 540,
+      "cumulative_read_bytes": 38158336,
+      "read_over_shard_total": 34.25,
+      "resident_keys": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          3
+        ],
+        [
+          0,
+          5
+        ],
+        [
+          0,
+          6
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          3
+        ],
+        [
+          1,
+          4
+        ],
+        [
+          1,
+          5
+        ]
+      ],
+      "oracle": false,
+      "note": "lfu_oracle_pin 用整条 trace 的频次，含未来信息，只是上界参照，不是可实现策略；其余策略均为在线。"
+    },
+    {
+      "policy": "fifo",
+      "capacity_experts": 8,
+      "resident_bytes": 557056,
+      "hits": 530,
+      "misses": 814,
+      "hit_rate_pct": 39.43,
+      "evictions": 806,
+      "cumulative_read_bytes": 56680448,
+      "read_over_shard_total": 50.875,
+      "resident_keys": [
+        [
+          0,
+          2
+        ],
+        [
+          0,
+          3
+        ],
+        [
+          0,
+          4
+        ],
+        [
+          0,
+          7
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          2
+        ],
+        [
+          1,
+          5
+        ]
+      ],
+      "oracle": false,
+      "note": "lfu_oracle_pin 用整条 trace 的频次，含未来信息，只是上界参照，不是可实现策略；其余策略均为在线。"
+    },
+    {
+      "policy": "lfu_online",
+      "capacity_experts": 8,
+      "resident_bytes": 557056,
+      "hits": 806,
+      "misses": 538,
+      "hit_rate_pct": 59.97,
+      "evictions": 530,
+      "cumulative_read_bytes": 37462016,
+      "read_over_shard_total": 33.625,
+      "resident_keys": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          3
+        ],
+        [
+          0,
+          5
+        ],
+        [
+          0,
+          6
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          3
+        ],
+        [
+          1,
+          4
+        ],
+        [
+          1,
+          5
+        ]
+      ],
+      "oracle": false,
+      "note": "lfu_oracle_pin 用整条 trace 的频次，含未来信息，只是上界参照，不是可实现策略；其余策略均为在线。"
+    },
+    {
+      "policy": "lfu_oracle_pin",
+      "capacity_experts": 8,
+      "resident_bytes": 557056,
+      "hits": 842,
+      "misses": 502,
+      "hit_rate_pct": 62.65,
+      "evictions": 494,
+      "cumulative_read_bytes": 34955264,
+      "read_over_shard_total": 31.375,
+      "resident_keys": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          3
+        ],
+        [
+          0,
+          5
+        ],
+        [
+          0,
+          6
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          3
+        ],
+        [
+          1,
+          4
+        ],
+        [
+          1,
+          5
+        ]
+      ],
+      "oracle": true,
+      "note": "lfu_oracle_pin 用整条 trace 的频次，含未来信息，只是上界参照，不是可实现策略；其余策略均为在线。"
+    },
+    {
+      "policy": "shallow_first",
+      "capacity_experts": 8,
+      "resident_bytes": 557056,
+      "hits": 671,
+      "misses": 673,
+      "hit_rate_pct": 49.93,
+      "evictions": 665,
+      "cumulative_read_bytes": 46862336,
+      "read_over_shard_total": 42.0625,
+      "resident_keys": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          1
+        ],
+        [
+          0,
+          3
+        ],
+        [
+          0,
+          4
+        ],
+        [
+          0,
+          5
+        ],
+        [
+          0,
+          6
+        ],
+        [
+          0,
+          7
+        ],
+        [
+          1,
+          1
+        ]
+      ],
+      "oracle": false,
+      "note": "lfu_oracle_pin 用整条 trace 的频次，含未来信息，只是上界参照，不是可实现策略；其余策略均为在线。"
+    },
+    {
+      "policy": "session_ttl_pin",
+      "capacity_experts": 8,
+      "resident_bytes": 557056,
+      "hits": 814,
+      "misses": 530,
+      "hit_rate_pct": 60.57,
+      "evictions": 522,
+      "cumulative_read_bytes": 36904960,
+      "read_over_shard_total": 33.125,
+      "resident_keys": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          3
+        ],
+        [
+          0,
+          5
+        ],
+        [
+          0,
+          6
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          3
+        ],
+        [
+          1,
+          4
+        ],
+        [
+          1,
+          5
+        ]
+      ],
+      "oracle": false,
+      "note": "lfu_oracle_pin 用整条 trace 的频次，含未来信息，只是上界参照，不是可实现策略；其余策略均为在线。"
+    },
+    {
+      "policy": "lru",
+      "capacity_experts": 12,
+      "resident_bytes": 835584,
+      "hits": 1133,
+      "misses": 211,
+      "hit_rate_pct": 84.3,
+      "evictions": 199,
+      "cumulative_read_bytes": 14692352,
+      "read_over_shard_total": 13.1875,
+      "resident_keys": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          3
+        ],
+        [
+          0,
+          4
+        ],
+        [
+          0,
+          5
+        ],
+        [
+          0,
+          6
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          3
+        ],
+        [
+          1,
+          4
+        ],
+        [
+          1,
+          5
+        ],
+        [
+          1,
+          6
+        ],
+        [
+          1,
+          7
+        ]
+      ],
+      "oracle": false,
+      "note": "lfu_oracle_pin 用整条 trace 的频次，含未来信息，只是上界参照，不是可实现策略；其余策略均为在线。"
+    },
+    {
+      "policy": "fifo",
+      "capacity_experts": 12,
+      "resident_bytes": 835584,
+      "hits": 907,
+      "misses": 437,
+      "hit_rate_pct": 67.49,
+      "evictions": 425,
+      "cumulative_read_bytes": 30429184,
+      "read_over_shard_total": 27.3125,
+      "resident_keys": [
+        [
+          0,
+          1
+        ],
+        [
+          0,
+          2
+        ],
+        [
+          0,
+          3
+        ],
+        [
+          0,
+          4
+        ],
+        [
+          0,
+          5
+        ],
+        [
+          0,
+          6
+        ],
+        [
+          0,
+          7
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          2
+        ],
+        [
+          1,
+          3
+        ],
+        [
+          1,
+          5
+        ]
+      ],
+      "oracle": false,
+      "note": "lfu_oracle_pin 用整条 trace 的频次，含未来信息，只是上界参照，不是可实现策略；其余策略均为在线。"
+    },
+    {
+      "policy": "lfu_online",
+      "capacity_experts": 12,
+      "resident_bytes": 835584,
+      "hits": 1112,
+      "misses": 232,
+      "hit_rate_pct": 82.74,
+      "evictions": 220,
+      "cumulative_read_bytes": 16154624,
+      "read_over_shard_total": 14.5,
+      "resident_keys": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          2
+        ],
+        [
+          0,
+          3
+        ],
+        [
+          0,
+          4
+        ],
+        [
+          0,
+          5
+        ],
+        [
+          0,
+          6
+        ],
+        [
+          0,
+          7
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          3
+        ],
+        [
+          1,
+          4
+        ],
+        [
+          1,
+          5
+        ],
+        [
+          1,
+          6
+        ]
+      ],
+      "oracle": false,
+      "note": "lfu_oracle_pin 用整条 trace 的频次，含未来信息，只是上界参照，不是可实现策略；其余策略均为在线。"
+    },
+    {
+      "policy": "lfu_oracle_pin",
+      "capacity_experts": 12,
+      "resident_bytes": 835584,
+      "hits": 1129,
+      "misses": 215,
+      "hit_rate_pct": 84.0,
+      "evictions": 203,
+      "cumulative_read_bytes": 14970880,
+      "read_over_shard_total": 13.4375,
+      "resident_keys": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          2
+        ],
+        [
+          0,
+          3
+        ],
+        [
+          0,
+          4
+        ],
+        [
+          0,
+          5
+        ],
+        [
+          0,
+          6
+        ],
+        [
+          0,
+          7
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          3
+        ],
+        [
+          1,
+          4
+        ],
+        [
+          1,
+          5
+        ],
+        [
+          1,
+          6
+        ]
+      ],
+      "oracle": true,
+      "note": "lfu_oracle_pin 用整条 trace 的频次，含未来信息，只是上界参照，不是可实现策略；其余策略均为在线。"
+    },
+    {
+      "policy": "shallow_first",
+      "capacity_experts": 12,
+      "resident_bytes": 835584,
+      "hits": 1087,
+      "misses": 257,
+      "hit_rate_pct": 80.88,
+      "evictions": 245,
+      "cumulative_read_bytes": 17895424,
+      "read_over_shard_total": 16.0625,
+      "resident_keys": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          1
+        ],
+        [
+          0,
+          2
+        ],
+        [
+          0,
+          3
+        ],
+        [
+          0,
+          4
+        ],
+        [
+          0,
+          5
+        ],
+        [
+          0,
+          6
+        ],
+        [
+          0,
+          7
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          4
+        ],
+        [
+          1,
+          5
+        ],
+        [
+          1,
+          6
+        ]
+      ],
+      "oracle": false,
+      "note": "lfu_oracle_pin 用整条 trace 的频次，含未来信息，只是上界参照，不是可实现策略；其余策略均为在线。"
+    },
+    {
+      "policy": "session_ttl_pin",
+      "capacity_experts": 12,
+      "resident_bytes": 835584,
+      "hits": 1133,
+      "misses": 211,
+      "hit_rate_pct": 84.3,
+      "evictions": 199,
+      "cumulative_read_bytes": 14692352,
+      "read_over_shard_total": 13.1875,
+      "resident_keys": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          3
+        ],
+        [
+          0,
+          4
+        ],
+        [
+          0,
+          5
+        ],
+        [
+          0,
+          6
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          3
+        ],
+        [
+          1,
+          4
+        ],
+        [
+          1,
+          5
+        ],
+        [
+          1,
+          6
+        ],
+        [
+          1,
+          7
+        ]
+      ],
+      "oracle": false,
+      "note": "lfu_oracle_pin 用整条 trace 的频次，含未来信息，只是上界参照，不是可实现策略；其余策略均为在线。"
+    }
+  ],
+  "verdict": [
+    {
+      "capacity_experts": 4,
+      "lru_hit_pct": 26.93,
+      "oracle_pin_hit_pct": 30.21,
+      "best_online_policy": "lfu_online",
+      "best_online_hit_pct": 29.09,
+      "online_spread_pp": 16.44,
+      "best_online_minus_lru_pp": 2.16,
+      "policy_sensitive": false,
+      "oracle_beats_lru_pp": 3.28,
+      "verdict": "提升有限，不值得增加策略复杂度"
+    },
+    {
+      "capacity_experts": 6,
+      "lru_hit_pct": 40.4,
+      "oracle_pin_hit_pct": 46.35,
+      "best_online_policy": "lfu_online",
+      "best_online_hit_pct": 44.72,
+      "online_spread_pp": 18.98,
+      "best_online_minus_lru_pp": 4.32,
+      "policy_sensitive": false,
+      "oracle_beats_lru_pp": 5.95,
+      "verdict": "提升有限，不值得增加策略复杂度"
+    },
+    {
+      "capacity_experts": 8,
+      "lru_hit_pct": 59.23,
+      "oracle_pin_hit_pct": 62.65,
+      "best_online_policy": "session_ttl_pin",
+      "best_online_hit_pct": 60.57,
+      "online_spread_pp": 21.14,
+      "best_online_minus_lru_pp": 1.34,
+      "policy_sensitive": false,
+      "oracle_beats_lru_pp": 3.42,
+      "verdict": "提升有限，不值得增加策略复杂度"
+    },
+    {
+      "capacity_experts": 12,
+      "lru_hit_pct": 84.3,
+      "oracle_pin_hit_pct": 84.0,
+      "best_online_policy": "lru",
+      "best_online_hit_pct": 84.3,
+      "online_spread_pp": 16.81,
+      "best_online_minus_lru_pp": 0.0,
+      "policy_sensitive": false,
+      "oracle_beats_lru_pp": -0.3,
+      "verdict": "提升有限，不值得增加策略复杂度"
+    }
+  ],
+  "category": "(c) 离线缓存模拟，非 wall 实测",
+  "wall_latency_measured": false,
+  "gpu_tested": false
+}

@@ -1,0 +1,2514 @@
+{
+  "as-is": {
+    "page_cache_probe": {
+      "mincore_used": true,
+      "page_state_requested": "as-is",
+      "resident_page_fraction": 0.0,
+      "fadvise_drop": null,
+      "note": "mincore 查的是本机真实 OS 页缓存驻留位；但 delay_ms 是 sleep 注入的解析式仿真，不是设备实测。fadvise 若 effective=False，说明容器未真正清页缓存，该档按 as-is 解释"
+    },
+    "delays_ms": [
+      0.0,
+      0.05,
+      0.2,
+      1.0,
+      8.0
+    ],
+    "lookaheads": [
+      1,
+      4,
+      8
+    ],
+    "repeats": 5,
+    "rows": [
+      {
+        "delay_ms": 0.0,
+        "lookahead": 1,
+        "compute_ms_per_step_assumed": 0.05,
+        "policies": {
+          "off": {
+            "median_ms": 0.0,
+            "ci95": [
+              0.0,
+              0.0
+            ],
+            "wall_probe_median_ms": 39.7746
+          },
+          "always": {
+            "median_ms": 0.0,
+            "ci95": [
+              0.0,
+              0.0
+            ],
+            "wall_probe_median_ms": 40.7279,
+            "paired_diff_median_ms": 0.0,
+            "paired_ci95": [
+              0.0,
+              0.0
+            ],
+            "faster_n": 0,
+            "prefetch_hits": 1343,
+            "wasted_prefetches": 0
+          },
+          "gated": {
+            "median_ms": 0.0,
+            "ci95": [
+              0.0,
+              0.0
+            ],
+            "wall_probe_median_ms": 42.3586,
+            "paired_diff_median_ms": 0.0,
+            "paired_ci95": [
+              0.0,
+              0.0
+            ],
+            "faster_n": 0,
+            "prefetch_hits": 1343,
+            "wasted_prefetches": 0
+          }
+        }
+      },
+      {
+        "delay_ms": 0.0,
+        "lookahead": 4,
+        "compute_ms_per_step_assumed": 0.05,
+        "policies": {
+          "off": {
+            "median_ms": 0.0,
+            "ci95": [
+              0.0,
+              0.0
+            ],
+            "wall_probe_median_ms": 32.9219
+          },
+          "always": {
+            "median_ms": 0.0,
+            "ci95": [
+              0.0,
+              0.0
+            ],
+            "wall_probe_median_ms": 33.8371,
+            "paired_diff_median_ms": 0.0,
+            "paired_ci95": [
+              0.0,
+              0.0
+            ],
+            "faster_n": 0,
+            "prefetch_hits": 1343,
+            "wasted_prefetches": 0
+          },
+          "gated": {
+            "median_ms": 0.0,
+            "ci95": [
+              0.0,
+              0.0
+            ],
+            "wall_probe_median_ms": 41.1788,
+            "paired_diff_median_ms": 0.0,
+            "paired_ci95": [
+              0.0,
+              0.0
+            ],
+            "faster_n": 0,
+            "prefetch_hits": 1343,
+            "wasted_prefetches": 0
+          }
+        }
+      },
+      {
+        "delay_ms": 0.0,
+        "lookahead": 8,
+        "compute_ms_per_step_assumed": 0.05,
+        "policies": {
+          "off": {
+            "median_ms": 0.0,
+            "ci95": [
+              0.0,
+              0.0
+            ],
+            "wall_probe_median_ms": 41.5415
+          },
+          "always": {
+            "median_ms": 0.0,
+            "ci95": [
+              0.0,
+              0.0
+            ],
+            "wall_probe_median_ms": 43.0586,
+            "paired_diff_median_ms": 0.0,
+            "paired_ci95": [
+              0.0,
+              0.0
+            ],
+            "faster_n": 0,
+            "prefetch_hits": 1343,
+            "wasted_prefetches": 0
+          },
+          "gated": {
+            "median_ms": 0.0,
+            "ci95": [
+              0.0,
+              0.0
+            ],
+            "wall_probe_median_ms": 42.7933,
+            "paired_diff_median_ms": 0.0,
+            "paired_ci95": [
+              0.0,
+              0.0
+            ],
+            "faster_n": 0,
+            "prefetch_hits": 1343,
+            "wasted_prefetches": 0
+          }
+        }
+      },
+      {
+        "delay_ms": 0.05,
+        "lookahead": 1,
+        "compute_ms_per_step_assumed": 0.05,
+        "policies": {
+          "off": {
+            "median_ms": 67.2,
+            "ci95": [
+              67.2,
+              67.2
+            ],
+            "wall_probe_median_ms": 39.8092
+          },
+          "always": {
+            "median_ms": 0.05,
+            "ci95": [
+              0.05,
+              0.05
+            ],
+            "wall_probe_median_ms": 42.9824,
+            "paired_diff_median_ms": -67.15,
+            "paired_ci95": [
+              -67.15,
+              -67.15
+            ],
+            "faster_n": 5,
+            "prefetch_hits": 1343,
+            "wasted_prefetches": 0
+          },
+          "gated": {
+            "median_ms": 0.05,
+            "ci95": [
+              0.05,
+              0.05
+            ],
+            "wall_probe_median_ms": 33.4551,
+            "paired_diff_median_ms": -67.15,
+            "paired_ci95": [
+              -67.15,
+              -67.15
+            ],
+            "faster_n": 5,
+            "prefetch_hits": 1343,
+            "wasted_prefetches": 0
+          }
+        }
+      },
+      {
+        "delay_ms": 0.05,
+        "lookahead": 4,
+        "compute_ms_per_step_assumed": 0.05,
+        "policies": {
+          "off": {
+            "median_ms": 67.2,
+            "ci95": [
+              67.2,
+              67.2
+            ],
+            "wall_probe_median_ms": 31.6854
+          },
+          "always": {
+            "median_ms": 0.05,
+            "ci95": [
+              0.05,
+              0.05
+            ],
+            "wall_probe_median_ms": 32.4918,
+            "paired_diff_median_ms": -67.15,
+            "paired_ci95": [
+              -67.15,
+              -67.15
+            ],
+            "faster_n": 5,
+            "prefetch_hits": 1343,
+            "wasted_prefetches": 0
+          },
+          "gated": {
+            "median_ms": 0.05,
+            "ci95": [
+              0.05,
+              0.05
+            ],
+            "wall_probe_median_ms": 32.1402,
+            "paired_diff_median_ms": -67.15,
+            "paired_ci95": [
+              -67.15,
+              -67.15
+            ],
+            "faster_n": 5,
+            "prefetch_hits": 1343,
+            "wasted_prefetches": 0
+          }
+        }
+      },
+      {
+        "delay_ms": 0.05,
+        "lookahead": 8,
+        "compute_ms_per_step_assumed": 0.05,
+        "policies": {
+          "off": {
+            "median_ms": 67.2,
+            "ci95": [
+              67.2,
+              67.2
+            ],
+            "wall_probe_median_ms": 32.6286
+          },
+          "always": {
+            "median_ms": 0.05,
+            "ci95": [
+              0.05,
+              0.05
+            ],
+            "wall_probe_median_ms": 33.9074,
+            "paired_diff_median_ms": -67.15,
+            "paired_ci95": [
+              -67.15,
+              -67.15
+            ],
+            "faster_n": 5,
+            "prefetch_hits": 1343,
+            "wasted_prefetches": 0
+          },
+          "gated": {
+            "median_ms": 0.05,
+            "ci95": [
+              0.05,
+              0.05
+            ],
+            "wall_probe_median_ms": 34.0297,
+            "paired_diff_median_ms": -67.15,
+            "paired_ci95": [
+              -67.15,
+              -67.15
+            ],
+            "faster_n": 5,
+            "prefetch_hits": 1343,
+            "wasted_prefetches": 0
+          }
+        }
+      },
+      {
+        "delay_ms": 0.2,
+        "lookahead": 1,
+        "compute_ms_per_step_assumed": 0.05,
+        "policies": {
+          "off": {
+            "median_ms": 268.8,
+            "ci95": [
+              268.8,
+              268.8
+            ],
+            "wall_probe_median_ms": 30.5702
+          },
+          "always": {
+            "median_ms": 0.2,
+            "ci95": [
+              0.2,
+              0.2
+            ],
+            "wall_probe_median_ms": 41.1695,
+            "paired_diff_median_ms": -268.6,
+            "paired_ci95": [
+              -268.6,
+              -268.6
+            ],
+            "faster_n": 5,
+            "prefetch_hits": 1343,
+            "wasted_prefetches": 0
+          },
+          "gated": {
+            "median_ms": 268.8,
+            "ci95": [
+              268.8,
+              268.8
+            ],
+            "wall_probe_median_ms": 81.5331,
+            "paired_diff_median_ms": 0.0,
+            "paired_ci95": [
+              0.0,
+              0.0
+            ],
+            "faster_n": 0,
+            "prefetch_hits": 0,
+            "wasted_prefetches": 0
+          }
+        }
+      },
+      {
+        "delay_ms": 0.2,
+        "lookahead": 4,
+        "compute_ms_per_step_assumed": 0.05,
+        "policies": {
+          "off": {
+            "median_ms": 268.8,
+            "ci95": [
+              268.8,
+              268.8
+            ],
+            "wall_probe_median_ms": 40.6543
+          },
+          "always": {
+            "median_ms": 0.2,
+            "ci95": [
+              0.2,
+              0.2
+            ],
+            "wall_probe_median_ms": 41.4388,
+            "paired_diff_median_ms": -268.6,
+            "paired_ci95": [
+              -268.6,
+              -268.6
+            ],
+            "faster_n": 5,
+            "prefetch_hits": 1343,
+            "wasted_prefetches": 0
+          },
+          "gated": {
+            "median_ms": 0.2,
+            "ci95": [
+              0.2,
+              0.2
+            ],
+            "wall_probe_median_ms": 41.8572,
+            "paired_diff_median_ms": -268.6,
+            "paired_ci95": [
+              -268.6,
+              -268.6
+            ],
+            "faster_n": 5,
+            "prefetch_hits": 1343,
+            "wasted_prefetches": 0
+          }
+        }
+      },
+      {
+        "delay_ms": 0.2,
+        "lookahead": 8,
+        "compute_ms_per_step_assumed": 0.05,
+        "policies": {
+          "off": {
+            "median_ms": 268.8,
+            "ci95": [
+              268.8,
+              268.8
+            ],
+            "wall_probe_median_ms": 40.6162
+          },
+          "always": {
+            "median_ms": 0.2,
+            "ci95": [
+              0.2,
+              0.2
+            ],
+            "wall_probe_median_ms": 42.0956,
+            "paired_diff_median_ms": -268.6,
+            "paired_ci95": [
+              -268.6,
+              -268.6
+            ],
+            "faster_n": 5,
+            "prefetch_hits": 1343,
+            "wasted_prefetches": 0
+          },
+          "gated": {
+            "median_ms": 0.2,
+            "ci95": [
+              0.2,
+              0.2
+            ],
+            "wall_probe_median_ms": 42.1243,
+            "paired_diff_median_ms": -268.6,
+            "paired_ci95": [
+              -268.6,
+              -268.6
+            ],
+            "faster_n": 5,
+            "prefetch_hits": 1343,
+            "wasted_prefetches": 0
+          }
+        }
+      },
+      {
+        "delay_ms": 1.0,
+        "lookahead": 1,
+        "compute_ms_per_step_assumed": 0.05,
+        "policies": {
+          "off": {
+            "median_ms": 1344.0,
+            "ci95": [
+              1344.0,
+              1344.0
+            ],
+            "wall_probe_median_ms": 31.3872
+          },
+          "always": {
+            "median_ms": 1.0,
+            "ci95": [
+              1.0,
+              1.0
+            ],
+            "wall_probe_median_ms": 32.0805,
+            "paired_diff_median_ms": -1343.0,
+            "paired_ci95": [
+              -1343.0,
+              -1343.0
+            ],
+            "faster_n": 5,
+            "prefetch_hits": 1343,
+            "wasted_prefetches": 0
+          },
+          "gated": {
+            "median_ms": 1344.0,
+            "ci95": [
+              1344.0,
+              1344.0
+            ],
+            "wall_probe_median_ms": 79.8108,
+            "paired_diff_median_ms": 0.0,
+            "paired_ci95": [
+              0.0,
+              0.0
+            ],
+            "faster_n": 0,
+            "prefetch_hits": 0,
+            "wasted_prefetches": 0
+          }
+        }
+      },
+      {
+        "delay_ms": 1.0,
+        "lookahead": 4,
+        "compute_ms_per_step_assumed": 0.05,
+        "policies": {
+          "off": {
+            "median_ms": 1344.0,
+            "ci95": [
+              1344.0,
+              1344.0
+            ],
+            "wall_probe_median_ms": 41.0749
+          },
+          "always": {
+            "median_ms": 1.0,
+            "ci95": [
+              1.0,
+              1.0
+            ],
+            "wall_probe_median_ms": 42.8387,
+            "paired_diff_median_ms": -1343.0,
+            "paired_ci95": [
+              -1343.0,
+              -1343.0
+            ],
+            "faster_n": 5,
+            "prefetch_hits": 1343,
+            "wasted_prefetches": 0
+          },
+          "gated": {
+            "median_ms": 1344.0,
+            "ci95": [
+              1344.0,
+              1344.0
+            ],
+            "wall_probe_median_ms": 191.1346,
+            "paired_diff_median_ms": 0.0,
+            "paired_ci95": [
+              0.0,
+              0.0
+            ],
+            "faster_n": 0,
+            "prefetch_hits": 0,
+            "wasted_prefetches": 0
+          }
+        }
+      },
+      {
+        "delay_ms": 1.0,
+        "lookahead": 8,
+        "compute_ms_per_step_assumed": 0.05,
+        "policies": {
+          "off": {
+            "median_ms": 1344.0,
+            "ci95": [
+              1344.0,
+              1344.0
+            ],
+            "wall_probe_median_ms": 31.6128
+          },
+          "always": {
+            "median_ms": 1.0,
+            "ci95": [
+              1.0,
+              1.0
+            ],
+            "wall_probe_median_ms": 35.7862,
+            "paired_diff_median_ms": -1343.0,
+            "paired_ci95": [
+              -1343.0,
+              -1343.0
+            ],
+            "faster_n": 5,
+            "prefetch_hits": 1343,
+            "wasted_prefetches": 0
+          },
+          "gated": {
+            "median_ms": 1344.0,
+            "ci95": [
+              1344.0,
+              1344.0
+            ],
+            "wall_probe_median_ms": 340.8346,
+            "paired_diff_median_ms": 0.0,
+            "paired_ci95": [
+              0.0,
+              0.0
+            ],
+            "faster_n": 0,
+            "prefetch_hits": 0,
+            "wasted_prefetches": 0
+          }
+        }
+      },
+      {
+        "delay_ms": 8.0,
+        "lookahead": 1,
+        "compute_ms_per_step_assumed": 0.05,
+        "policies": {
+          "off": {
+            "median_ms": 10752.0,
+            "ci95": [
+              10752.0,
+              10752.0
+            ],
+            "wall_probe_median_ms": 35.819
+          },
+          "always": {
+            "median_ms": 8.0,
+            "ci95": [
+              8.0,
+              8.0
+            ],
+            "wall_probe_median_ms": 41.1526,
+            "paired_diff_median_ms": -10744.0,
+            "paired_ci95": [
+              -10744.0,
+              -10744.0
+            ],
+            "faster_n": 5,
+            "prefetch_hits": 1343,
+            "wasted_prefetches": 0
+          },
+          "gated": {
+            "median_ms": 10752.0,
+            "ci95": [
+              10752.0,
+              10752.0
+            ],
+            "wall_probe_median_ms": 79.1633,
+            "paired_diff_median_ms": 0.0,
+            "paired_ci95": [
+              0.0,
+              0.0
+            ],
+            "faster_n": 0,
+            "prefetch_hits": 0,
+            "wasted_prefetches": 0
+          }
+        }
+      },
+      {
+        "delay_ms": 8.0,
+        "lookahead": 4,
+        "compute_ms_per_step_assumed": 0.05,
+        "policies": {
+          "off": {
+            "median_ms": 10752.0,
+            "ci95": [
+              10752.0,
+              10752.0
+            ],
+            "wall_probe_median_ms": 38.5472
+          },
+          "always": {
+            "median_ms": 8.0,
+            "ci95": [
+              8.0,
+              8.0
+            ],
+            "wall_probe_median_ms": 40.3665,
+            "paired_diff_median_ms": -10744.0,
+            "paired_ci95": [
+              -10744.0,
+              -10744.0
+            ],
+            "faster_n": 5,
+            "prefetch_hits": 1343,
+            "wasted_prefetches": 0
+          },
+          "gated": {
+            "median_ms": 10752.0,
+            "ci95": [
+              10752.0,
+              10752.0
+            ],
+            "wall_probe_median_ms": 179.895,
+            "paired_diff_median_ms": 0.0,
+            "paired_ci95": [
+              0.0,
+              0.0
+            ],
+            "faster_n": 0,
+            "prefetch_hits": 0,
+            "wasted_prefetches": 0
+          }
+        }
+      },
+      {
+        "delay_ms": 8.0,
+        "lookahead": 8,
+        "compute_ms_per_step_assumed": 0.05,
+        "policies": {
+          "off": {
+            "median_ms": 10752.0,
+            "ci95": [
+              10752.0,
+              10752.0
+            ],
+            "wall_probe_median_ms": 40.7062
+          },
+          "always": {
+            "median_ms": 8.0,
+            "ci95": [
+              8.0,
+              8.0
+            ],
+            "wall_probe_median_ms": 35.6242,
+            "paired_diff_median_ms": -10744.0,
+            "paired_ci95": [
+              -10744.0,
+              -10744.0
+            ],
+            "faster_n": 5,
+            "prefetch_hits": 1343,
+            "wasted_prefetches": 0
+          },
+          "gated": {
+            "median_ms": 10752.0,
+            "ci95": [
+              10752.0,
+              10752.0
+            ],
+            "wall_probe_median_ms": 324.5437,
+            "paired_diff_median_ms": 0.0,
+            "paired_ci95": [
+              0.0,
+              0.0
+            ],
+            "faster_n": 0,
+            "prefetch_hits": 0,
+            "wasted_prefetches": 0
+          }
+        }
+      }
+    ],
+    "metric_note": "median_ms 是解析式累计注入延迟（主指标）；wall_probe_median_ms 含 mincore 探测次数差异，仅作参考、不参与策略优劣判定",
+    "identity_warning": "预取命中即扣掉注入延迟，所以 gated/always 相对 off 的负差是本解析模型的恒等式，不是性能发现。此扫描只能验证门控的开关行为，不能回答『预取省多少时间』。",
+    "page_state_control_failed": true,
+    "category": "(c) 本原型 CPU 观测；注入延迟属解析式仿真；属形式验证而非性能实验"
+  },
+  "cold": {
+    "page_cache_probe": {
+      "mincore_used": true,
+      "page_state_requested": "cold",
+      "resident_page_fraction": 0.0,
+      "fadvise_drop": {
+        "before": 0.0,
+        "after": 0.0,
+        "effective": false
+      },
+      "note": "mincore 查的是本机真实 OS 页缓存驻留位；但 delay_ms 是 sleep 注入的解析式仿真，不是设备实测。fadvise 若 effective=False，说明容器未真正清页缓存，该档按 as-is 解释"
+    },
+    "delays_ms": [
+      0.0,
+      0.05,
+      0.2,
+      1.0,
+      8.0
+    ],
+    "lookaheads": [
+      1,
+      4,
+      8
+    ],
+    "repeats": 5,
+    "rows": [
+      {
+        "delay_ms": 0.0,
+        "lookahead": 1,
+        "compute_ms_per_step_assumed": 0.05,
+        "policies": {
+          "off": {
+            "median_ms": 0.0,
+            "ci95": [
+              0.0,
+              0.0
+            ],
+            "wall_probe_median_ms": 37.2716
+          },
+          "always": {
+            "median_ms": 0.0,
+            "ci95": [
+              0.0,
+              0.0
+            ],
+            "wall_probe_median_ms": 41.0127,
+            "paired_diff_median_ms": 0.0,
+            "paired_ci95": [
+              0.0,
+              0.0
+            ],
+            "faster_n": 0,
+            "prefetch_hits": 1343,
+            "wasted_prefetches": 0
+          },
+          "gated": {
+            "median_ms": 0.0,
+            "ci95": [
+              0.0,
+              0.0
+            ],
+            "wall_probe_median_ms": 39.6525,
+            "paired_diff_median_ms": 0.0,
+            "paired_ci95": [
+              0.0,
+              0.0
+            ],
+            "faster_n": 0,
+            "prefetch_hits": 1343,
+            "wasted_prefetches": 0
+          }
+        }
+      },
+      {
+        "delay_ms": 0.0,
+        "lookahead": 4,
+        "compute_ms_per_step_assumed": 0.05,
+        "policies": {
+          "off": {
+            "median_ms": 0.0,
+            "ci95": [
+              0.0,
+              0.0
+            ],
+            "wall_probe_median_ms": 41.3795
+          },
+          "always": {
+            "median_ms": 0.0,
+            "ci95": [
+              0.0,
+              0.0
+            ],
+            "wall_probe_median_ms": 41.7668,
+            "paired_diff_median_ms": 0.0,
+            "paired_ci95": [
+              0.0,
+              0.0
+            ],
+            "faster_n": 0,
+            "prefetch_hits": 1343,
+            "wasted_prefetches": 0
+          },
+          "gated": {
+            "median_ms": 0.0,
+            "ci95": [
+              0.0,
+              0.0
+            ],
+            "wall_probe_median_ms": 42.4465,
+            "paired_diff_median_ms": 0.0,
+            "paired_ci95": [
+              0.0,
+              0.0
+            ],
+            "faster_n": 0,
+            "prefetch_hits": 1343,
+            "wasted_prefetches": 0
+          }
+        }
+      },
+      {
+        "delay_ms": 0.0,
+        "lookahead": 8,
+        "compute_ms_per_step_assumed": 0.05,
+        "policies": {
+          "off": {
+            "median_ms": 0.0,
+            "ci95": [
+              0.0,
+              0.0
+            ],
+            "wall_probe_median_ms": 42.0212
+          },
+          "always": {
+            "median_ms": 0.0,
+            "ci95": [
+              0.0,
+              0.0
+            ],
+            "wall_probe_median_ms": 43.4939,
+            "paired_diff_median_ms": 0.0,
+            "paired_ci95": [
+              0.0,
+              0.0
+            ],
+            "faster_n": 0,
+            "prefetch_hits": 1343,
+            "wasted_prefetches": 0
+          },
+          "gated": {
+            "median_ms": 0.0,
+            "ci95": [
+              0.0,
+              0.0
+            ],
+            "wall_probe_median_ms": 44.1242,
+            "paired_diff_median_ms": 0.0,
+            "paired_ci95": [
+              0.0,
+              0.0
+            ],
+            "faster_n": 0,
+            "prefetch_hits": 1343,
+            "wasted_prefetches": 0
+          }
+        }
+      },
+      {
+        "delay_ms": 0.05,
+        "lookahead": 1,
+        "compute_ms_per_step_assumed": 0.05,
+        "policies": {
+          "off": {
+            "median_ms": 67.2,
+            "ci95": [
+              67.2,
+              67.2
+            ],
+            "wall_probe_median_ms": 41.1419
+          },
+          "always": {
+            "median_ms": 0.05,
+            "ci95": [
+              0.05,
+              0.05
+            ],
+            "wall_probe_median_ms": 41.4514,
+            "paired_diff_median_ms": -67.15,
+            "paired_ci95": [
+              -67.15,
+              -67.15
+            ],
+            "faster_n": 5,
+            "prefetch_hits": 1343,
+            "wasted_prefetches": 0
+          },
+          "gated": {
+            "median_ms": 0.05,
+            "ci95": [
+              0.05,
+              0.05
+            ],
+            "wall_probe_median_ms": 41.1142,
+            "paired_diff_median_ms": -67.15,
+            "paired_ci95": [
+              -67.15,
+              -67.15
+            ],
+            "faster_n": 5,
+            "prefetch_hits": 1343,
+            "wasted_prefetches": 0
+          }
+        }
+      },
+      {
+        "delay_ms": 0.05,
+        "lookahead": 4,
+        "compute_ms_per_step_assumed": 0.05,
+        "policies": {
+          "off": {
+            "median_ms": 67.2,
+            "ci95": [
+              67.2,
+              67.2
+            ],
+            "wall_probe_median_ms": 40.5838
+          },
+          "always": {
+            "median_ms": 0.05,
+            "ci95": [
+              0.05,
+              0.05
+            ],
+            "wall_probe_median_ms": 41.0469,
+            "paired_diff_median_ms": -67.15,
+            "paired_ci95": [
+              -67.15,
+              -67.15
+            ],
+            "faster_n": 5,
+            "prefetch_hits": 1343,
+            "wasted_prefetches": 0
+          },
+          "gated": {
+            "median_ms": 0.05,
+            "ci95": [
+              0.05,
+              0.05
+            ],
+            "wall_probe_median_ms": 40.9296,
+            "paired_diff_median_ms": -67.15,
+            "paired_ci95": [
+              -67.15,
+              -67.15
+            ],
+            "faster_n": 5,
+            "prefetch_hits": 1343,
+            "wasted_prefetches": 0
+          }
+        }
+      },
+      {
+        "delay_ms": 0.05,
+        "lookahead": 8,
+        "compute_ms_per_step_assumed": 0.05,
+        "policies": {
+          "off": {
+            "median_ms": 67.2,
+            "ci95": [
+              67.2,
+              67.2
+            ],
+            "wall_probe_median_ms": 31.9478
+          },
+          "always": {
+            "median_ms": 0.05,
+            "ci95": [
+              0.05,
+              0.05
+            ],
+            "wall_probe_median_ms": 32.3861,
+            "paired_diff_median_ms": -67.15,
+            "paired_ci95": [
+              -67.15,
+              -67.15
+            ],
+            "faster_n": 5,
+            "prefetch_hits": 1343,
+            "wasted_prefetches": 0
+          },
+          "gated": {
+            "median_ms": 0.05,
+            "ci95": [
+              0.05,
+              0.05
+            ],
+            "wall_probe_median_ms": 31.9379,
+            "paired_diff_median_ms": -67.15,
+            "paired_ci95": [
+              -67.15,
+              -67.15
+            ],
+            "faster_n": 5,
+            "prefetch_hits": 1343,
+            "wasted_prefetches": 0
+          }
+        }
+      },
+      {
+        "delay_ms": 0.2,
+        "lookahead": 1,
+        "compute_ms_per_step_assumed": 0.05,
+        "policies": {
+          "off": {
+            "median_ms": 268.8,
+            "ci95": [
+              268.8,
+              268.8
+            ],
+            "wall_probe_median_ms": 32.1022
+          },
+          "always": {
+            "median_ms": 0.2,
+            "ci95": [
+              0.2,
+              0.2
+            ],
+            "wall_probe_median_ms": 32.5203,
+            "paired_diff_median_ms": -268.6,
+            "paired_ci95": [
+              -268.6,
+              -268.6
+            ],
+            "faster_n": 5,
+            "prefetch_hits": 1343,
+            "wasted_prefetches": 0
+          },
+          "gated": {
+            "median_ms": 268.8,
+            "ci95": [
+              268.8,
+              268.8
+            ],
+            "wall_probe_median_ms": 64.9737,
+            "paired_diff_median_ms": 0.0,
+            "paired_ci95": [
+              0.0,
+              0.0
+            ],
+            "faster_n": 0,
+            "prefetch_hits": 0,
+            "wasted_prefetches": 0
+          }
+        }
+      },
+      {
+        "delay_ms": 0.2,
+        "lookahead": 4,
+        "compute_ms_per_step_assumed": 0.05,
+        "policies": {
+          "off": {
+            "median_ms": 268.8,
+            "ci95": [
+              268.8,
+              268.8
+            ],
+            "wall_probe_median_ms": 35.1031
+          },
+          "always": {
+            "median_ms": 0.2,
+            "ci95": [
+              0.2,
+              0.2
+            ],
+            "wall_probe_median_ms": 34.7451,
+            "paired_diff_median_ms": -268.6,
+            "paired_ci95": [
+              -268.6,
+              -268.6
+            ],
+            "faster_n": 5,
+            "prefetch_hits": 1343,
+            "wasted_prefetches": 0
+          },
+          "gated": {
+            "median_ms": 0.2,
+            "ci95": [
+              0.2,
+              0.2
+            ],
+            "wall_probe_median_ms": 37.0826,
+            "paired_diff_median_ms": -268.6,
+            "paired_ci95": [
+              -268.6,
+              -268.6
+            ],
+            "faster_n": 5,
+            "prefetch_hits": 1343,
+            "wasted_prefetches": 0
+          }
+        }
+      },
+      {
+        "delay_ms": 0.2,
+        "lookahead": 8,
+        "compute_ms_per_step_assumed": 0.05,
+        "policies": {
+          "off": {
+            "median_ms": 268.8,
+            "ci95": [
+              268.8,
+              268.8
+            ],
+            "wall_probe_median_ms": 41.8207
+          },
+          "always": {
+            "median_ms": 0.2,
+            "ci95": [
+              0.2,
+              0.2
+            ],
+            "wall_probe_median_ms": 40.9902,
+            "paired_diff_median_ms": -268.6,
+            "paired_ci95": [
+              -268.6,
+              -268.6
+            ],
+            "faster_n": 5,
+            "prefetch_hits": 1343,
+            "wasted_prefetches": 0
+          },
+          "gated": {
+            "median_ms": 0.2,
+            "ci95": [
+              0.2,
+              0.2
+            ],
+            "wall_probe_median_ms": 41.3005,
+            "paired_diff_median_ms": -268.6,
+            "paired_ci95": [
+              -268.6,
+              -268.6
+            ],
+            "faster_n": 5,
+            "prefetch_hits": 1343,
+            "wasted_prefetches": 0
+          }
+        }
+      },
+      {
+        "delay_ms": 1.0,
+        "lookahead": 1,
+        "compute_ms_per_step_assumed": 0.05,
+        "policies": {
+          "off": {
+            "median_ms": 1344.0,
+            "ci95": [
+              1344.0,
+              1344.0
+            ],
+            "wall_probe_median_ms": 41.629
+          },
+          "always": {
+            "median_ms": 1.0,
+            "ci95": [
+              1.0,
+              1.0
+            ],
+            "wall_probe_median_ms": 40.9518,
+            "paired_diff_median_ms": -1343.0,
+            "paired_ci95": [
+              -1343.0,
+              -1343.0
+            ],
+            "faster_n": 5,
+            "prefetch_hits": 1343,
+            "wasted_prefetches": 0
+          },
+          "gated": {
+            "median_ms": 1344.0,
+            "ci95": [
+              1344.0,
+              1344.0
+            ],
+            "wall_probe_median_ms": 77.8385,
+            "paired_diff_median_ms": 0.0,
+            "paired_ci95": [
+              0.0,
+              0.0
+            ],
+            "faster_n": 0,
+            "prefetch_hits": 0,
+            "wasted_prefetches": 0
+          }
+        }
+      },
+      {
+        "delay_ms": 1.0,
+        "lookahead": 4,
+        "compute_ms_per_step_assumed": 0.05,
+        "policies": {
+          "off": {
+            "median_ms": 1344.0,
+            "ci95": [
+              1344.0,
+              1344.0
+            ],
+            "wall_probe_median_ms": 40.0255
+          },
+          "always": {
+            "median_ms": 1.0,
+            "ci95": [
+              1.0,
+              1.0
+            ],
+            "wall_probe_median_ms": 41.2728,
+            "paired_diff_median_ms": -1343.0,
+            "paired_ci95": [
+              -1343.0,
+              -1343.0
+            ],
+            "faster_n": 5,
+            "prefetch_hits": 1343,
+            "wasted_prefetches": 0
+          },
+          "gated": {
+            "median_ms": 1344.0,
+            "ci95": [
+              1344.0,
+              1344.0
+            ],
+            "wall_probe_median_ms": 201.3634,
+            "paired_diff_median_ms": 0.0,
+            "paired_ci95": [
+              0.0,
+              0.0
+            ],
+            "faster_n": 0,
+            "prefetch_hits": 0,
+            "wasted_prefetches": 0
+          }
+        }
+      },
+      {
+        "delay_ms": 1.0,
+        "lookahead": 8,
+        "compute_ms_per_step_assumed": 0.05,
+        "policies": {
+          "off": {
+            "median_ms": 1344.0,
+            "ci95": [
+              1344.0,
+              1344.0
+            ],
+            "wall_probe_median_ms": 40.0956
+          },
+          "always": {
+            "median_ms": 1.0,
+            "ci95": [
+              1.0,
+              1.0
+            ],
+            "wall_probe_median_ms": 36.7262,
+            "paired_diff_median_ms": -1343.0,
+            "paired_ci95": [
+              -1343.0,
+              -1343.0
+            ],
+            "faster_n": 5,
+            "prefetch_hits": 1343,
+            "wasted_prefetches": 0
+          },
+          "gated": {
+            "median_ms": 1344.0,
+            "ci95": [
+              1344.0,
+              1344.0
+            ],
+            "wall_probe_median_ms": 316.7107,
+            "paired_diff_median_ms": 0.0,
+            "paired_ci95": [
+              0.0,
+              0.0
+            ],
+            "faster_n": 0,
+            "prefetch_hits": 0,
+            "wasted_prefetches": 0
+          }
+        }
+      },
+      {
+        "delay_ms": 8.0,
+        "lookahead": 1,
+        "compute_ms_per_step_assumed": 0.05,
+        "policies": {
+          "off": {
+            "median_ms": 10752.0,
+            "ci95": [
+              10752.0,
+              10752.0
+            ],
+            "wall_probe_median_ms": 36.3486
+          },
+          "always": {
+            "median_ms": 8.0,
+            "ci95": [
+              8.0,
+              8.0
+            ],
+            "wall_probe_median_ms": 41.6173,
+            "paired_diff_median_ms": -10744.0,
+            "paired_ci95": [
+              -10744.0,
+              -10744.0
+            ],
+            "faster_n": 5,
+            "prefetch_hits": 1343,
+            "wasted_prefetches": 0
+          },
+          "gated": {
+            "median_ms": 10752.0,
+            "ci95": [
+              10752.0,
+              10752.0
+            ],
+            "wall_probe_median_ms": 78.8783,
+            "paired_diff_median_ms": 0.0,
+            "paired_ci95": [
+              0.0,
+              0.0
+            ],
+            "faster_n": 0,
+            "prefetch_hits": 0,
+            "wasted_prefetches": 0
+          }
+        }
+      },
+      {
+        "delay_ms": 8.0,
+        "lookahead": 4,
+        "compute_ms_per_step_assumed": 0.05,
+        "policies": {
+          "off": {
+            "median_ms": 10752.0,
+            "ci95": [
+              10752.0,
+              10752.0
+            ],
+            "wall_probe_median_ms": 41.1928
+          },
+          "always": {
+            "median_ms": 8.0,
+            "ci95": [
+              8.0,
+              8.0
+            ],
+            "wall_probe_median_ms": 45.3447,
+            "paired_diff_median_ms": -10744.0,
+            "paired_ci95": [
+              -10744.0,
+              -10744.0
+            ],
+            "faster_n": 5,
+            "prefetch_hits": 1343,
+            "wasted_prefetches": 0
+          },
+          "gated": {
+            "median_ms": 10752.0,
+            "ci95": [
+              10752.0,
+              10752.0
+            ],
+            "wall_probe_median_ms": 207.8544,
+            "paired_diff_median_ms": 0.0,
+            "paired_ci95": [
+              0.0,
+              0.0
+            ],
+            "faster_n": 0,
+            "prefetch_hits": 0,
+            "wasted_prefetches": 0
+          }
+        }
+      },
+      {
+        "delay_ms": 8.0,
+        "lookahead": 8,
+        "compute_ms_per_step_assumed": 0.05,
+        "policies": {
+          "off": {
+            "median_ms": 10752.0,
+            "ci95": [
+              10752.0,
+              10752.0
+            ],
+            "wall_probe_median_ms": 42.8423
+          },
+          "always": {
+            "median_ms": 8.0,
+            "ci95": [
+              8.0,
+              8.0
+            ],
+            "wall_probe_median_ms": 43.1459,
+            "paired_diff_median_ms": -10744.0,
+            "paired_ci95": [
+              -10744.0,
+              -10744.0
+            ],
+            "faster_n": 5,
+            "prefetch_hits": 1343,
+            "wasted_prefetches": 0
+          },
+          "gated": {
+            "median_ms": 10752.0,
+            "ci95": [
+              10752.0,
+              10752.0
+            ],
+            "wall_probe_median_ms": 347.1183,
+            "paired_diff_median_ms": 0.0,
+            "paired_ci95": [
+              0.0,
+              0.0
+            ],
+            "faster_n": 0,
+            "prefetch_hits": 0,
+            "wasted_prefetches": 0
+          }
+        }
+      }
+    ],
+    "metric_note": "median_ms 是解析式累计注入延迟（主指标）；wall_probe_median_ms 含 mincore 探测次数差异，仅作参考、不参与策略优劣判定",
+    "identity_warning": "预取命中即扣掉注入延迟，所以 gated/always 相对 off 的负差是本解析模型的恒等式，不是性能发现。此扫描只能验证门控的开关行为，不能回答『预取省多少时间』。",
+    "page_state_control_failed": true,
+    "category": "(c) 本原型 CPU 观测；注入延迟属解析式仿真；属形式验证而非性能实验"
+  },
+  "hot": {
+    "page_cache_probe": {
+      "mincore_used": true,
+      "page_state_requested": "hot",
+      "resident_page_fraction": 0.0,
+      "fadvise_drop": null,
+      "note": "mincore 查的是本机真实 OS 页缓存驻留位；但 delay_ms 是 sleep 注入的解析式仿真，不是设备实测。fadvise 若 effective=False，说明容器未真正清页缓存，该档按 as-is 解释"
+    },
+    "delays_ms": [
+      0.0,
+      0.05,
+      0.2,
+      1.0,
+      8.0
+    ],
+    "lookaheads": [
+      1,
+      4,
+      8
+    ],
+    "repeats": 5,
+    "rows": [
+      {
+        "delay_ms": 0.0,
+        "lookahead": 1,
+        "compute_ms_per_step_assumed": 0.05,
+        "policies": {
+          "off": {
+            "median_ms": 0.0,
+            "ci95": [
+              0.0,
+              0.0
+            ],
+            "wall_probe_median_ms": 42.3449
+          },
+          "always": {
+            "median_ms": 0.0,
+            "ci95": [
+              0.0,
+              0.0
+            ],
+            "wall_probe_median_ms": 42.4494,
+            "paired_diff_median_ms": 0.0,
+            "paired_ci95": [
+              0.0,
+              0.0
+            ],
+            "faster_n": 0,
+            "prefetch_hits": 1343,
+            "wasted_prefetches": 0
+          },
+          "gated": {
+            "median_ms": 0.0,
+            "ci95": [
+              0.0,
+              0.0
+            ],
+            "wall_probe_median_ms": 43.0429,
+            "paired_diff_median_ms": 0.0,
+            "paired_ci95": [
+              0.0,
+              0.0
+            ],
+            "faster_n": 0,
+            "prefetch_hits": 1343,
+            "wasted_prefetches": 0
+          }
+        }
+      },
+      {
+        "delay_ms": 0.0,
+        "lookahead": 4,
+        "compute_ms_per_step_assumed": 0.05,
+        "policies": {
+          "off": {
+            "median_ms": 0.0,
+            "ci95": [
+              0.0,
+              0.0
+            ],
+            "wall_probe_median_ms": 36.4731
+          },
+          "always": {
+            "median_ms": 0.0,
+            "ci95": [
+              0.0,
+              0.0
+            ],
+            "wall_probe_median_ms": 34.1186,
+            "paired_diff_median_ms": 0.0,
+            "paired_ci95": [
+              0.0,
+              0.0
+            ],
+            "faster_n": 0,
+            "prefetch_hits": 1343,
+            "wasted_prefetches": 0
+          },
+          "gated": {
+            "median_ms": 0.0,
+            "ci95": [
+              0.0,
+              0.0
+            ],
+            "wall_probe_median_ms": 31.5415,
+            "paired_diff_median_ms": 0.0,
+            "paired_ci95": [
+              0.0,
+              0.0
+            ],
+            "faster_n": 0,
+            "prefetch_hits": 1343,
+            "wasted_prefetches": 0
+          }
+        }
+      },
+      {
+        "delay_ms": 0.0,
+        "lookahead": 8,
+        "compute_ms_per_step_assumed": 0.05,
+        "policies": {
+          "off": {
+            "median_ms": 0.0,
+            "ci95": [
+              0.0,
+              0.0
+            ],
+            "wall_probe_median_ms": 40.0548
+          },
+          "always": {
+            "median_ms": 0.0,
+            "ci95": [
+              0.0,
+              0.0
+            ],
+            "wall_probe_median_ms": 40.93,
+            "paired_diff_median_ms": 0.0,
+            "paired_ci95": [
+              0.0,
+              0.0
+            ],
+            "faster_n": 0,
+            "prefetch_hits": 1343,
+            "wasted_prefetches": 0
+          },
+          "gated": {
+            "median_ms": 0.0,
+            "ci95": [
+              0.0,
+              0.0
+            ],
+            "wall_probe_median_ms": 41.0318,
+            "paired_diff_median_ms": 0.0,
+            "paired_ci95": [
+              0.0,
+              0.0
+            ],
+            "faster_n": 0,
+            "prefetch_hits": 1343,
+            "wasted_prefetches": 0
+          }
+        }
+      },
+      {
+        "delay_ms": 0.05,
+        "lookahead": 1,
+        "compute_ms_per_step_assumed": 0.05,
+        "policies": {
+          "off": {
+            "median_ms": 67.2,
+            "ci95": [
+              67.2,
+              67.2
+            ],
+            "wall_probe_median_ms": 34.7096
+          },
+          "always": {
+            "median_ms": 0.05,
+            "ci95": [
+              0.05,
+              0.05
+            ],
+            "wall_probe_median_ms": 37.1011,
+            "paired_diff_median_ms": -67.15,
+            "paired_ci95": [
+              -67.15,
+              -67.15
+            ],
+            "faster_n": 5,
+            "prefetch_hits": 1343,
+            "wasted_prefetches": 0
+          },
+          "gated": {
+            "median_ms": 0.05,
+            "ci95": [
+              0.05,
+              0.05
+            ],
+            "wall_probe_median_ms": 37.2703,
+            "paired_diff_median_ms": -67.15,
+            "paired_ci95": [
+              -67.15,
+              -67.15
+            ],
+            "faster_n": 5,
+            "prefetch_hits": 1343,
+            "wasted_prefetches": 0
+          }
+        }
+      },
+      {
+        "delay_ms": 0.05,
+        "lookahead": 4,
+        "compute_ms_per_step_assumed": 0.05,
+        "policies": {
+          "off": {
+            "median_ms": 67.2,
+            "ci95": [
+              67.2,
+              67.2
+            ],
+            "wall_probe_median_ms": 30.6346
+          },
+          "always": {
+            "median_ms": 0.05,
+            "ci95": [
+              0.05,
+              0.05
+            ],
+            "wall_probe_median_ms": 41.806,
+            "paired_diff_median_ms": -67.15,
+            "paired_ci95": [
+              -67.15,
+              -67.15
+            ],
+            "faster_n": 5,
+            "prefetch_hits": 1343,
+            "wasted_prefetches": 0
+          },
+          "gated": {
+            "median_ms": 0.05,
+            "ci95": [
+              0.05,
+              0.05
+            ],
+            "wall_probe_median_ms": 33.7675,
+            "paired_diff_median_ms": -67.15,
+            "paired_ci95": [
+              -67.15,
+              -67.15
+            ],
+            "faster_n": 5,
+            "prefetch_hits": 1343,
+            "wasted_prefetches": 0
+          }
+        }
+      },
+      {
+        "delay_ms": 0.05,
+        "lookahead": 8,
+        "compute_ms_per_step_assumed": 0.05,
+        "policies": {
+          "off": {
+            "median_ms": 67.2,
+            "ci95": [
+              67.2,
+              67.2
+            ],
+            "wall_probe_median_ms": 34.0107
+          },
+          "always": {
+            "median_ms": 0.05,
+            "ci95": [
+              0.05,
+              0.05
+            ],
+            "wall_probe_median_ms": 35.4828,
+            "paired_diff_median_ms": -67.15,
+            "paired_ci95": [
+              -67.15,
+              -67.15
+            ],
+            "faster_n": 5,
+            "prefetch_hits": 1343,
+            "wasted_prefetches": 0
+          },
+          "gated": {
+            "median_ms": 0.05,
+            "ci95": [
+              0.05,
+              0.05
+            ],
+            "wall_probe_median_ms": 40.8029,
+            "paired_diff_median_ms": -67.15,
+            "paired_ci95": [
+              -67.15,
+              -67.15
+            ],
+            "faster_n": 5,
+            "prefetch_hits": 1343,
+            "wasted_prefetches": 0
+          }
+        }
+      },
+      {
+        "delay_ms": 0.2,
+        "lookahead": 1,
+        "compute_ms_per_step_assumed": 0.05,
+        "policies": {
+          "off": {
+            "median_ms": 268.8,
+            "ci95": [
+              268.8,
+              268.8
+            ],
+            "wall_probe_median_ms": 40.3247
+          },
+          "always": {
+            "median_ms": 0.2,
+            "ci95": [
+              0.2,
+              0.2
+            ],
+            "wall_probe_median_ms": 42.1058,
+            "paired_diff_median_ms": -268.6,
+            "paired_ci95": [
+              -268.6,
+              -268.6
+            ],
+            "faster_n": 5,
+            "prefetch_hits": 1343,
+            "wasted_prefetches": 0
+          },
+          "gated": {
+            "median_ms": 268.8,
+            "ci95": [
+              268.8,
+              268.8
+            ],
+            "wall_probe_median_ms": 80.9017,
+            "paired_diff_median_ms": 0.0,
+            "paired_ci95": [
+              0.0,
+              0.0
+            ],
+            "faster_n": 0,
+            "prefetch_hits": 0,
+            "wasted_prefetches": 0
+          }
+        }
+      },
+      {
+        "delay_ms": 0.2,
+        "lookahead": 4,
+        "compute_ms_per_step_assumed": 0.05,
+        "policies": {
+          "off": {
+            "median_ms": 268.8,
+            "ci95": [
+              268.8,
+              268.8
+            ],
+            "wall_probe_median_ms": 41.6854
+          },
+          "always": {
+            "median_ms": 0.2,
+            "ci95": [
+              0.2,
+              0.2
+            ],
+            "wall_probe_median_ms": 42.5337,
+            "paired_diff_median_ms": -268.6,
+            "paired_ci95": [
+              -268.6,
+              -268.6
+            ],
+            "faster_n": 5,
+            "prefetch_hits": 1343,
+            "wasted_prefetches": 0
+          },
+          "gated": {
+            "median_ms": 0.2,
+            "ci95": [
+              0.2,
+              0.2
+            ],
+            "wall_probe_median_ms": 42.3202,
+            "paired_diff_median_ms": -268.6,
+            "paired_ci95": [
+              -268.6,
+              -268.6
+            ],
+            "faster_n": 5,
+            "prefetch_hits": 1343,
+            "wasted_prefetches": 0
+          }
+        }
+      },
+      {
+        "delay_ms": 0.2,
+        "lookahead": 8,
+        "compute_ms_per_step_assumed": 0.05,
+        "policies": {
+          "off": {
+            "median_ms": 268.8,
+            "ci95": [
+              268.8,
+              268.8
+            ],
+            "wall_probe_median_ms": 41.9957
+          },
+          "always": {
+            "median_ms": 0.2,
+            "ci95": [
+              0.2,
+              0.2
+            ],
+            "wall_probe_median_ms": 43.7774,
+            "paired_diff_median_ms": -268.6,
+            "paired_ci95": [
+              -268.6,
+              -268.6
+            ],
+            "faster_n": 5,
+            "prefetch_hits": 1343,
+            "wasted_prefetches": 0
+          },
+          "gated": {
+            "median_ms": 0.2,
+            "ci95": [
+              0.2,
+              0.2
+            ],
+            "wall_probe_median_ms": 42.8521,
+            "paired_diff_median_ms": -268.6,
+            "paired_ci95": [
+              -268.6,
+              -268.6
+            ],
+            "faster_n": 5,
+            "prefetch_hits": 1343,
+            "wasted_prefetches": 0
+          }
+        }
+      },
+      {
+        "delay_ms": 1.0,
+        "lookahead": 1,
+        "compute_ms_per_step_assumed": 0.05,
+        "policies": {
+          "off": {
+            "median_ms": 1344.0,
+            "ci95": [
+              1344.0,
+              1344.0
+            ],
+            "wall_probe_median_ms": 42.2731
+          },
+          "always": {
+            "median_ms": 1.0,
+            "ci95": [
+              1.0,
+              1.0
+            ],
+            "wall_probe_median_ms": 42.2816,
+            "paired_diff_median_ms": -1343.0,
+            "paired_ci95": [
+              -1343.0,
+              -1343.0
+            ],
+            "faster_n": 5,
+            "prefetch_hits": 1343,
+            "wasted_prefetches": 0
+          },
+          "gated": {
+            "median_ms": 1344.0,
+            "ci95": [
+              1344.0,
+              1344.0
+            ],
+            "wall_probe_median_ms": 94.9005,
+            "paired_diff_median_ms": 0.0,
+            "paired_ci95": [
+              0.0,
+              0.0
+            ],
+            "faster_n": 0,
+            "prefetch_hits": 0,
+            "wasted_prefetches": 0
+          }
+        }
+      },
+      {
+        "delay_ms": 1.0,
+        "lookahead": 4,
+        "compute_ms_per_step_assumed": 0.05,
+        "policies": {
+          "off": {
+            "median_ms": 1344.0,
+            "ci95": [
+              1344.0,
+              1344.0
+            ],
+            "wall_probe_median_ms": 33.242
+          },
+          "always": {
+            "median_ms": 1.0,
+            "ci95": [
+              1.0,
+              1.0
+            ],
+            "wall_probe_median_ms": 43.0081,
+            "paired_diff_median_ms": -1343.0,
+            "paired_ci95": [
+              -1343.0,
+              -1343.0
+            ],
+            "faster_n": 5,
+            "prefetch_hits": 1343,
+            "wasted_prefetches": 0
+          },
+          "gated": {
+            "median_ms": 1344.0,
+            "ci95": [
+              1344.0,
+              1344.0
+            ],
+            "wall_probe_median_ms": 188.8118,
+            "paired_diff_median_ms": 0.0,
+            "paired_ci95": [
+              0.0,
+              0.0
+            ],
+            "faster_n": 0,
+            "prefetch_hits": 0,
+            "wasted_prefetches": 0
+          }
+        }
+      },
+      {
+        "delay_ms": 1.0,
+        "lookahead": 8,
+        "compute_ms_per_step_assumed": 0.05,
+        "policies": {
+          "off": {
+            "median_ms": 1344.0,
+            "ci95": [
+              1344.0,
+              1344.0
+            ],
+            "wall_probe_median_ms": 40.6929
+          },
+          "always": {
+            "median_ms": 1.0,
+            "ci95": [
+              1.0,
+              1.0
+            ],
+            "wall_probe_median_ms": 42.0796,
+            "paired_diff_median_ms": -1343.0,
+            "paired_ci95": [
+              -1343.0,
+              -1343.0
+            ],
+            "faster_n": 5,
+            "prefetch_hits": 1343,
+            "wasted_prefetches": 0
+          },
+          "gated": {
+            "median_ms": 1344.0,
+            "ci95": [
+              1344.0,
+              1344.0
+            ],
+            "wall_probe_median_ms": 362.9016,
+            "paired_diff_median_ms": 0.0,
+            "paired_ci95": [
+              0.0,
+              0.0
+            ],
+            "faster_n": 0,
+            "prefetch_hits": 0,
+            "wasted_prefetches": 0
+          }
+        }
+      },
+      {
+        "delay_ms": 8.0,
+        "lookahead": 1,
+        "compute_ms_per_step_assumed": 0.05,
+        "policies": {
+          "off": {
+            "median_ms": 10752.0,
+            "ci95": [
+              10752.0,
+              10752.0
+            ],
+            "wall_probe_median_ms": 36.9016
+          },
+          "always": {
+            "median_ms": 8.0,
+            "ci95": [
+              8.0,
+              8.0
+            ],
+            "wall_probe_median_ms": 40.8361,
+            "paired_diff_median_ms": -10744.0,
+            "paired_ci95": [
+              -10744.0,
+              -10744.0
+            ],
+            "faster_n": 5,
+            "prefetch_hits": 1343,
+            "wasted_prefetches": 0
+          },
+          "gated": {
+            "median_ms": 10752.0,
+            "ci95": [
+              10752.0,
+              10752.0
+            ],
+            "wall_probe_median_ms": 79.673,
+            "paired_diff_median_ms": 0.0,
+            "paired_ci95": [
+              0.0,
+              0.0
+            ],
+            "faster_n": 0,
+            "prefetch_hits": 0,
+            "wasted_prefetches": 0
+          }
+        }
+      },
+      {
+        "delay_ms": 8.0,
+        "lookahead": 4,
+        "compute_ms_per_step_assumed": 0.05,
+        "policies": {
+          "off": {
+            "median_ms": 10752.0,
+            "ci95": [
+              10752.0,
+              10752.0
+            ],
+            "wall_probe_median_ms": 31.245
+          },
+          "always": {
+            "median_ms": 8.0,
+            "ci95": [
+              8.0,
+              8.0
+            ],
+            "wall_probe_median_ms": 33.4819,
+            "paired_diff_median_ms": -10744.0,
+            "paired_ci95": [
+              -10744.0,
+              -10744.0
+            ],
+            "faster_n": 5,
+            "prefetch_hits": 1343,
+            "wasted_prefetches": 0
+          },
+          "gated": {
+            "median_ms": 10752.0,
+            "ci95": [
+              10752.0,
+              10752.0
+            ],
+            "wall_probe_median_ms": 164.5214,
+            "paired_diff_median_ms": 0.0,
+            "paired_ci95": [
+              0.0,
+              0.0
+            ],
+            "faster_n": 0,
+            "prefetch_hits": 0,
+            "wasted_prefetches": 0
+          }
+        }
+      },
+      {
+        "delay_ms": 8.0,
+        "lookahead": 8,
+        "compute_ms_per_step_assumed": 0.05,
+        "policies": {
+          "off": {
+            "median_ms": 10752.0,
+            "ci95": [
+              10752.0,
+              10752.0
+            ],
+            "wall_probe_median_ms": 44.2018
+          },
+          "always": {
+            "median_ms": 8.0,
+            "ci95": [
+              8.0,
+              8.0
+            ],
+            "wall_probe_median_ms": 47.4999,
+            "paired_diff_median_ms": -10744.0,
+            "paired_ci95": [
+              -10744.0,
+              -10744.0
+            ],
+            "faster_n": 5,
+            "prefetch_hits": 1343,
+            "wasted_prefetches": 0
+          },
+          "gated": {
+            "median_ms": 10752.0,
+            "ci95": [
+              10752.0,
+              10752.0
+            ],
+            "wall_probe_median_ms": 373.7542,
+            "paired_diff_median_ms": 0.0,
+            "paired_ci95": [
+              0.0,
+              0.0
+            ],
+            "faster_n": 0,
+            "prefetch_hits": 0,
+            "wasted_prefetches": 0
+          }
+        }
+      }
+    ],
+    "metric_note": "median_ms 是解析式累计注入延迟（主指标）；wall_probe_median_ms 含 mincore 探测次数差异，仅作参考、不参与策略优劣判定",
+    "identity_warning": "预取命中即扣掉注入延迟，所以 gated/always 相对 off 的负差是本解析模型的恒等式，不是性能发现。此扫描只能验证门控的开关行为，不能回答『预取省多少时间』。",
+    "page_state_control_failed": true,
+    "category": "(c) 本原型 CPU 观测；注入延迟属解析式仿真；属形式验证而非性能实验"
+  },
+  "page_control": {
+    "established": false,
+    "resident_fractions": {
+      "as-is": 0.0,
+      "cold": 0.0,
+      "hot": 0.0
+    },
+    "cold_fadvise_effective": false,
+    "note": "本机 mincore 对分片文件始终报 0 页驻留（容器文件系统不暴露 page cache 状态），fadvise DONTNEED 也未产生可测变化。因此三档页状态实际等价，冷热对照失败，不把三档重复当作独立证据。"
+  },
+  "ratio_scan": {
+    "rows": [
+      {
+        "compute_ms_per_step": 0.05,
+        "delay_ms": 0.05,
+        "window_ms": 0.4,
+        "window_over_delay": 8.0,
+        "gate_open_rate": 0.9993,
+        "prefetch_hits": 1343,
+        "wasted": 0,
+        "injected_ms_gated": 0.05,
+        "injected_ms_off": 67.2,
+        "identity_diff_ms": -67.15
+      },
+      {
+        "compute_ms_per_step": 0.05,
+        "delay_ms": 0.2,
+        "window_ms": 0.4,
+        "window_over_delay": 2.0,
+        "gate_open_rate": 0.9993,
+        "prefetch_hits": 1343,
+        "wasted": 0,
+        "injected_ms_gated": 0.2,
+        "injected_ms_off": 268.8,
+        "identity_diff_ms": -268.6
+      },
+      {
+        "compute_ms_per_step": 0.05,
+        "delay_ms": 1.0,
+        "window_ms": 0.4,
+        "window_over_delay": 0.4,
+        "gate_open_rate": 0.0,
+        "prefetch_hits": 0,
+        "wasted": 0,
+        "injected_ms_gated": 1344.0,
+        "injected_ms_off": 1344.0,
+        "identity_diff_ms": 0.0
+      },
+      {
+        "compute_ms_per_step": 0.05,
+        "delay_ms": 8.0,
+        "window_ms": 0.4,
+        "window_over_delay": 0.05,
+        "gate_open_rate": 0.0,
+        "prefetch_hits": 0,
+        "wasted": 0,
+        "injected_ms_gated": 10752.0,
+        "injected_ms_off": 10752.0,
+        "identity_diff_ms": 0.0
+      },
+      {
+        "compute_ms_per_step": 0.1,
+        "delay_ms": 0.05,
+        "window_ms": 0.8,
+        "window_over_delay": 16.0,
+        "gate_open_rate": 0.9993,
+        "prefetch_hits": 1343,
+        "wasted": 0,
+        "injected_ms_gated": 0.05,
+        "injected_ms_off": 67.2,
+        "identity_diff_ms": -67.15
+      },
+      {
+        "compute_ms_per_step": 0.1,
+        "delay_ms": 0.2,
+        "window_ms": 0.8,
+        "window_over_delay": 4.0,
+        "gate_open_rate": 0.9993,
+        "prefetch_hits": 1343,
+        "wasted": 0,
+        "injected_ms_gated": 0.2,
+        "injected_ms_off": 268.8,
+        "identity_diff_ms": -268.6
+      },
+      {
+        "compute_ms_per_step": 0.1,
+        "delay_ms": 1.0,
+        "window_ms": 0.8,
+        "window_over_delay": 0.8,
+        "gate_open_rate": 0.0,
+        "prefetch_hits": 0,
+        "wasted": 0,
+        "injected_ms_gated": 1344.0,
+        "injected_ms_off": 1344.0,
+        "identity_diff_ms": 0.0
+      },
+      {
+        "compute_ms_per_step": 0.1,
+        "delay_ms": 8.0,
+        "window_ms": 0.8,
+        "window_over_delay": 0.1,
+        "gate_open_rate": 0.0,
+        "prefetch_hits": 0,
+        "wasted": 0,
+        "injected_ms_gated": 10752.0,
+        "injected_ms_off": 10752.0,
+        "identity_diff_ms": 0.0
+      },
+      {
+        "compute_ms_per_step": 0.2,
+        "delay_ms": 0.05,
+        "window_ms": 1.6,
+        "window_over_delay": 32.0,
+        "gate_open_rate": 0.9993,
+        "prefetch_hits": 1343,
+        "wasted": 0,
+        "injected_ms_gated": 0.05,
+        "injected_ms_off": 67.2,
+        "identity_diff_ms": -67.15
+      },
+      {
+        "compute_ms_per_step": 0.2,
+        "delay_ms": 0.2,
+        "window_ms": 1.6,
+        "window_over_delay": 8.0,
+        "gate_open_rate": 0.9993,
+        "prefetch_hits": 1343,
+        "wasted": 0,
+        "injected_ms_gated": 0.2,
+        "injected_ms_off": 268.8,
+        "identity_diff_ms": -268.6
+      },
+      {
+        "compute_ms_per_step": 0.2,
+        "delay_ms": 1.0,
+        "window_ms": 1.6,
+        "window_over_delay": 1.6,
+        "gate_open_rate": 0.9993,
+        "prefetch_hits": 1343,
+        "wasted": 0,
+        "injected_ms_gated": 1.0,
+        "injected_ms_off": 1344.0,
+        "identity_diff_ms": -1343.0
+      },
+      {
+        "compute_ms_per_step": 0.2,
+        "delay_ms": 8.0,
+        "window_ms": 1.6,
+        "window_over_delay": 0.2,
+        "gate_open_rate": 0.0,
+        "prefetch_hits": 0,
+        "wasted": 0,
+        "injected_ms_gated": 10752.0,
+        "injected_ms_off": 10752.0,
+        "identity_diff_ms": 0.0
+      },
+      {
+        "compute_ms_per_step": 0.5,
+        "delay_ms": 0.05,
+        "window_ms": 4.0,
+        "window_over_delay": 80.0,
+        "gate_open_rate": 0.9993,
+        "prefetch_hits": 1343,
+        "wasted": 0,
+        "injected_ms_gated": 0.05,
+        "injected_ms_off": 67.2,
+        "identity_diff_ms": -67.15
+      },
+      {
+        "compute_ms_per_step": 0.5,
+        "delay_ms": 0.2,
+        "window_ms": 4.0,
+        "window_over_delay": 20.0,
+        "gate_open_rate": 0.9993,
+        "prefetch_hits": 1343,
+        "wasted": 0,
+        "injected_ms_gated": 0.2,
+        "injected_ms_off": 268.8,
+        "identity_diff_ms": -268.6
+      },
+      {
+        "compute_ms_per_step": 0.5,
+        "delay_ms": 1.0,
+        "window_ms": 4.0,
+        "window_over_delay": 4.0,
+        "gate_open_rate": 0.9993,
+        "prefetch_hits": 1343,
+        "wasted": 0,
+        "injected_ms_gated": 1.0,
+        "injected_ms_off": 1344.0,
+        "identity_diff_ms": -1343.0
+      },
+      {
+        "compute_ms_per_step": 0.5,
+        "delay_ms": 8.0,
+        "window_ms": 4.0,
+        "window_over_delay": 0.5,
+        "gate_open_rate": 0.0,
+        "prefetch_hits": 0,
+        "wasted": 0,
+        "injected_ms_gated": 10752.0,
+        "injected_ms_off": 10752.0,
+        "identity_diff_ms": 0.0
+      },
+      {
+        "compute_ms_per_step": 1.0,
+        "delay_ms": 0.05,
+        "window_ms": 8.0,
+        "window_over_delay": 160.0,
+        "gate_open_rate": 0.9993,
+        "prefetch_hits": 1343,
+        "wasted": 0,
+        "injected_ms_gated": 0.05,
+        "injected_ms_off": 67.2,
+        "identity_diff_ms": -67.15
+      },
+      {
+        "compute_ms_per_step": 1.0,
+        "delay_ms": 0.2,
+        "window_ms": 8.0,
+        "window_over_delay": 40.0,
+        "gate_open_rate": 0.9993,
+        "prefetch_hits": 1343,
+        "wasted": 0,
+        "injected_ms_gated": 0.2,
+        "injected_ms_off": 268.8,
+        "identity_diff_ms": -268.6
+      },
+      {
+        "compute_ms_per_step": 1.0,
+        "delay_ms": 1.0,
+        "window_ms": 8.0,
+        "window_over_delay": 8.0,
+        "gate_open_rate": 0.9993,
+        "prefetch_hits": 1343,
+        "wasted": 0,
+        "injected_ms_gated": 1.0,
+        "injected_ms_off": 1344.0,
+        "identity_diff_ms": -1343.0
+      },
+      {
+        "compute_ms_per_step": 1.0,
+        "delay_ms": 8.0,
+        "window_ms": 8.0,
+        "window_over_delay": 1.0,
+        "gate_open_rate": 0.9993,
+        "prefetch_hits": 1343,
+        "wasted": 0,
+        "injected_ms_gated": 8.0,
+        "injected_ms_off": 10752.0,
+        "identity_diff_ms": -10744.0
+      },
+      {
+        "compute_ms_per_step": 2.0,
+        "delay_ms": 0.05,
+        "window_ms": 16.0,
+        "window_over_delay": 320.0,
+        "gate_open_rate": 0.9993,
+        "prefetch_hits": 1343,
+        "wasted": 0,
+        "injected_ms_gated": 0.05,
+        "injected_ms_off": 67.2,
+        "identity_diff_ms": -67.15
+      },
+      {
+        "compute_ms_per_step": 2.0,
+        "delay_ms": 0.2,
+        "window_ms": 16.0,
+        "window_over_delay": 80.0,
+        "gate_open_rate": 0.9993,
+        "prefetch_hits": 1343,
+        "wasted": 0,
+        "injected_ms_gated": 0.2,
+        "injected_ms_off": 268.8,
+        "identity_diff_ms": -268.6
+      },
+      {
+        "compute_ms_per_step": 2.0,
+        "delay_ms": 1.0,
+        "window_ms": 16.0,
+        "window_over_delay": 16.0,
+        "gate_open_rate": 0.9993,
+        "prefetch_hits": 1343,
+        "wasted": 0,
+        "injected_ms_gated": 1.0,
+        "injected_ms_off": 1344.0,
+        "identity_diff_ms": -1343.0
+      },
+      {
+        "compute_ms_per_step": 2.0,
+        "delay_ms": 8.0,
+        "window_ms": 16.0,
+        "window_over_delay": 2.0,
+        "gate_open_rate": 0.9993,
+        "prefetch_hits": 1343,
+        "wasted": 0,
+        "injected_ms_gated": 8.0,
+        "injected_ms_off": 10752.0,
+        "identity_diff_ms": -10744.0
+      }
+    ],
+    "identity_warning": "「gated 比 off 少 X ms」在本解析模型里是恒等式：预取命中就直接扣掉注入延迟，因此它**不构成性能证据**，不能用来支持『预取能省多少时间』。本表只用于验证门控是一个 window/delay 比值开关。",
+    "absolute_threshold_not_established": true,
+    "note": "上一轮报告的『约 0.2ms 起转正』来自真 sleep 注入 + oracle 提前一整层的 wall 观测；本解析模型口径不同，不能复现也不否证那个拐点。",
+    "category": "(c) 解析式模型的形式验证（sanity check）"
+  },
+  "interpretation": "delay_ms 是解析式注入延迟；lookahead 1/4/8 近似「提前一个专家/一个 token/一整段层序列」。**本扫描是门控逻辑的形式验证，不是性能实验**：预取命中即扣掉注入延迟，负差是模型恒等式。固定 compute_ms=0.05 时 delay>0.4ms 全关只是写死窗口的产物，不是物理拐点；上一轮『约 0.2ms 起转正』来自真 sleep 注入的 wall 观测，口径不同，本模型既不复现也不否证。真正的门控判据是 window/delay 比值，见 ratio_scan。页冷热对照因容器 mincore 恒 0 而失败。全部不是 GPU 实测。",
+  "performance_claim": false,
+  "gpu_tested": false
+}

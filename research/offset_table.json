@@ -1,0 +1,27 @@
+{
+  "table_summary": {
+    "format": "safetensors",
+    "source": "real_assets/tiny_moe.safetensors（本仓库真训练 tiny 权重）",
+    "data_start": 6008,
+    "file_size": 1241208,
+    "header_bytes": 6000,
+    "n_layers": 2,
+    "n_experts": 8,
+    "n_expert_entries": 16,
+    "n_dense_entries": 18,
+    "integrity_errors": [],
+    "gguf_note": "GGUF 需读其 meta header 与张量 info 表；本仓库无 GGUF 样本，未读取、未验证，仅保留同一 OffsetTable schema"
+  },
+  "shard_consistency": {
+    "checked_experts": 16,
+    "n_expert_entries": 16,
+    "mismatches": [],
+    "passed": true,
+    "note": "逐字节对拍；证明偏移表与 converter 分片布局一致，不代表加载了真实大模型"
+  },
+  "cpu_only": true,
+  "gpu_tested": false,
+  "real_large_model_loaded": false,
+  "category": "(c) 本仓库 tiny safetensors 样本的真实头部解析",
+  "scope_note": "这是真实权重接入的 CPU 前置：只验证了本仓库 tiny safetensors 样本的头部布局与 converter 分片一致。GGUF 未读未验证，真实 35B/671B 权重与 GPU 加载仍属报告第十一章未来工作。"
+}

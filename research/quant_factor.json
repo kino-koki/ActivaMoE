@@ -1,0 +1,588 @@
+{
+  "rows": [
+    {
+      "wall_median_ms": 4.64,
+      "wall_ci95": [
+        4.602,
+        12.135
+      ],
+      "rss_start_mib": 17.62,
+      "rss_after_load_mib": 19.5,
+      "rss_peak_mib": 20.25,
+      "rss_delta_mib": 2.62,
+      "stats_median": {
+        "pread_calls": 0.0,
+        "pread_bytes": 0.0,
+        "materialize_calls": 0.0,
+        "materialize_seconds": 0.0,
+        "cache_hits": 0.0,
+        "dequant_calls": 0.0
+      },
+      "tokens": 16,
+      "text": "the sir, the sir",
+      "fadvise_drop": {
+        "before": 0.0,
+        "after": 0.0,
+        "effective": false
+      },
+      "quant": "fp32",
+      "backend": "resident",
+      "page": "cold"
+    },
+    {
+      "wall_median_ms": 4.67,
+      "wall_ci95": [
+        4.651,
+        4.803
+      ],
+      "rss_start_mib": 17.62,
+      "rss_after_load_mib": 19.5,
+      "rss_peak_mib": 20.25,
+      "rss_delta_mib": 2.62,
+      "stats_median": {
+        "pread_calls": 0.0,
+        "pread_bytes": 0.0,
+        "materialize_calls": 0.0,
+        "materialize_seconds": 0.0,
+        "cache_hits": 0.0,
+        "dequant_calls": 0.0
+      },
+      "tokens": 16,
+      "text": "the sir, the sir",
+      "fadvise_drop": null,
+      "quant": "fp32",
+      "backend": "resident",
+      "page": "hot"
+    },
+    {
+      "wall_median_ms": 11.0,
+      "wall_ci95": [
+        10.573,
+        18.486
+      ],
+      "rss_start_mib": 17.62,
+      "rss_after_load_mib": 18.38,
+      "rss_peak_mib": 20.12,
+      "rss_delta_mib": 2.5,
+      "stats_median": {
+        "pread_calls": 49.0,
+        "pread_bytes": 3411968.0,
+        "materialize_calls": 0.0,
+        "materialize_seconds": 0.0,
+        "cache_hits": 27.0,
+        "dequant_calls": 0.0
+      },
+      "tokens": 16,
+      "text": "the sir, the sir",
+      "fadvise_drop": {
+        "before": 0.0,
+        "after": 0.0,
+        "effective": false
+      },
+      "quant": "fp32",
+      "backend": "sharded",
+      "page": "cold"
+    },
+    {
+      "wall_median_ms": 11.42,
+      "wall_ci95": [
+        11.277,
+        12.037
+      ],
+      "rss_start_mib": 17.62,
+      "rss_after_load_mib": 18.38,
+      "rss_peak_mib": 20.04,
+      "rss_delta_mib": 2.41,
+      "stats_median": {
+        "pread_calls": 49.0,
+        "pread_bytes": 3411968.0,
+        "materialize_calls": 0.0,
+        "materialize_seconds": 0.0,
+        "cache_hits": 27.0,
+        "dequant_calls": 0.0
+      },
+      "tokens": 16,
+      "text": "the sir, the sir",
+      "fadvise_drop": null,
+      "quant": "fp32",
+      "backend": "sharded",
+      "page": "hot"
+    },
+    {
+      "wall_median_ms": 8.23,
+      "wall_ci95": [
+        8.049,
+        16.695
+      ],
+      "rss_start_mib": 17.5,
+      "rss_after_load_mib": 18.38,
+      "rss_peak_mib": 20.38,
+      "rss_delta_mib": 2.88,
+      "stats_median": {
+        "pread_calls": 0.0,
+        "pread_bytes": 0.0,
+        "materialize_calls": 0.0,
+        "materialize_seconds": 0.0,
+        "cache_hits": 0.0,
+        "dequant_calls": 0.0
+      },
+      "tokens": 16,
+      "text": "the sir, the sir",
+      "fadvise_drop": {
+        "before": 0.0,
+        "after": 0.0,
+        "effective": false
+      },
+      "quant": "fp32",
+      "backend": "mmap",
+      "page": "cold"
+    },
+    {
+      "wall_median_ms": 8.47,
+      "wall_ci95": [
+        8.375,
+        8.679
+      ],
+      "rss_start_mib": 17.55,
+      "rss_after_load_mib": 18.43,
+      "rss_peak_mib": 20.3,
+      "rss_delta_mib": 2.75,
+      "stats_median": {
+        "pread_calls": 0.0,
+        "pread_bytes": 0.0,
+        "materialize_calls": 0.0,
+        "materialize_seconds": 0.0,
+        "cache_hits": 0.0,
+        "dequant_calls": 0.0
+      },
+      "tokens": 16,
+      "text": "the sir, the sir",
+      "fadvise_drop": null,
+      "quant": "fp32",
+      "backend": "mmap",
+      "page": "hot"
+    },
+    {
+      "wall_median_ms": 6.57,
+      "wall_ci95": [
+        6.057,
+        13.467
+      ],
+      "rss_start_mib": 17.62,
+      "rss_after_load_mib": 18.62,
+      "rss_peak_mib": 19.62,
+      "rss_delta_mib": 2.0,
+      "stats_median": {
+        "pread_calls": 0.0,
+        "pread_bytes": 0.0,
+        "materialize_calls": 184.0,
+        "materialize_seconds": 0.001116,
+        "cache_hits": 0.0,
+        "dequant_calls": 0.0
+      },
+      "tokens": 16,
+      "text": "the sir, the sir",
+      "fadvise_drop": {
+        "before": 0.0,
+        "after": 0.0,
+        "effective": false
+      },
+      "quant": "int8/tensor",
+      "backend": "resident",
+      "page": "cold"
+    },
+    {
+      "wall_median_ms": 6.17,
+      "wall_ci95": [
+        6.17,
+        6.645
+      ],
+      "rss_start_mib": 17.44,
+      "rss_after_load_mib": 18.57,
+      "rss_peak_mib": 19.44,
+      "rss_delta_mib": 2.0,
+      "stats_median": {
+        "pread_calls": 0.0,
+        "pread_bytes": 0.0,
+        "materialize_calls": 184.0,
+        "materialize_seconds": 0.001048,
+        "cache_hits": 0.0,
+        "dequant_calls": 0.0
+      },
+      "tokens": 16,
+      "text": "the sir, the sir",
+      "fadvise_drop": null,
+      "quant": "int8/tensor",
+      "backend": "resident",
+      "page": "hot"
+    },
+    {
+      "wall_median_ms": 11.65,
+      "wall_ci95": [
+        11.621,
+        23.088
+      ],
+      "rss_start_mib": 17.5,
+      "rss_after_load_mib": 18.38,
+      "rss_peak_mib": 20.0,
+      "rss_delta_mib": 2.5,
+      "stats_median": {
+        "pread_calls": 49.0,
+        "pread_bytes": 1003520.0,
+        "materialize_calls": 0.0,
+        "materialize_seconds": 0.0,
+        "cache_hits": 27.0,
+        "dequant_calls": 49.0
+      },
+      "tokens": 16,
+      "text": "the sir, the sir",
+      "fadvise_drop": {
+        "before": 0.0,
+        "after": 0.0,
+        "effective": false
+      },
+      "quant": "int8/tensor",
+      "backend": "sharded",
+      "page": "cold"
+    },
+    {
+      "wall_median_ms": 10.67,
+      "wall_ci95": [
+        10.233,
+        10.889
+      ],
+      "rss_start_mib": 17.62,
+      "rss_after_load_mib": 18.38,
+      "rss_peak_mib": 20.0,
+      "rss_delta_mib": 2.37,
+      "stats_median": {
+        "pread_calls": 49.0,
+        "pread_bytes": 1003520.0,
+        "materialize_calls": 0.0,
+        "materialize_seconds": 0.0,
+        "cache_hits": 27.0,
+        "dequant_calls": 49.0
+      },
+      "tokens": 16,
+      "text": "the sir, the sir",
+      "fadvise_drop": null,
+      "quant": "int8/tensor",
+      "backend": "sharded",
+      "page": "hot"
+    },
+    {
+      "wall_median_ms": 6.28,
+      "wall_ci95": [
+        6.166,
+        15.314
+      ],
+      "rss_start_mib": 17.62,
+      "rss_after_load_mib": 18.38,
+      "rss_peak_mib": 20.25,
+      "rss_delta_mib": 2.62,
+      "stats_median": {
+        "pread_calls": 0.0,
+        "pread_bytes": 0.0,
+        "materialize_calls": 0.0,
+        "materialize_seconds": 0.0,
+        "cache_hits": 27.0,
+        "dequant_calls": 49.0
+      },
+      "tokens": 16,
+      "text": "the sir, the sir",
+      "fadvise_drop": {
+        "before": 0.0,
+        "after": 0.0,
+        "effective": false
+      },
+      "quant": "int8/tensor",
+      "backend": "mmap",
+      "page": "cold"
+    },
+    {
+      "wall_median_ms": 6.15,
+      "wall_ci95": [
+        6.131,
+        6.178
+      ],
+      "rss_start_mib": 17.5,
+      "rss_after_load_mib": 18.25,
+      "rss_peak_mib": 20.25,
+      "rss_delta_mib": 2.75,
+      "stats_median": {
+        "pread_calls": 0.0,
+        "pread_bytes": 0.0,
+        "materialize_calls": 0.0,
+        "materialize_seconds": 0.0,
+        "cache_hits": 27.0,
+        "dequant_calls": 49.0
+      },
+      "tokens": 16,
+      "text": "the sir, the sir",
+      "fadvise_drop": null,
+      "quant": "int8/tensor",
+      "backend": "mmap",
+      "page": "hot"
+    },
+    {
+      "wall_median_ms": 7.36,
+      "wall_ci95": [
+        7.113,
+        14.247
+      ],
+      "rss_start_mib": 17.62,
+      "rss_after_load_mib": 18.5,
+      "rss_peak_mib": 19.38,
+      "rss_delta_mib": 1.75,
+      "stats_median": {
+        "pread_calls": 0.0,
+        "pread_bytes": 0.0,
+        "materialize_calls": 184.0,
+        "materialize_seconds": 0.002004,
+        "cache_hits": 0.0,
+        "dequant_calls": 0.0
+      },
+      "tokens": 16,
+      "text": "the sir, the sir",
+      "fadvise_drop": {
+        "before": 0.0,
+        "after": 0.0,
+        "effective": false
+      },
+      "quant": "int4/tensor",
+      "backend": "resident",
+      "page": "cold"
+    },
+    {
+      "wall_median_ms": 6.78,
+      "wall_ci95": [
+        6.723,
+        7.037
+      ],
+      "rss_start_mib": 17.62,
+      "rss_after_load_mib": 18.5,
+      "rss_peak_mib": 19.38,
+      "rss_delta_mib": 1.75,
+      "stats_median": {
+        "pread_calls": 0.0,
+        "pread_bytes": 0.0,
+        "materialize_calls": 184.0,
+        "materialize_seconds": 0.001922,
+        "cache_hits": 0.0,
+        "dequant_calls": 0.0
+      },
+      "tokens": 16,
+      "text": "the sir, the sir",
+      "fadvise_drop": null,
+      "quant": "int4/tensor",
+      "backend": "resident",
+      "page": "hot"
+    },
+    {
+      "wall_median_ms": 9.03,
+      "wall_ci95": [
+        9.03,
+        17.779
+      ],
+      "rss_start_mib": 17.5,
+      "rss_after_load_mib": 18.38,
+      "rss_peak_mib": 19.88,
+      "rss_delta_mib": 2.38,
+      "stats_median": {
+        "pread_calls": 48.0,
+        "pread_bytes": 589824.0,
+        "materialize_calls": 0.0,
+        "materialize_seconds": 0.0,
+        "cache_hits": 27.0,
+        "dequant_calls": 48.0
+      },
+      "tokens": 16,
+      "text": "the sir, the sir",
+      "fadvise_drop": {
+        "before": 0.0,
+        "after": 0.0,
+        "effective": false
+      },
+      "quant": "int4/tensor",
+      "backend": "sharded",
+      "page": "cold"
+    },
+    {
+      "wall_median_ms": 9.31,
+      "wall_ci95": [
+        9.111,
+        10.023
+      ],
+      "rss_start_mib": 17.62,
+      "rss_after_load_mib": 18.38,
+      "rss_peak_mib": 19.88,
+      "rss_delta_mib": 2.25,
+      "stats_median": {
+        "pread_calls": 48.0,
+        "pread_bytes": 589824.0,
+        "materialize_calls": 0.0,
+        "materialize_seconds": 0.0,
+        "cache_hits": 27.0,
+        "dequant_calls": 48.0
+      },
+      "tokens": 16,
+      "text": "the sir, the sir",
+      "fadvise_drop": null,
+      "quant": "int4/tensor",
+      "backend": "sharded",
+      "page": "hot"
+    },
+    {
+      "wall_median_ms": 6.49,
+      "wall_ci95": [
+        6.462,
+        14.669
+      ],
+      "rss_start_mib": 17.62,
+      "rss_after_load_mib": 18.38,
+      "rss_peak_mib": 20.12,
+      "rss_delta_mib": 2.5,
+      "stats_median": {
+        "pread_calls": 0.0,
+        "pread_bytes": 0.0,
+        "materialize_calls": 0.0,
+        "materialize_seconds": 0.0,
+        "cache_hits": 27.0,
+        "dequant_calls": 48.0
+      },
+      "tokens": 16,
+      "text": "the sir, the sir",
+      "fadvise_drop": {
+        "before": 0.0,
+        "after": 0.0,
+        "effective": false
+      },
+      "quant": "int4/tensor",
+      "backend": "mmap",
+      "page": "cold"
+    },
+    {
+      "wall_median_ms": 6.95,
+      "wall_ci95": [
+        6.741,
+        7.72
+      ],
+      "rss_start_mib": 17.5,
+      "rss_after_load_mib": 18.25,
+      "rss_peak_mib": 20.0,
+      "rss_delta_mib": 2.5,
+      "stats_median": {
+        "pread_calls": 0.0,
+        "pread_bytes": 0.0,
+        "materialize_calls": 0.0,
+        "materialize_seconds": 0.0,
+        "cache_hits": 27.0,
+        "dequant_calls": 48.0
+      },
+      "tokens": 16,
+      "text": "the sir, the sir",
+      "fadvise_drop": null,
+      "quant": "int4/tensor",
+      "backend": "mmap",
+      "page": "hot"
+    }
+  ],
+  "cold_hot_pairs": [
+    {
+      "quant": "fp32",
+      "backend": "resident",
+      "cold_ms": 4.64,
+      "hot_ms": 4.67,
+      "cold_minus_hot_ms": -0.03,
+      "cold_fadvise_effective": false
+    },
+    {
+      "quant": "fp32",
+      "backend": "sharded",
+      "cold_ms": 11.0,
+      "hot_ms": 11.42,
+      "cold_minus_hot_ms": -0.42,
+      "cold_fadvise_effective": false
+    },
+    {
+      "quant": "fp32",
+      "backend": "mmap",
+      "cold_ms": 8.23,
+      "hot_ms": 8.47,
+      "cold_minus_hot_ms": -0.24,
+      "cold_fadvise_effective": false
+    },
+    {
+      "quant": "int8/tensor",
+      "backend": "resident",
+      "cold_ms": 6.57,
+      "hot_ms": 6.17,
+      "cold_minus_hot_ms": 0.4,
+      "cold_fadvise_effective": false
+    },
+    {
+      "quant": "int8/tensor",
+      "backend": "sharded",
+      "cold_ms": 11.65,
+      "hot_ms": 10.67,
+      "cold_minus_hot_ms": 0.98,
+      "cold_fadvise_effective": false
+    },
+    {
+      "quant": "int8/tensor",
+      "backend": "mmap",
+      "cold_ms": 6.28,
+      "hot_ms": 6.15,
+      "cold_minus_hot_ms": 0.13,
+      "cold_fadvise_effective": false
+    },
+    {
+      "quant": "int4/tensor",
+      "backend": "resident",
+      "cold_ms": 7.36,
+      "hot_ms": 6.78,
+      "cold_minus_hot_ms": 0.58,
+      "cold_fadvise_effective": false
+    },
+    {
+      "quant": "int4/tensor",
+      "backend": "sharded",
+      "cold_ms": 9.03,
+      "hot_ms": 9.31,
+      "cold_minus_hot_ms": -0.28,
+      "cold_fadvise_effective": false
+    },
+    {
+      "quant": "int4/tensor",
+      "backend": "mmap",
+      "cold_ms": 6.49,
+      "hot_ms": 6.95,
+      "cold_minus_hot_ms": -0.46,
+      "cold_fadvise_effective": false
+    }
+  ],
+  "cold_hot_control": {
+    "established": false,
+    "fadvise_effective_by_config": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ],
+    "note": "所有配置的 fadvise(DONTNEED) 均未产生可测变化，且 mincore 对分片恒报 0 页驻留；本容器无法建立冷/热页对照。两档差异只能按进程首次加载 + 噪声解释，不能写成『冷页 vs 热页』的物理结论。"
+  },
+  "honesty": {
+    "cold_page": "用独立子进程首次访问 + fadvise(DONTNEED) 近似；effective=False 表示容器未真正清页缓存，该档只能按 as-is 解释，不是真冷页",
+    "hot_page": "同进程预热两遍后测；但页缓存状态无法由 mincore 确认",
+    "wall": "本机 numpy/CPU 实测 wall，但只在本配置内有意义",
+    "quant_loss": "量化目录相对 fp32 原目录有损，未要求输出一致",
+    "no_extrapolation": "不外推到 GPU / PCIe / 真实大模型"
+  },
+  "gpu_tested": false,
+  "category": "(c) 本原型 CPU 观测"
+}

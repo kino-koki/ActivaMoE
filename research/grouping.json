@@ -1,0 +1,78 @@
+{
+  "capacity_experts": 6,
+  "rows": [
+    {
+      "threshold": 0.0,
+      "n_steps": 42,
+      "n_groups": 42,
+      "mean_group_width": 8.0,
+      "baseline_unique_per_step_sum": 431,
+      "grouped_unique_per_step_sum": 431,
+      "gemm_calls_change_pct": 0.0,
+      "lru_hit_baseline_pct": 57.66,
+      "lru_hit_grouped_pct": 57.66,
+      "hit_delta_pp": 0.0
+    },
+    {
+      "threshold": 0.4,
+      "n_steps": 42,
+      "n_groups": 137,
+      "mean_group_width": 2.45,
+      "baseline_unique_per_step_sum": 431,
+      "grouped_unique_per_step_sum": 877,
+      "gemm_calls_change_pct": 103.48,
+      "lru_hit_baseline_pct": 57.66,
+      "lru_hit_grouped_pct": 57.66,
+      "hit_delta_pp": 0.0
+    },
+    {
+      "threshold": 0.55,
+      "n_steps": 42,
+      "n_groups": 137,
+      "mean_group_width": 2.45,
+      "baseline_unique_per_step_sum": 431,
+      "grouped_unique_per_step_sum": 877,
+      "gemm_calls_change_pct": 103.48,
+      "lru_hit_baseline_pct": 57.66,
+      "lru_hit_grouped_pct": 57.66,
+      "hit_delta_pp": 0.0
+    },
+    {
+      "threshold": 0.75,
+      "n_steps": 42,
+      "n_groups": 146,
+      "mean_group_width": 2.3,
+      "baseline_unique_per_step_sum": 431,
+      "grouped_unique_per_step_sum": 899,
+      "gemm_calls_change_pct": 108.58,
+      "lru_hit_baseline_pct": 57.66,
+      "lru_hit_grouped_pct": 57.66,
+      "hit_delta_pp": 0.0
+    }
+  ],
+  "note": "GEMM 调用数按 Σ|各批去重专家集合| 计，分组后数学上不降（Σ|set_g|>=|∪set_g|）；本实验测的是「每批同时驻留专家数」与 LRU 命中率变化，不是 wall 收益（未测）",
+  "wall_latency_measured": false,
+  "category": "(c) 离线缓存模拟 + 真实 router trace",
+  "true_run": {
+    "n_groups": 1,
+    "group_widths": [
+      8
+    ],
+    "baseline_wall_median_ms": 33.703,
+    "grouped_wall_median_ms": 33.566,
+    "paired_grouped_minus_baseline_ms": 0.019,
+    "paired_ci95_ms": [
+      -1.073,
+      0.077
+    ],
+    "grouped_slower_n": 3,
+    "repeats": 5,
+    "per_request_agree": "8/8",
+    "all_agree": true,
+    "batched_steps_note": "BatchEngine 的 batched_steps 是 decode 步数，不是 GEMM 调用数；分组前后都是 26，不能拿它算 GEMM 变化。GEMM 调用数变化见离线 rows[].gemm_calls_change_pct",
+    "note": "greedy 逐 token 对拍；分组为 step0 静态分组"
+  },
+  "verdict": "最佳阈值 0.0 的 LRU 命中变化 +0.00pp（全部阈值均为 0），离线 GEMM 调用数变化最高 +0.00%；真跑分组 wall 配对中位 +0.02ms，分组更慢 3/5。命中无提升、GEMM 调用上升、wall 变慢，三项都不满足报告判据「收益 > 窗口等待与分组开销」，因此**分组在本负载下被否决**，不接入默认路径。逐 token 一致 8/8 只证明拆分不改变输出。",
+  "default_path_changed": false,
+  "gpu_tested": false
+}

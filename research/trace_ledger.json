@@ -1,0 +1,602 @@
+{
+  "aggregate": {
+    "n_requests": 8,
+    "mean_adjacent_overlap_jaccard": 0.2104,
+    "mean_adjacent_overlap_over_active": 0.3004,
+    "mean_top20_traffic": 0.3988,
+    "mean_io_ratio_read_over_shard_total": 6.8828,
+    "mean_intra_request_dedup_saved_pct": 0.0,
+    "cross_request": {
+      "n_requests": 8,
+      "n_aligned_decode_steps": 42,
+      "per_request_deduped_calls_sum": 1344,
+      "merged_deduped_calls": 431,
+      "extra_dedup_pct": 67.93,
+      "per_step_saved_pct_mean": 67.93,
+      "note": "合并域 = 同一 decode 步的多个请求（攒批窗口），只用已到达的真实路由，零预测误差；不等于 wall 收益（未测），也不含跨时间步重复。"
+    },
+    "unique_layer_expert_in_access_seq": 16,
+    "access_seq_len": 1344,
+    "category": "(c) ActivaMoE 0.1α 自有 CPU 观测",
+    "gpu_tested": false
+  },
+  "per_request": [
+    {
+      "n_events": 168,
+      "n_steps": 42,
+      "decode_tokens": 32,
+      "n_unique_layer_expert": 16,
+      "n_total_layer_expert": 16,
+      "adjacent_token_overlap": {
+        "note": "jaccard=|A∩B|/|A∪B|；over_active=|A∩B|/|A|，此前报告里的约 35% 用的是 over_active 口径",
+        "jaccard_mean": 0.1923,
+        "over_active_mean": 0.2742,
+        "n_pairs": 31
+      },
+      "traffic_top20pct_experts": 0.4107,
+      "expert_freq_top5": [
+        [
+          [
+            0,
+            3
+          ],
+          18
+        ],
+        [
+          [
+            1,
+            5
+          ],
+          18
+        ],
+        [
+          [
+            1,
+            4
+          ],
+          17
+        ],
+        [
+          [
+            1,
+            1
+          ],
+          16
+        ],
+        [
+          [
+            0,
+            6
+          ],
+          16
+        ]
+      ],
+      "dedup": {
+        "naive_expert_calls": 168,
+        "deduped_calls": 168,
+        "saved_pct": 0.0,
+        "mean_rows_per_step": 4.0
+      },
+      "store": {
+        "pread_calls": 111,
+        "pread_bytes": 7729152.0,
+        "cache_hits": 30,
+        "cache_evictions": 107,
+        "token_dedup": 27,
+        "activated_unique": 0
+      },
+      "io_ratio_read_over_shard_total": 6.9375,
+      "slot_bytes": 69632,
+      "shard_total_bytes": 1114112,
+      "note": "数据类别 (c)：本原型 CPU/numpy 自有观测，不含任何 GPU 或真实大模型外推。",
+      "request_index": 0,
+      "prompt": "ROMEO: AB "
+    },
+    {
+      "n_events": 168,
+      "n_steps": 42,
+      "decode_tokens": 32,
+      "n_unique_layer_expert": 16,
+      "n_total_layer_expert": 16,
+      "adjacent_token_overlap": {
+        "note": "jaccard=|A∩B|/|A∪B|；over_active=|A∩B|/|A|，此前报告里的约 35% 用的是 over_active 口径",
+        "jaccard_mean": 0.2639,
+        "over_active_mean": 0.3629,
+        "n_pairs": 31
+      },
+      "traffic_top20pct_experts": 0.4286,
+      "expert_freq_top5": [
+        [
+          [
+            0,
+            3
+          ],
+          23
+        ],
+        [
+          [
+            1,
+            4
+          ],
+          21
+        ],
+        [
+          [
+            1,
+            5
+          ],
+          14
+        ],
+        [
+          [
+            0,
+            6
+          ],
+          14
+        ],
+        [
+          [
+            1,
+            6
+          ],
+          12
+        ]
+      ],
+      "dedup": {
+        "naive_expert_calls": 168,
+        "deduped_calls": 168,
+        "saved_pct": 0.0,
+        "mean_rows_per_step": 4.0
+      },
+      "store": {
+        "pread_calls": 100,
+        "pread_bytes": 6963200.0,
+        "cache_hits": 41,
+        "cache_evictions": 96,
+        "token_dedup": 27,
+        "activated_unique": 0
+      },
+      "io_ratio_read_over_shard_total": 6.25,
+      "slot_bytes": 69632,
+      "shard_total_bytes": 1114112,
+      "note": "数据类别 (c)：本原型 CPU/numpy 自有观测，不含任何 GPU 或真实大模型外推。",
+      "request_index": 1,
+      "prompt": "ROMEO: BC "
+    },
+    {
+      "n_events": 168,
+      "n_steps": 42,
+      "decode_tokens": 32,
+      "n_unique_layer_expert": 16,
+      "n_total_layer_expert": 16,
+      "adjacent_token_overlap": {
+        "note": "jaccard=|A∩B|/|A∪B|；over_active=|A∩B|/|A|，此前报告里的约 35% 用的是 over_active 口径",
+        "jaccard_mean": 0.2061,
+        "over_active_mean": 0.2984,
+        "n_pairs": 31
+      },
+      "traffic_top20pct_experts": 0.4107,
+      "expert_freq_top5": [
+        [
+          [
+            1,
+            4
+          ],
+          22
+        ],
+        [
+          [
+            0,
+            3
+          ],
+          18
+        ],
+        [
+          [
+            1,
+            5
+          ],
+          16
+        ],
+        [
+          [
+            0,
+            0
+          ],
+          13
+        ],
+        [
+          [
+            0,
+            6
+          ],
+          12
+        ]
+      ],
+      "dedup": {
+        "naive_expert_calls": 168,
+        "deduped_calls": 168,
+        "saved_pct": 0.0,
+        "mean_rows_per_step": 4.0
+      },
+      "store": {
+        "pread_calls": 111,
+        "pread_bytes": 7729152.0,
+        "cache_hits": 29,
+        "cache_evictions": 107,
+        "token_dedup": 28,
+        "activated_unique": 0
+      },
+      "io_ratio_read_over_shard_total": 6.9375,
+      "slot_bytes": 69632,
+      "shard_total_bytes": 1114112,
+      "note": "数据类别 (c)：本原型 CPU/numpy 自有观测，不含任何 GPU 或真实大模型外推。",
+      "request_index": 2,
+      "prompt": "ROMEO: CD "
+    },
+    {
+      "n_events": 168,
+      "n_steps": 42,
+      "decode_tokens": 32,
+      "n_unique_layer_expert": 16,
+      "n_total_layer_expert": 16,
+      "adjacent_token_overlap": {
+        "note": "jaccard=|A∩B|/|A∪B|；over_active=|A∩B|/|A|，此前报告里的约 35% 用的是 over_active 口径",
+        "jaccard_mean": 0.2547,
+        "over_active_mean": 0.3468,
+        "n_pairs": 31
+      },
+      "traffic_top20pct_experts": 0.3571,
+      "expert_freq_top5": [
+        [
+          [
+            1,
+            1
+          ],
+          16
+        ],
+        [
+          [
+            1,
+            4
+          ],
+          16
+        ],
+        [
+          [
+            1,
+            0
+          ],
+          14
+        ],
+        [
+          [
+            0,
+            1
+          ],
+          14
+        ],
+        [
+          [
+            0,
+            6
+          ],
+          14
+        ]
+      ],
+      "dedup": {
+        "naive_expert_calls": 168,
+        "deduped_calls": 168,
+        "saved_pct": 0.0,
+        "mean_rows_per_step": 4.0
+      },
+      "store": {
+        "pread_calls": 104,
+        "pread_bytes": 7241728.0,
+        "cache_hits": 37,
+        "cache_evictions": 100,
+        "token_dedup": 27,
+        "activated_unique": 0
+      },
+      "io_ratio_read_over_shard_total": 6.5,
+      "slot_bytes": 69632,
+      "shard_total_bytes": 1114112,
+      "note": "数据类别 (c)：本原型 CPU/numpy 自有观测，不含任何 GPU 或真实大模型外推。",
+      "request_index": 3,
+      "prompt": "ROMEO: DE "
+    },
+    {
+      "n_events": 168,
+      "n_steps": 42,
+      "decode_tokens": 32,
+      "n_unique_layer_expert": 16,
+      "n_total_layer_expert": 16,
+      "adjacent_token_overlap": {
+        "note": "jaccard=|A∩B|/|A∪B|；over_active=|A∩B|/|A|，此前报告里的约 35% 用的是 over_active 口径",
+        "jaccard_mean": 0.2123,
+        "over_active_mean": 0.3065,
+        "n_pairs": 31
+      },
+      "traffic_top20pct_experts": 0.3929,
+      "expert_freq_top5": [
+        [
+          [
+            1,
+            4
+          ],
+          21
+        ],
+        [
+          [
+            0,
+            3
+          ],
+          16
+        ],
+        [
+          [
+            1,
+            5
+          ],
+          16
+        ],
+        [
+          [
+            0,
+            0
+          ],
+          13
+        ],
+        [
+          [
+            0,
+            5
+          ],
+          13
+        ]
+      ],
+      "dedup": {
+        "naive_expert_calls": 168,
+        "deduped_calls": 168,
+        "saved_pct": 0.0,
+        "mean_rows_per_step": 4.0
+      },
+      "store": {
+        "pread_calls": 111,
+        "pread_bytes": 7729152.0,
+        "cache_hits": 29,
+        "cache_evictions": 107,
+        "token_dedup": 28,
+        "activated_unique": 0
+      },
+      "io_ratio_read_over_shard_total": 6.9375,
+      "slot_bytes": 69632,
+      "shard_total_bytes": 1114112,
+      "note": "数据类别 (c)：本原型 CPU/numpy 自有观测，不含任何 GPU 或真实大模型外推。",
+      "request_index": 4,
+      "prompt": "ROMEO: EF "
+    },
+    {
+      "n_events": 168,
+      "n_steps": 42,
+      "decode_tokens": 32,
+      "n_unique_layer_expert": 16,
+      "n_total_layer_expert": 16,
+      "adjacent_token_overlap": {
+        "note": "jaccard=|A∩B|/|A∪B|；over_active=|A∩B|/|A|，此前报告里的约 35% 用的是 over_active 口径",
+        "jaccard_mean": 0.1908,
+        "over_active_mean": 0.2742,
+        "n_pairs": 31
+      },
+      "traffic_top20pct_experts": 0.3929,
+      "expert_freq_top5": [
+        [
+          [
+            1,
+            4
+          ],
+          20
+        ],
+        [
+          [
+            0,
+            0
+          ],
+          16
+        ],
+        [
+          [
+            1,
+            5
+          ],
+          15
+        ],
+        [
+          [
+            0,
+            5
+          ],
+          15
+        ],
+        [
+          [
+            0,
+            3
+          ],
+          14
+        ]
+      ],
+      "dedup": {
+        "naive_expert_calls": 168,
+        "deduped_calls": 168,
+        "saved_pct": 0.0,
+        "mean_rows_per_step": 4.0
+      },
+      "store": {
+        "pread_calls": 116,
+        "pread_bytes": 8077312.0,
+        "cache_hits": 27,
+        "cache_evictions": 112,
+        "token_dedup": 25,
+        "activated_unique": 0
+      },
+      "io_ratio_read_over_shard_total": 7.25,
+      "slot_bytes": 69632,
+      "shard_total_bytes": 1114112,
+      "note": "数据类别 (c)：本原型 CPU/numpy 自有观测，不含任何 GPU 或真实大模型外推。",
+      "request_index": 5,
+      "prompt": "ROMEO: FG "
+    },
+    {
+      "n_events": 168,
+      "n_steps": 42,
+      "decode_tokens": 32,
+      "n_unique_layer_expert": 16,
+      "n_total_layer_expert": 16,
+      "adjacent_token_overlap": {
+        "note": "jaccard=|A∩B|/|A∪B|；over_active=|A∩B|/|A|，此前报告里的约 35% 用的是 over_active 口径",
+        "jaccard_mean": 0.176,
+        "over_active_mean": 0.2581,
+        "n_pairs": 31
+      },
+      "traffic_top20pct_experts": 0.375,
+      "expert_freq_top5": [
+        [
+          [
+            1,
+            1
+          ],
+          17
+        ],
+        [
+          [
+            1,
+            4
+          ],
+          16
+        ],
+        [
+          [
+            0,
+            0
+          ],
+          15
+        ],
+        [
+          [
+            1,
+            6
+          ],
+          15
+        ],
+        [
+          [
+            0,
+            6
+          ],
+          14
+        ]
+      ],
+      "dedup": {
+        "naive_expert_calls": 168,
+        "deduped_calls": 168,
+        "saved_pct": 0.0,
+        "mean_rows_per_step": 4.0
+      },
+      "store": {
+        "pread_calls": 117,
+        "pread_bytes": 8146944.0,
+        "cache_hits": 26,
+        "cache_evictions": 113,
+        "token_dedup": 25,
+        "activated_unique": 0
+      },
+      "io_ratio_read_over_shard_total": 7.3125,
+      "slot_bytes": 69632,
+      "shard_total_bytes": 1114112,
+      "note": "数据类别 (c)：本原型 CPU/numpy 自有观测，不含任何 GPU 或真实大模型外推。",
+      "request_index": 6,
+      "prompt": "ROMEO: GH "
+    },
+    {
+      "n_events": 168,
+      "n_steps": 42,
+      "decode_tokens": 32,
+      "n_unique_layer_expert": 16,
+      "n_total_layer_expert": 16,
+      "adjacent_token_overlap": {
+        "note": "jaccard=|A∩B|/|A∪B|；over_active=|A∩B|/|A|，此前报告里的约 35% 用的是 over_active 口径",
+        "jaccard_mean": 0.1871,
+        "over_active_mean": 0.2823,
+        "n_pairs": 31
+      },
+      "traffic_top20pct_experts": 0.4226,
+      "expert_freq_top5": [
+        [
+          [
+            1,
+            4
+          ],
+          24
+        ],
+        [
+          [
+            0,
+            3
+          ],
+          17
+        ],
+        [
+          [
+            0,
+            0
+          ],
+          16
+        ],
+        [
+          [
+            1,
+            1
+          ],
+          14
+        ],
+        [
+          [
+            0,
+            6
+          ],
+          13
+        ]
+      ],
+      "dedup": {
+        "naive_expert_calls": 168,
+        "deduped_calls": 168,
+        "saved_pct": 0.0,
+        "mean_rows_per_step": 4.0
+      },
+      "store": {
+        "pread_calls": 111,
+        "pread_bytes": 7729152.0,
+        "cache_hits": 29,
+        "cache_evictions": 107,
+        "token_dedup": 28,
+        "activated_unique": 0
+      },
+      "io_ratio_read_over_shard_total": 6.9375,
+      "slot_bytes": 69632,
+      "shard_total_bytes": 1114112,
+      "note": "数据类别 (c)：本原型 CPU/numpy 自有观测，不含任何 GPU 或真实大模型外推。",
+      "request_index": 7,
+      "prompt": "ROMEO: HI "
+    }
+  ],
+  "cross_request_merge": {
+    "n_requests": 8,
+    "n_aligned_decode_steps": 42,
+    "per_request_deduped_calls_sum": 1344,
+    "merged_deduped_calls": 431,
+    "extra_dedup_pct": 67.93,
+    "per_step_saved_pct_mean": 67.93,
+    "note": "合并域 = 同一 decode 步的多个请求（攒批窗口），只用已到达的真实路由，零预测误差；不等于 wall 收益（未测），也不含跨时间步重复。"
+  }
+}
