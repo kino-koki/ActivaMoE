@@ -1,0 +1,22 @@
+[
+  {
+    "B": 8,
+    "agree": "8/8",
+    "gemm_saved_pct": 79.69
+  },
+  {
+    "B": 16,
+    "agree": "16/16",
+    "gemm_saved_pct": 89.23
+  },
+  {
+    "B": 32,
+    "agree": "32/32",
+    "gemm_saved_pct": 94.45
+  },
+  {
+    "B": 64,
+    "agree": "64/64",
+    "gemm_saved_pct": 96.96
+  }
+]

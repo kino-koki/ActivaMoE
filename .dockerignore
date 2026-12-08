@@ -1,0 +1,10 @@
+__pycache__
+*.pyc
+build
+dist/*.whl.tmp
+big_src
+big_model
+.git
+*.zip
+*_smoke*
+*_v2_*

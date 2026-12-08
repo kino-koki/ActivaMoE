@@ -1,0 +1,107 @@
+[
+  {
+    "rep": 0,
+    "wall_ms": 179.4,
+    "iterations": 32,
+    "prefill_batches": 1,
+    "completed": 16
+  },
+  {
+    "rep": 1,
+    "wall_ms": 169.4,
+    "iterations": 32,
+    "prefill_batches": 1,
+    "completed": 16
+  },
+  {
+    "rep": 2,
+    "wall_ms": 170.2,
+    "iterations": 32,
+    "prefill_batches": 1,
+    "completed": 16
+  },
+  {
+    "rep": 3,
+    "wall_ms": 170.5,
+    "iterations": 32,
+    "prefill_batches": 1,
+    "completed": 16
+  },
+  {
+    "rep": 4,
+    "wall_ms": 171.3,
+    "iterations": 32,
+    "prefill_batches": 1,
+    "completed": 16
+  },
+  {
+    "rep": 5,
+    "wall_ms": 182.2,
+    "iterations": 32,
+    "prefill_batches": 1,
+    "completed": 16
+  },
+  {
+    "rep": 6,
+    "wall_ms": 184.8,
+    "iterations": 33,
+    "prefill_batches": 2,
+    "completed": 16
+  },
+  {
+    "rep": 7,
+    "wall_ms": 176.9,
+    "iterations": 32,
+    "prefill_batches": 1,
+    "completed": 16
+  },
+  {
+    "rep": 8,
+    "wall_ms": 157.5,
+    "iterations": 32,
+    "prefill_batches": 1,
+    "completed": 16
+  },
+  {
+    "rep": 9,
+    "wall_ms": 181.4,
+    "iterations": 33,
+    "prefill_batches": 2,
+    "completed": 16
+  },
+  {
+    "rep": 10,
+    "wall_ms": 170.7,
+    "iterations": 32,
+    "prefill_batches": 1,
+    "completed": 16
+  },
+  {
+    "rep": 11,
+    "wall_ms": 178.9,
+    "iterations": 33,
+    "prefill_batches": 2,
+    "completed": 16
+  },
+  {
+    "rep": 12,
+    "wall_ms": 169.6,
+    "iterations": 32,
+    "prefill_batches": 1,
+    "completed": 16
+  },
+  {
+    "rep": 13,
+    "wall_ms": 180.8,
+    "iterations": 33,
+    "prefill_batches": 2,
+    "completed": 16
+  },
+  {
+    "rep": 14,
+    "wall_ms": 179.6,
+    "iterations": 33,
+    "prefill_batches": 2,
+    "completed": 16
+  }
+]

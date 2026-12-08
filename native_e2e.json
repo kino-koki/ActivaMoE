@@ -1,0 +1,86 @@
+[
+  {
+    "model": "model_int8_tensor",
+    "rows": {
+      "packed_fp32": {
+        "median": 18.34,
+        "ci95": [
+          14.28,
+          19.74
+        ]
+      },
+      "packed_int8": {
+        "median": 26.99,
+        "ci95": [
+          22.36,
+          29.16
+        ]
+      },
+      "resident_fp32": {
+        "median": 14.43,
+        "ci95": [
+          11.96,
+          17.97
+        ]
+      },
+      "paired_packed_int8_minus_packedfp32": {
+        "median": 8.53,
+        "ci95": [
+          4.11,
+          13.39
+        ],
+        "faster": 0
+      },
+      "paired_resident_fp32_minus_packedfp32": {
+        "median": -3.72,
+        "ci95": [
+          -5.76,
+          -0.51
+        ],
+        "faster": 15
+      }
+    }
+  },
+  {
+    "model": "model_int4_tensor",
+    "rows": {
+      "packed_fp32": {
+        "median": 18.87,
+        "ci95": [
+          15.52,
+          22.03
+        ]
+      },
+      "packed_int8": {
+        "median": 24.1,
+        "ci95": [
+          19.95,
+          27.85
+        ]
+      },
+      "resident_fp32": {
+        "median": 12.7,
+        "ci95": [
+          11.15,
+          15.79
+        ]
+      },
+      "paired_packed_int8_minus_packedfp32": {
+        "median": 5.57,
+        "ci95": [
+          0.97,
+          7.41
+        ],
+        "faster": 0
+      },
+      "paired_resident_fp32_minus_packedfp32": {
+        "median": -5.77,
+        "ci95": [
+          -9.73,
+          -2.72
+        ],
+        "faster": 15
+      }
+    }
+  }
+]

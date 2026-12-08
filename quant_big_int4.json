@@ -1,0 +1,14 @@
+{
+  "dtype": "int4",
+  "axis": "tensor",
+  "shards": 64,
+  "fp32_slot_bytes": 528384,
+  "quant_slot_bytes": 69632,
+  "fp32_total_mib": 32.25,
+  "quant_total_mib": 4.25,
+  "compression": 7.59,
+  "weight_rel_err": {
+    "mean": 0.18313,
+    "max": 0.24261
+  }
+}

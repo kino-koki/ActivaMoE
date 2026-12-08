@@ -1,0 +1,130 @@
+{
+  "int8/tensor": {
+    "fp32_dir": "./served_model",
+    "quant_dir": "./model_int8_tensor",
+    "dtype": "int8",
+    "axis": "tensor",
+    "expert_output_cos": {
+      "mean": 0.99996,
+      "min": 0.99993
+    },
+    "expert_output_rel_err": {
+      "mean": 0.00912,
+      "max": 0.01252
+    },
+    "first_token_same": true,
+    "greedy_diverge_at": null,
+    "greedy_agreement": 1.0,
+    "seeds": 12,
+    "tokens": 24,
+    "agreement": {
+      "mean": 0.934,
+      "min": 0.5833,
+      "max": 1.0
+    },
+    "diverged_seeds": 2,
+    "first_diverge": {
+      "min": 13,
+      "median": 13.0,
+      "max": 13
+    },
+    "rejoin_seeds": 2,
+    "note": "量化有损；一致率会随分岔后偶然重合而虚高，分岔点分布比平均一致率更可信"
+  },
+  "int8/channel": {
+    "fp32_dir": "./served_model",
+    "quant_dir": "./model_int8_channel",
+    "dtype": "int8",
+    "axis": "channel",
+    "expert_output_cos": {
+      "mean": 0.99998,
+      "min": 0.99997
+    },
+    "expert_output_rel_err": {
+      "mean": 0.00602,
+      "max": 0.0077
+    },
+    "first_token_same": true,
+    "greedy_diverge_at": null,
+    "greedy_agreement": 1.0,
+    "seeds": 12,
+    "tokens": 24,
+    "agreement": {
+      "mean": 0.9479,
+      "min": 0.5833,
+      "max": 1.0
+    },
+    "diverged_seeds": 2,
+    "first_diverge": {
+      "min": 13,
+      "median": 16.0,
+      "max": 19
+    },
+    "rejoin_seeds": 1,
+    "note": "量化有损；一致率会随分岔后偶然重合而虚高，分岔点分布比平均一致率更可信"
+  },
+  "int4/tensor": {
+    "fp32_dir": "./served_model",
+    "quant_dir": "./model_int4_tensor",
+    "dtype": "int4",
+    "axis": "tensor",
+    "expert_output_cos": {
+      "mean": 0.98751,
+      "min": 0.97871
+    },
+    "expert_output_rel_err": {
+      "mean": 0.16154,
+      "max": 0.20838
+    },
+    "first_token_same": true,
+    "greedy_diverge_at": 23,
+    "greedy_agreement": 0.9583,
+    "seeds": 12,
+    "tokens": 24,
+    "agreement": {
+      "mean": 0.4479,
+      "min": 0.0833,
+      "max": 0.9583
+    },
+    "diverged_seeds": 12,
+    "first_diverge": {
+      "min": 0,
+      "median": 4.5,
+      "max": 23
+    },
+    "rejoin_seeds": 8,
+    "note": "量化有损；一致率会随分岔后偶然重合而虚高，分岔点分布比平均一致率更可信"
+  },
+  "int4/channel": {
+    "fp32_dir": "./served_model",
+    "quant_dir": "./model_int4_channel",
+    "dtype": "int4",
+    "axis": "channel",
+    "expert_output_cos": {
+      "mean": 0.99438,
+      "min": 0.99061
+    },
+    "expert_output_rel_err": {
+      "mean": 0.10621,
+      "max": 0.13731
+    },
+    "first_token_same": true,
+    "greedy_diverge_at": 21,
+    "greedy_agreement": 0.875,
+    "seeds": 12,
+    "tokens": 24,
+    "agreement": {
+      "mean": 0.5486,
+      "min": 0.0,
+      "max": 1.0
+    },
+    "diverged_seeds": 11,
+    "first_diverge": {
+      "min": 0,
+      "median": 2.0,
+      "max": 21
+    },
+    "rejoin_seeds": 8,
+    "note": "量化有损；一致率会随分岔后偶然重合而虚高，分岔点分布比平均一致率更可信"
+  }
+}

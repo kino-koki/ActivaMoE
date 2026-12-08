@@ -1,0 +1,42 @@
+"""ActivaMoE —— 只加载激活专家的 MoE 推理引擎。
+
+零重依赖：运行时只需要 numpy。
+    from activamoe import ActivaMoE
+    m = ActivaMoE.from_pretrained("model_dir", backend="mmap")
+    print(m.generate("ROMEO: ").text)
+"""
+from .runtime import (ModelConfig, ExpertStore, ActivaMoE, Generation,
+                      StreamChunk, load_dense)
+from .converter import convert, verify
+from .server import serve, ActivaMoEServer
+from .sampling import SamplingParams, sample
+from .quant import PackedWeight
+from .batch import BatchEngine, BatchResult
+from .dynamic import DynamicBatcher
+from .native import load_native, native_info
+from .continuous import ContinuousScheduler
+
+__version__ = "0.1α"
+__all__ = [
+    "ActivaMoE", "ModelConfig", "ExpertStore", "Generation", "StreamChunk",
+    "load_dense", "convert", "verify", "serve", "ActivaMoEServer",
+    "SamplingParams", "sample", "PackedWeight", "BatchEngine",
+    "BatchResult", "DynamicBatcher", "ContinuousScheduler",
+    "load_native", "native_info",
+    "e2e_run", "bench_run",
+    "serve_pool", "__version__",
+]
+
+
+def __getattr__(name):
+    """惰性导出：避免 `python -m activamoe.e2e` 触发 runpy 预导入警告。"""
+    if name == "e2e_run":
+        from .e2e import run
+        return run
+    if name == "bench_run":
+        from .bench import run
+        return run
+    if name == "serve_pool":
+        from .workers import serve_pool
+        return serve_pool
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

@@ -1,0 +1,58 @@
+[
+  {
+    "workers": 1,
+    "backend": "mmap",
+    "pids": 0,
+    "per_worker_mib": [],
+    "total_mib": 0
+  },
+  {
+    "workers": 2,
+    "backend": "mmap",
+    "pids": 2,
+    "per_worker_mib": [
+      41.3,
+      41.3
+    ],
+    "total_mib": 82.6
+  },
+  {
+    "workers": 3,
+    "backend": "mmap",
+    "pids": 3,
+    "per_worker_mib": [
+      41.1,
+      41.3,
+      41.2
+    ],
+    "total_mib": 123.7
+  },
+  {
+    "workers": 1,
+    "backend": "resident",
+    "pids": 0,
+    "per_worker_mib": [],
+    "total_mib": 0
+  },
+  {
+    "workers": 2,
+    "backend": "resident",
+    "pids": 2,
+    "per_worker_mib": [
+      53.9,
+      53.5
+    ],
+    "total_mib": 107.4
+  },
+  {
+    "workers": 3,
+    "backend": "resident",
+    "pids": 3,
+    "per_worker_mib": [
+      53.9,
+      53.5,
+      53.8
+    ],
+    "total_mib": 161.1
+  }
+]

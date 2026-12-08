@@ -1,0 +1,28 @@
+{
+  "mixed_agree": "16/16",
+  "stats": {
+    "enabled": true,
+    "scheduler": "continuous",
+    "max_batch": 32,
+    "iterations": 34,
+    "prefill_batches": 3,
+    "decode_batches": 34,
+    "prefill_rows": 144,
+    "decode_rows": 288,
+    "completed": 16,
+    "max_decode_batch": 16,
+    "fallback_timeouts": 0,
+    "exec_ms": 145.9826319999138,
+    "prefill_ms": 48.74201899997388,
+    "avg_decode_batch": 8.47,
+    "avg_wait_ms": 12.05,
+    "avg_iteration_ms": 4.29,
+    "groups": 34,
+    "requests": 16,
+    "merged_pct": 88.19,
+    "expert_gemms": 462,
+    "naive_gemms": 1664,
+    "gemm_saved_pct": 72.24,
+    "note": "continuous 的 groups=decode iteration 数，与 dynamic 的「请求组」语义不同"
+  }
+}

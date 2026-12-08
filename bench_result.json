@@ -1,0 +1,56 @@
+{
+  "config": {
+    "backend": "mmap",
+    "budget_mib": 1.0,
+    "requests": 60,
+    "concurrency": 12,
+    "tokens_per_request": 8,
+    "warmup": 2
+  },
+  "client": {
+    "wall_s": 0.685,
+    "success": 60,
+    "errors": 0,
+    "error_rate": 0.0,
+    "total_tokens": 480,
+    "tokens_per_s": 701.14,
+    "requests_per_s": 87.64,
+    "latency_ms": {
+      "min": 65.75,
+      "p50": 130.76,
+      "p95": 183.61,
+      "p99": 188.87,
+      "max": 210.39
+    }
+  },
+  "server_metrics": {
+    "uptime_s": 0.9,
+    "requests": 62,
+    "errors": 0,
+    "error_rate": 0.0,
+    "total_tokens": 496,
+    "latency_ms": {
+      "count": 62,
+      "p50": 125.51,
+      "p95": 180.17,
+      "p99": 186.59,
+      "max": 208.19
+    },
+    "store": {
+      "pread_calls": 0,
+      "pread_bytes": 0,
+      "pread_seconds": 0.0,
+      "cache_hits": 0,
+      "cache_evictions": 0,
+      "token_dedup": 1411,
+      "mmap_views": 2789,
+      "activated_unique": 16,
+      "slot_entries": 0,
+      "slot_mib": 0.0,
+      "backend": "mmap",
+      "budget_mib": 1.0,
+      "resident_expert_mib": 0.0
+    }
+  },
+  "note": "本机 CPU 字符级 tiny MoE 实测，不代表大模型性能"
+}

@@ -1,0 +1,757 @@
+{
+  "product": "activamoe 0.1α",
+  "install": {
+    "editable": "python -m pip install -e . (验证通过)",
+    "wheel": "dist/activamoe-0.1a0-py3-none-any.whl 安装到 /tmp/amoe_clean 后，脱离源码目录 import 与 CLI 均通过"
+  },
+  "e2e": {
+    "per_backend_checks": 15,
+    "mmap": "15/15",
+    "sharded": "15/15",
+    "resident": "15/15",
+    "covers": [
+      "health",
+      "models",
+      "generate",
+      "completions",
+      "SSE 流式",
+      "流式/非流式一致",
+      "并发 8 请求",
+      "长 prompt 滑动窗口",
+      "400/404",
+      "累计统计",
+      "SIGTERM"
+    ]
+  },
+  "verify": {
+    "shards_checked": 16,
+    "backends_agree": true
+  },
+  "memory_probe": {
+    "note": "放大权重为随机合成，仅验证内存结构，非语言模型",
+    "config": "4 层 / 16 专家 / d=128 / ff=512 / top-2",
+    "logic_shards_mib": 32.25,
+    "resident_delta_mib": 35.24,
+    "sharded_delta_mib": 2.83,
+    "mmap_delta_mib": 22.92,
+    "saving_vs_resident_mib": {
+      "sharded": 32.41,
+      "mmap": 12.32
+    },
+    "backends_agree": true
+  },
+  "limits": [
+    "纯 CPU / numpy，无 GPU 与量化内核",
+    "自带模型是字符级 tiny MoE，仅验证链路",
+    "HTTP 无鉴权/TLS/限流，需放网关后",
+    "mmap 省的是进程堆，页缓存由内核管理",
+    "纯 CPU numpy 无并行加速：并发吞吐反而低于串行",
+    "会话等价性仅在上下文窗口内成立",
+    "容器镜像未实构建",
+    "会话绑定只在 master 进程内，非分布式",
+    "多进程内存近线性增长，worker 数受 CPU 核数约束",
+    "代理多一跳，SSE 按行透传",
+    "int8/int4 量化有损，不承诺与 fp32 逐 token 一致",
+    "反量化回 fp32 再 GEMM：省的是存储与驻留字节，不是算力",
+    "resident 后端常驻反量化后 fp32，省不了内存",
+    "b1/b2 与 scale 仍为 fp32",
+    "packed 用时间换内存：resident 路径约 +42% 延迟",
+    "sharded/mmap 上 packed 无收益，auto 已自动避开",
+    "仍无量化 GEMM 内核，展开后走 fp32 matmul"
+  ],
+  "round2": {
+    "e2e": {
+      "per_backend_checks": 32,
+      "mmap": "32/32",
+      "sharded": "32/32",
+      "resident": "32/32",
+      "new_covers": [
+        "GET /v1/metrics 延迟分位",
+        "有状态会话 CRUD 与 KV 复用等价性",
+        "会话超窗标记与继续可用",
+        "top_k/top_p/repetition_penalty/seed 采样",
+        "chat/completions",
+        "Bearer 鉴权 401/200",
+        "每IP限流 429",
+        "两个服务 SIGTERM 优雅退出"
+      ]
+    },
+    "product_selftest": "19/19",
+    "bench": {
+      "mmap_60req_c12": {
+        "success": "60/60",
+        "tok_per_s": 701.14,
+        "p50_ms": 130.76,
+        "p95_ms": 183.61
+      },
+      "sharded_60req_c12": {
+        "success": "60/60",
+        "tok_per_s": 641.83,
+        "p95_ms": 180.66
+      },
+      "note": "字符级 tiny MoE / 8 token per request / 本机 CPU，绝对数字不可外推"
+    },
+    "concurrency_scaling": {
+      "rows": [
+        {
+          "c": 1,
+          "tok_s": 841.63,
+          "p95_ms": 10.89
+        },
+        {
+          "c": 2,
+          "tok_s": 561.29,
+          "p95_ms": 33.37
+        },
+        {
+          "c": 4,
+          "tok_s": 627.09,
+          "p95_ms": 57.71
+        },
+        {
+          "c": 8,
+          "tok_s": 654.02,
+          "p95_ms": 109.86
+        },
+        {
+          "c": 16,
+          "tok_s": 728.98,
+          "p95_ms": 213.69
+        }
+      ],
+      "speedup_vs_c1": [
+        1.0,
+        0.67,
+        0.75,
+        0.78,
+        0.87
+      ],
+      "finding": "纯 CPU numpy 下并发不带来吞吐扩展，全部 <1×；错误率 0 但 p95 随并发线性恶化"
+    },
+    "session_boundary": {
+      "equiv_within_window": true,
+      "window": 24,
+      "beyond_window": "KV 有界(24)且标记 truncated，仍可继续生成，但与拼接一次性生成不再等价（绝对位置表循环复用）"
+    },
+    "container": {
+      "Dockerfile": true,
+      "docker_compose": true,
+      "actually_built": false,
+      "reason": "沙盒无 docker/podman 可用，仅提供配方"
+    }
+  },
+  "round3": {
+    "worker_pool": {
+      "cmd": "activamoe serve --workers N",
+      "blas_threads_per_worker": 1,
+      "routing": "无状态轮询 / 会话按 sid_owner 粘性",
+      "sse": "按行透传不缓冲",
+      "cascade_shutdown": "无残留 worker 进程"
+    },
+    "pool_selftest": {
+      "checks": 17,
+      "mmap_2": "17/17",
+      "mmap_3": "17/17",
+      "sharded_2": "17/17",
+      "single_regression": "32/32"
+    },
+    "scaling_repeat_median_tok_s": {
+      "w1_c1": 910.6,
+      "w1_c4": 702.3,
+      "w2_c4": 1394.4,
+      "w3_c8": 1604.3,
+      "w3_c12": 1777.3
+    },
+    "speedup_vs_w1_c1": {
+      "w2_c4": 1.53,
+      "w3_c8": 1.76,
+      "w3_c12": 1.95,
+      "vs_w1_c4": 1.99
+    },
+    "volatility": "三次重复 w3_c8 1509~2058, w3_c12 1297~1779；单次曾 2.34x 不可复现；cgroup=2 核 quota",
+    "pool_memory_big_mib": {
+      "mmap_w2": 82.6,
+      "mmap_w3": 123.7,
+      "resident_w2": 107.4,
+      "resident_w3": 161.1,
+      "per_worker": {
+        "mmap": 41.2,
+        "resident": 53.7
+      }
+    },
+    "bug_fixed": "master gate() 在 api_key 开启时 early return，静默跳过限流；selftest-pool 抓到并修复",
+    "artifacts": [
+      "scaling_result.json",
+      "scaling_repeat.json",
+      "pool_memory.json",
+      "pool_memory_big.json",
+      "bench_result.json"
+    ]
+  },
+  "round4": {
+    "format": "V2 AMQ2 分片，int8/int4 × per-tensor/per-channel，magic 分派向后兼容",
+    "compression_tiny": {
+      "fp32_mib": 1.062,
+      "int8_mib": 0.312,
+      "int4_mib": 0.188,
+      "slot_kib": {
+        "fp32": 68,
+        "int8": 20,
+        "int4": 12
+      }
+    },
+    "compression_big_mib": {
+      "fp32": 32.25,
+      "int8": 8.25,
+      "int4": 4.25
+    },
+    "rss_big_delta_mib": {
+      "fp32": {
+        "resident": 35.64,
+        "sharded": 15.15,
+        "mmap": 23.3
+      },
+      "int8": {
+        "resident": 35.41,
+        "sharded": 13.85,
+        "mmap": 19.15
+      },
+      "int4": {
+        "resident": 35.34,
+        "sharded": 2.77,
+        "mmap": 6.67
+      }
+    },
+    "quality": {
+      "int8_tensor": {
+        "cos": 0.99996,
+        "greedy_div": null,
+        "agree": 0.934,
+        "div": 2
+      },
+      "int8_channel": {
+        "cos": 0.99998,
+        "greedy_div": null,
+        "agree": 0.9479,
+        "div": 2
+      },
+      "int4_tensor": {
+        "cos": 0.98751,
+        "greedy_div": 23,
+        "agree": 0.4479,
+        "div": 12
+      },
+      "int4_channel": {
+        "cos": 0.99438,
+        "greedy_div": 21,
+        "agree": 0.5486,
+        "div": 11
+      }
+    },
+    "axis_test": {
+      "sign_p": 1.0,
+      "permutation_p": 0.5532,
+      "verdict": "不显著，不能判定 per-channel/per-tensor 优劣；上一轮单轨迹反直觉现象未复现，两套量化方案不同不可外推"
+    },
+    "latency_repeat": {
+      "N": 15,
+      "int4_minus_fp32_median_ms": 1.32,
+      "ci95_ms": [
+        -12.1,
+        9.54
+      ],
+      "int4_faster": 7,
+      "verdict": "端到端延迟无可测改善；单次「量化更快」是噪声"
+    },
+    "bench_median_tok_s": {
+      "fp32_w1": 455.6,
+      "int8_w1": 509.4,
+      "int4_w1": 503.1,
+      "fp32_w2": 876.7,
+      "int8_w2": 933.4,
+      "int4_w2": 976.8,
+      "note": "波动大，不作为定论"
+    },
+    "selftest": {
+      "int4_three_backends": "32/32 each",
+      "int8_channel": "32/32",
+      "pool_int4_2w": "17/17",
+      "fp32_regression": "32/32",
+      "product": "30/30",
+      "framework": "52/52"
+    },
+    "artifacts": [
+      "quant_int8_tensor.json",
+      "quant_int8_channel.json",
+      "quant_int4_tensor.json",
+      "quant_int4_channel.json",
+      "quality_int8_tensor.json",
+      "quality_int8_channel.json",
+      "quality_int4_tensor.json",
+      "quality_int4_channel.json",
+      "quality_summary.json",
+      "quant_axis_test.json",
+      "quant_latency_repeat.json",
+      "quant_memory.json",
+      "quant_bench.json",
+      "quant_big_int4.json",
+      "quant_big_int8.json"
+    ]
+  },
+  "round5": {
+    "fixes": "上一轮短板：resident 后端反量化后常驻 fp32，量化目录省不了进程内存",
+    "mechanism": "PackedWeight：常驻 int8/int4 编码字节 + scale，经 __array__ 在被 @ 时临时展开 fp32，算完即弃；与 fp32 展开走同一个 dequantize_array，逐 bit 一致",
+    "cli": "--weight-mode auto|packed|fp32",
+    "auto_adaptive": "resident -> packed；sharded/mmap -> fp32 展开",
+    "rss_big_int4_mib": {
+      "resident_fp32": 35.38,
+      "resident_packed": 6.88,
+      "resident_int8_fp32": 35.09,
+      "resident_int8_packed": 10.97,
+      "sharded_fp32": 3.55,
+      "sharded_packed": 4.28,
+      "mmap_fp32": 6.49,
+      "mmap_packed": 6.27,
+      "auto": {
+        "resident": 6.92,
+        "sharded": 3.73,
+        "mmap": 6.52
+      }
+    },
+    "service_rss_mib": {
+      "auto_packed": 24.7,
+      "fp32": 53.1,
+      "note": "真 HTTP 服务进程，放大合成权重"
+    },
+    "latency_repeat_15": {
+      "resident_fp32_median_ms": 12.51,
+      "resident_packed_median_ms": 17.58,
+      "resident_packed_minus_fp32": {
+        "median": 5.29,
+        "ci95": [
+          1.6,
+          8.6
+        ],
+        "packed_faster": "0/15"
+      },
+      "sharded_packed_minus_fp32": {
+        "median": -1.61,
+        "ci95": [
+          -14.0,
+          16.5
+        ]
+      },
+      "mmap_packed_minus_fp32": {
+        "median": -2.95,
+        "ci95": [
+          -8.1,
+          2.2
+        ]
+      },
+      "verdict": "resident 上 packed 显著变慢约 42%且 15/15 全慢；sharded/mmap 差异不显著，且 packed 的 RSS 略升，所以 auto 的自适应有实测依据"
+    },
+    "selftest": {
+      "product": "35/35",
+      "quant_three_backends": "32/32 each",
+      "explicit_fp32": "32/32",
+      "pool_quant_2w": "17/17",
+      "fp32_regression": "32/32",
+      "framework": "52/52"
+    },
+    "artifacts": [
+      "packed_memory.json",
+      "packed_memory_auto.json",
+      "packed_latency_repeat.json",
+      "packed_service_rss.json"
+    ]
+  },
+  "round6": {
+    "gap": "前五轮每请求独立前向，缺批处理/动态 batching",
+    "kernel": "按 (layer,expert) 分组 GEMM；变长 KV pad+mask；按 token/top-k 顺序累加保证加法顺序一致；B=1 走原路径逐 bit 一致；strict=True 退回逐请求",
+    "int8_gemm_finding": {
+      "numpy_int8_dot_dtype": "int8（累加溢出，不可用）",
+      "fp32_gemm_ms": 0.0485,
+      "int8_to_int32_ms": 1.7699,
+      "int8_raw_ms": 0.9689,
+      "verdict": "纯 numpy 无可用整数 GEMM，慢 20~36 倍且溢出；量化 GEMM 需 C 扩展，没做。至此「省存储不省算力」从托辞变成有实测依据的硬约束"
+    },
+    "numerical": {
+      "(1,d)@W_vs_(d,)@W": "0.0 逐 bit 一致",
+      "batched_vs_single_max_diff": 2.15e-06,
+      "verdict": "B>1 非 bit-identical，实测 48token×48 条零分岔；仍提供 strict 保证 100%"
+    },
+    "correctness": {
+      "B_scaling_agree": "8/8,16/16,32/32,64/64",
+      "gemm_saved_pct": [
+        79.69,
+        89.23,
+        94.45,
+        96.96
+      ],
+      "variable_length_prompt": true,
+      "long_trace": "48 token × 48 条零分岔",
+      "quant_dirs": "int8/int4 × auto/packed/fp32 全一致",
+      "sampling": "共享随机流与逐请求独立 rng 不等价（如实）；strict 一致"
+    },
+    "local_kernel_scaling": {
+      "B": [
+        1,
+        2,
+        4,
+        8,
+        16,
+        32
+      ],
+      "speedup_vs_serial": [
+        1.12,
+        1.05,
+        1.54,
+        2.23,
+        3.08,
+        3.7
+      ]
+    },
+    "http_bench": {
+      "w1_B8": {
+        "batch_ms": 63.95,
+        "concurrent_ms": 201.55,
+        "serial_ms": 160.93,
+        "vs_concurrent": 3.15,
+        "vs_serial": 2.52
+      },
+      "w1_B16": {
+        "batch_ms": 90.76,
+        "concurrent_ms": 403.65,
+        "serial_ms": 313.59,
+        "vs_concurrent": 4.45,
+        "vs_serial": 3.46
+      },
+      "w2_B8": {
+        "batch_ms": 63.09,
+        "concurrent_ms": 96.72,
+        "serial_ms": 163.86,
+        "vs_concurrent": 1.53,
+        "vs_serial": 2.6
+      },
+      "w2_B16": {
+        "batch_ms": 87.28,
+        "concurrent_ms": 197.73,
+        "serial_ms": 326.58,
+        "vs_concurrent": 2.27,
+        "vs_serial": 3.74
+      },
+      "paired": "batch 比 concurrent 快 5/5（四组配置）"
+    },
+    "pool_split": {
+      "bug": "交错切块导致合并结果顺序错乱，自检抓到仅 5/16 一致",
+      "fix": "改为连续分块；wall_ms 改报端到端聚合耗时而非子任务最大值",
+      "after_fix": "16/16 一致（W=2,B=16），15/15（W=3,B=15）",
+      "gemm_saved_pct": "85.62 -> 75.12（下降，如实）",
+      "client_wall_ms": {
+        "no_split": 87.9,
+        "split": 64.21,
+        "paired_median": -22.64,
+        "split_faster": "9/9"
+      },
+      "verdict": "拆分用更低去重率换并发，墙钟净赚；默认仍不拆（split=true 才开）"
+    },
+    "selftest": {
+      "single_backend": "39/39",
+      "quant_three_backends": "39/39 each",
+      "pool_2w": "22/22",
+      "pool_3w": "22/22",
+      "product": "42/42",
+      "framework": "52/52"
+    },
+    "limits": [
+      "batch 暂不支持 SSE 流式",
+      "batch 上限 64",
+      "采样模式共享随机流，与逐请求独立 rng 不等价",
+      "batch 收益含「少发 HTTP 请求」，内核收益另测",
+      "仍无量化 GEMM 内核 / GPU / 连续批处理调度"
+    ],
+    "artifacts": [
+      "batch_scaling.json",
+      "batch_bench_summary.json",
+      "batch_bench_w1_B8.json",
+      "batch_bench_w1_B16.json",
+      "batch_bench_w2_B8.json",
+      "batch_bench_w2_B16.json",
+      "batch_correctness.json",
+      "batch_split.json"
+    ]
+  },
+  "round7": {
+    "gap": "只有显式 /v1/batch_generate；真实流量仍逐请求独立前向",
+    "feature": "透明自动攒批：窗口内同构单请求自动合批，结果拆回各响应；默认开启，--no-dynamic-batch 关闭，--batch-window-ms / --batch-max 可调",
+    "sampling_fix": "BatchEngine 新增 seeds 数组：每请求独立 default_rng(seeds[i])，与逐请求 generate 等价；显式 batch_generate 传 seeds 同样等价，不传则保留共享随机流旧行为（兼容）",
+    "measured_seed_equivalence": {
+      "shared_rng_agree": "0/8（三档采样配置）",
+      "per_request_rng_agree": "8/8（三档采样配置）",
+      "note": "第六轮「采样不等价」边界由此被消掉，但仅限提供 seeds 的路径"
+    },
+    "dynamic_bench": {
+      "C1": {
+        "on_ms": 24.8,
+        "off_ms": 23.44,
+        "speedup": 0.95,
+        "paired_cost_ms": 2.82,
+        "on_faster": "1/9"
+      },
+      "C4": {
+        "on_ms": 49.71,
+        "off_ms": 106.55,
+        "speedup": 2.14,
+        "paired_median_ms": -57.08,
+        "on_faster": "9/9"
+      },
+      "C8": {
+        "on_ms": 89.77,
+        "off_ms": 209.73,
+        "speedup": 2.34,
+        "paired_median_ms": -116.81,
+        "on_faster": "9/9"
+      },
+      "C16": {
+        "on_ms": 141.37,
+        "off_ms": 1066.64,
+        "speedup": 7.55,
+        "paired_median_ms": -923.16,
+        "on_faster": "9/9"
+      },
+      "agreement": "全部 4 档逐 token 全一致（9/9 + 36/36 + 72/72 + 144/144）",
+      "verdict": "C=16 的 7.55x 大头来自绕开单进程 GIL 争抢，不是纯分组 GEMM；C=4~8 的 2.1~2.3x 更可代表稳定收益",
+      "single_request_cost": {
+        "on_median_ms": 24.63,
+        "off_median_ms": 18.84,
+        "paired_cost_median_ms": 6.66,
+        "note": "另一次独立测量配对中位 2.82ms；窗口 4ms + 调度波动"
+      }
+    },
+    "pool_bench": {
+      "w2_C16_on_ms": 107.64,
+      "w2_C16_off_ms": 213.54,
+      "speedup": 1.98,
+      "note": "池下各 worker 独立攒批，批次被切碎；显式 batch_generate + split 仍是最大吞吐路径"
+    },
+    "degrade": {
+      "counts": "基线0 会话后0 SSE后0 strict后0 普通后1",
+      "hetero_sampling": "不同 top_k 的 8 请求分 8 组，8/8 一致",
+      "diff_seed_same_params": "不同 seed 8 请求合 2 组（到达先后），8/8 一致",
+      "disabled_health": {
+        "enabled": false
+      },
+      "max_concurrency_4": [
+        200,
+        200,
+        200,
+        200,
+        429,
+        429,
+        429,
+        429
+      ],
+      "note": "限流会限制攒批组大小；会话/SSE/strict 一律走原路径"
+    },
+    "batch_baseline_fix": "run_batch_compare 启动服务时显式加 --no-dynamic-batch，否则「逐请求」基线会被自动合并、显式 batch 的 speedup 失去可比性",
+    "selftest": {
+      "single_backend": "44/44",
+      "quant_three_backends": "44/44 each",
+      "pool_2w": "24/24",
+      "pool_3w": "24/24",
+      "product": "46/46",
+      "framework": "52/52"
+    },
+    "cli": [
+      "activamoe bench-dynamic",
+      "--no-dynamic-batch",
+      "--batch-window-ms",
+      "--batch-max"
+    ],
+    "limits": [
+      "单请求要多等一个攒批窗口（实测 +2.8~6.7 ms）",
+      "限流 max-concurrency 会限制组大小",
+      "池下批次被 worker 数切碎",
+      "显式 batch_generate 不传 seeds 仍共享随机流",
+      "batch_generate 暂不支持 SSE 流式",
+      "0.7.0 起 bench 数字含攒批收益，与历史不可直接比；复现旧基线给 serve 加 --no-dynamic-batch",
+      "仍无量化 GEMM 内核 / GPU / 分布式会话 / 容器实构建"
+    ],
+    "artifacts": [
+      "dynamic_bench.json",
+      "dynamic_single_cost.json",
+      "dynamic_sampling.json",
+      "dynamic_degrade.json",
+      "dynamic_pool_bench.json",
+      "dynamic_bench_cmd.json"
+    ]
+  },
+  "round8": {
+    "two_things": [
+      "把「无量化 GEMM 内核」这条硬约束真用 C 补上（结果负面）",
+      "补上 /v1/batch_generate 的 SSE 流式（消除长期 ❌）"
+    ],
+    "native": {
+      "what": "native/amoe_gemm.c：int8×int8→int32 累加，AVX2/标量 CPUID 分派，融合 per-row 激活 scale / per-channel 权重 scale / bias；ctypes 直接吃 numpy buffer，无 BLAS/libm/Python.h 依赖",
+      "distribution": "wheel 仍是纯 Python 包，只带一份 .c 源码；运行时 cc 现场编译到 ACTIVAMOE_NATIVE_CACHE，按源码 hash 复用；没编译器/编译失败/CDLL 失败 -> load_native() 返回 None -> 上层退回 fp32",
+      "cli": "--gemm-backend fp32(默认) | int8(实验)",
+      "correctness": {
+        "int32_gemm": "与 int32 参考逐元素一致（max|C| 78195，不溢出）",
+        "four_quant_dirs": "int8/int4 × tensor/channel，1/8/24/48 token 与 量化目录 fp32 展开逐 token 全一致",
+        "single_expert": "cos 0.99998~0.99999, rel_err 0.0054~0.0071",
+        "greedy_12seed_48tok": "平均一致率 1.0，分岔 0/12",
+        "degrade": "空缓存+假编译器 -> native None，输出与 fp32 展开逐 token 一致，服务不崩，int8_gemm_calls=0"
+      }
+    },
+    "negative_performance": {
+      "microbench": "C 纯内核比 OpenBLAS fp32 sgemm 慢 2~6×；含 Python 侧激活量化慢 6~17×（8 组 M/K/N 形状）",
+      "e2e_int8_tensor": "packed+int8 18.34 -> 26.99 ms (+8.53)，15/15 全慢",
+      "e2e_int4_tensor": "packed+int8 18.87 -> 24.10 ms (+5.57)，15/15 全慢",
+      "e2e_fp32_resident": "fp32 展开常驻比 packed+fp32 快 3.72~5.77 ms，15/15 更快",
+      "verdict": "「写个 C 扩展就能省算力」被证伪；通用 BLAS 太强 + Python 侧量化/ctypes 开销。量化省存储不省算力在当前 CPU 上成立，不是没做，是做了也赢不了。默认仍 fp32，int8 开关保留供 VNNI / 更大 K,N 验证"
+    },
+    "batch_sse": {
+      "endpoint": "POST /v1/batch_generate + stream:true",
+      "format": "每 decode 步一个 batch.chunk 事件含该步所有请求 token；结束推 done(tail: texts/steps/batch) 与 data: [DONE]",
+      "strict_stream": "互斥，400",
+      "single_process": "20 步事件、拼接与逐请求逐 token 一致、tail 文本一致",
+      "pool_2w": "12 chunks、[DONE]、逐 token 一致（池代理透传验证）",
+      "health_feature": "batch_stream"
+    },
+    "selftest": {
+      "single_backend": "48/48",
+      "quant_three_backends": "48/48 each",
+      "pool_2w": "24/24",
+      "pool_3w": "24/24",
+      "product": "57/57",
+      "framework": "52/52",
+      "clean_wheel": "e2e + pool + C 现场编译"
+    },
+    "artifacts": [
+      "native_microbench.json",
+      "native_e2e.json",
+      "native_degrade.json",
+      "native/amoe_gemm.c"
+    ],
+    "limits": [
+      "C int8 后端实测更慢，默认关闭；不是加速功能",
+      "需要本机 C 编译器才能启用，否则自动降级（不影响功能）",
+      "int8 路径激活也量化，与 fp32 原目录不等价（与量化目录等价）",
+      "batch SSE 与 strict 互斥",
+      "仍无 GPU / 分布式会话 / 容器实构建 / 真实大模型权重",
+      "tiny 字符模型与合成权重，数字不能外推 35B"
+    ]
+  },
+  "round9": {
+    "gap": "第七轮的 DynamicBatcher 是静态批：窗口内按相同生成参数分组，一组同步跑完 n 步才拆回。不同 max_new_tokens 不能合组，短请求必须陪跑，新请求不能中途插队。",
+    "implementation": {
+      "module": "activamoe/continuous.py",
+      "design": "后台线程每个 decode iteration 重新组批；复用 BatchEngine._step_batch 作为「一步前向」，每个任务长期持有自己的 KV states；prefill 与 decode 分开调度；达到各自 n 立即出队，新请求下一 iteration 加入",
+      "rng": "每任务独立 default_rng(seed)，与逐请求采样等价",
+      "cli": "--scheduler dynamic|continuous|off（默认 dynamic 不变）；--join-window-ms（默认 2，硬上限 20）",
+      "reproduce": "activamoe bench-scheduler --model ./served_model --case spread --repeats 7"
+    },
+    "bug_found_and_fixed": {
+      "symptom": "混合长度 16 并发下，15 轮里 5 轮 wall 从 ~160 ms 飙到 ~1100 ms，iterations 精确翻倍 33 -> 65~67，prefill_batches 2 -> 3~5",
+      "root_cause": "scheduler 线程连续跑 decode 时长期占用 GIL，把「同时并发提交」却晚到几毫秒的另一半 HTTP 请求线程饿住；等第一批跑完它们才作为第二波加入，又跑 32 步",
+      "fix": "冷启动静默期聚合窗口（每收到请求重置 quiet 期限、硬上限 20 ms，cv.wait 释放 GIL 让并发请求到齐）+ 每个 iteration 末尾 time.sleep(0.0002) 主动让出 GIL",
+      "before": {
+        "median_ms": 165.5,
+        "max_ms": 1135.6,
+        "gt_2x_median": "5/15",
+        "iterations": "33 或 65~67"
+      },
+      "after": {
+        "median_ms": 176.9,
+        "max_ms": 184.8,
+        "gt_2x_median": "0/15",
+        "iterations": "32~33",
+        "cost": "中位 +11.4 ms（聚合窗口 + 每步让出）"
+      },
+      "residual": "三服务同机并行压测、CPU 竞争更重时 continuous 的 CI 上界仍偶现 ~1 s（mixed 1014 ms / spread 1057 ms）；同期 off 的 CI 上界也到 1154 ms，dynamic 最稳。GIL 下的接收/计算耦合未彻底解耦"
+    },
+    "four_cases": {
+      "note": "16 并发，7 次交错重复，三类调度逐 token 一致均 112/112",
+      "mixed": {
+        "ns": "8x4 + 8x32",
+        "off_ms": 458.89,
+        "dynamic_ms": 169.11,
+        "continuous_ms": 178.81,
+        "continuous_minus_dynamic_ms": 15.79,
+        "continuous_faster": "0/7",
+        "short_p50": {
+          "dynamic": 41.75,
+          "continuous": 64.92
+        },
+        "verdict": "静态攒批占优：短组能独立跑完，continuous 让短请求陪长请求同步前进，短请求 p50 涨 55%"
+      },
+      "uniform": {
+        "ns": "16x16",
+        "off_ms": 444.12,
+        "dynamic_ms": 140.5,
+        "continuous_ms": 131.58,
+        "continuous_minus_dynamic_ms": -10.54,
+        "continuous_faster": "7/7"
+      },
+      "spread": {
+        "ns": "4..34 全不同",
+        "off_ms": 1103.95,
+        "dynamic_ms": 396.36,
+        "continuous_ms": 184.57,
+        "continuous_minus_dynamic_ms": -226.26,
+        "continuous_faster": "7/7",
+        "verdict": "迭代级主场：16 个不同 n 在静态攒批下几乎无法合组，continuous 每步动态进出，快 57%"
+      },
+      "long": {
+        "ns": "16x32",
+        "off_ms": 730.19,
+        "dynamic_ms": 224.54,
+        "continuous_ms": 227.18,
+        "continuous_minus_dynamic_ms": 1.13,
+        "continuous_faster": "3/7",
+        "verdict": "持平，差异不显著"
+      }
+    },
+    "correctness": {
+      "unit_mixed": "16/16 逐 token 一致（8 短 + 8 长）",
+      "unit_sampling": "8/8（不同 seed、混合 n、temp 0.9 top_k 5）",
+      "unit_join": "中途插队长/短请求全部逐 token 一致",
+      "http_all_cases": "四类负载 × 7 次 × 16 请求，每类中 112/112 一致",
+      "e2e_continuous": "health 声明、不同 n 混批、中途插队、metrics 迭代统计、会话/SSE 降级"
+    },
+    "selftest": {
+      "single_dynamic": "48/48",
+      "single_continuous": "52/52",
+      "quant_three_backends_dynamic": "48/48 each",
+      "pool_2w_dynamic": "24/24",
+      "pool_2w_continuous": "24/24",
+      "pool_3w_continuous": "24/24",
+      "product": "62/62",
+      "framework": "52/52",
+      "clean_wheel": "e2e + pool 独立通过"
+    },
+    "artifacts": [
+      "continuous_correctness.json",
+      "continuous_tail.json",
+      "continuous_tail_fixed.json",
+      "continuous_tail_fixed2.json",
+      "scheduler_compare.json",
+      "scheduler_bench_cmd.json"
+    ],
+    "limits": [
+      "默认仍是 dynamic：continuous 在短长两档混合负载下更慢、短请求延迟更差",
+      "聚合窗口带来中位 +11.4 ms 固定代价",
+      "重 CPU 竞争下仍偶现 ~1 s 长尾，GIL 下接收/计算耦合未彻底解耦",
+      "continuous 单步仍受 max_batch 限制，不跨 worker 合并",
+      "continuous 与显式 /v1/batch_generate 是两条独立路径",
+      "仍无 GPU / 分布式会话 / 容器实构建 / 真实大模型权重",
+      "tiny 字符模型，绝对数字不能外推 35B"
+    ]
+  },
+  "display_version": "0.1α",
+  "package_version": "0.1a0",
+  "stage": "experimental-alpha / research prototype",
+  "gpu_tested": false,
+  "gpu_note": "完全未在 GPU 上实测：无 CUDA/GPU 内核、无真实大模型权重、无 GPU 显存/吞吐数据。所有数字均为 CPU / 仿真 / 缩尺模型。",
+  "production_ready": false
+}

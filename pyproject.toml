@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=61", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "activamoe"
+version = "0.1a0"
+description = "ActivaMoE 0.1α 试验原型：只加载激活专家的 MoE 推理（仅 CPU，未 GPU 实测，非生产可用）"
+readme = "QUICKSTART.md"
+requires-python = ">=3.9"
+license = "MIT"
+dependencies = ["numpy>=1.23"]
+
+[project.optional-dependencies]
+convert = ["safetensors>=0.4"]
+dev = ["pytest"]
+
+[project.scripts]
+activamoe = "activamoe.cli:main"
+
+[tool.setuptools]
+packages = ["activamoe"]

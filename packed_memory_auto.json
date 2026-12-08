@@ -1,0 +1,77 @@
+{
+  "note": "放大权重为随机合成，仅验证内存结构，非语言模型",
+  "model_dir": "./big_int4",
+  "tokens": 6,
+  "budget_mib": 0.0,
+  "weight_mode": "auto",
+  "backends_agree": true,
+  "rows": [
+    {
+      "backend": "resident",
+      "rss_base_mib": 17.2,
+      "rss_after_load_mib": 23.07,
+      "rss_after_gen_mib": 24.12,
+      "load_delta_mib": 5.88,
+      "total_delta_mib": 6.92,
+      "text": "$Z$Z(.",
+      "stats": {
+        "pread_calls": 0,
+        "pread_bytes": 0,
+        "mmap_views": 0,
+        "dequant_calls": 0,
+        "dequant_seconds": 0.0,
+        "materialize_calls": 208,
+        "materialize_fp32_bytes": 54525952,
+        "resident_expert_mib": 4.15673828125,
+        "slot_mib": 0.0,
+        "activated_unique": 34
+      }
+    },
+    {
+      "backend": "sharded",
+      "rss_base_mib": 17.07,
+      "rss_after_load_mib": 18.7,
+      "rss_after_gen_mib": 20.8,
+      "load_delta_mib": 1.62,
+      "total_delta_mib": 3.73,
+      "text": "$Z$Z(.",
+      "stats": {
+        "pread_calls": 73,
+        "pread_bytes": 5083136,
+        "mmap_views": 0,
+        "dequant_calls": 73,
+        "dequant_seconds": 0.044603,
+        "materialize_calls": 0,
+        "materialize_fp32_bytes": 0,
+        "resident_expert_mib": 0.0,
+        "slot_mib": 0.0,
+        "activated_unique": 34
+      },
+      "vs_resident_mib": 3.19
+    },
+    {
+      "backend": "mmap",
+      "rss_base_mib": 17.25,
+      "rss_after_load_mib": 18.75,
+      "rss_after_gen_mib": 23.77,
+      "load_delta_mib": 1.5,
+      "total_delta_mib": 6.52,
+      "text": "$Z$Z(.",
+      "stats": {
+        "pread_calls": 0,
+        "pread_bytes": 0,
+        "mmap_views": 73,
+        "dequant_calls": 73,
+        "dequant_seconds": 0.038831,
+        "materialize_calls": 0,
+        "materialize_fp32_bytes": 0,
+        "resident_expert_mib": 0.0,
+        "slot_mib": 0.0,
+        "activated_unique": 34
+      },
+      "vs_resident_mib": 0.4
+    }
+  ],
+  "resident_minus_mmap_mib": 0.4,
+  "resident_minus_sharded_mib": 3.19
+}

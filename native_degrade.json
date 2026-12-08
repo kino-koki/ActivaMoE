@@ -1,0 +1,10 @@
+{
+  "native_none": true,
+  "info": {
+    "available": false,
+    "reason": "compile failed: [Errno 2] No such file or directory: '/nonexistent/cc-xyz'",
+    "fallback": "fp32 materialize + numpy matmul"
+  },
+  "fallback_agree": true,
+  "int8_calls": 0
+}

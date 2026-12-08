@@ -1,0 +1,118 @@
+{
+  "fp32_dir": "./served_model",
+  "quant_dir": "./model_int4_tensor",
+  "dtype": "int4",
+  "axis": "tensor",
+  "expert_output_cos": {
+    "mean": 0.98751,
+    "min": 0.97871
+  },
+  "expert_output_rel_err": {
+    "mean": 0.16154,
+    "max": 0.20838
+  },
+  "first_token_same": true,
+  "greedy_diverge_at": 23,
+  "greedy_agreement": 0.9583,
+  "seeds": 12,
+  "tokens": 24,
+  "agreement": {
+    "mean": 0.4479,
+    "min": 0.0833,
+    "max": 0.9583
+  },
+  "diverged_seeds": 12,
+  "first_diverge": {
+    "min": 0,
+    "median": 4.5,
+    "max": 23
+  },
+  "rejoin_seeds": 8,
+  "rows": [
+    {
+      "seed": 0,
+      "agreement": 0.7083,
+      "prefix_agree": 4,
+      "diverge_at": 4,
+      "rejoin": true
+    },
+    {
+      "seed": 1,
+      "agreement": 0.375,
+      "prefix_agree": 6,
+      "diverge_at": 6,
+      "rejoin": true
+    },
+    {
+      "seed": 2,
+      "agreement": 0.1667,
+      "prefix_agree": 4,
+      "diverge_at": 4,
+      "rejoin": false
+    },
+    {
+      "seed": 3,
+      "agreement": 0.9583,
+      "prefix_agree": 23,
+      "diverge_at": 23,
+      "rejoin": false
+    },
+    {
+      "seed": 4,
+      "agreement": 0.1667,
+      "prefix_agree": 4,
+      "diverge_at": 4,
+      "rejoin": false
+    },
+    {
+      "seed": 5,
+      "agreement": 0.75,
+      "prefix_agree": 13,
+      "diverge_at": 13,
+      "rejoin": true
+    },
+    {
+      "seed": 6,
+      "agreement": 0.25,
+      "prefix_agree": 5,
+      "diverge_at": 5,
+      "rejoin": true
+    },
+    {
+      "seed": 7,
+      "agreement": 0.0833,
+      "prefix_agree": 0,
+      "diverge_at": 0,
+      "rejoin": true
+    },
+    {
+      "seed": 8,
+      "agreement": 0.875,
+      "prefix_agree": 17,
+      "diverge_at": 17,
+      "rejoin": true
+    },
+    {
+      "seed": 9,
+      "agreement": 0.7917,
+      "prefix_agree": 19,
+      "diverge_at": 19,
+      "rejoin": false
+    },
+    {
+      "seed": 10,
+      "agreement": 0.0833,
+      "prefix_agree": 0,
+      "diverge_at": 0,
+      "rejoin": true
+    },
+    {
+      "seed": 11,
+      "agreement": 0.1667,
+      "prefix_agree": 1,
+      "diverge_at": 1,
+      "rejoin": true
+    }
+  ],
+  "note": "量化有损；一致率会随分岔后偶然重合而虚高，分岔点分布比平均一致率更可信"
+}

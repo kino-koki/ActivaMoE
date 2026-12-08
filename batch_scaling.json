@@ -1,0 +1,59 @@
+{
+  "rows": [
+    {
+      "B": 1,
+      "batch_ms": 15.65,
+      "serial_ms": 17.46,
+      "speedup": 1.12,
+      "gemm_saved_pct": 0.0,
+      "expert_gemms": 68,
+      "naive_gemms": 68
+    },
+    {
+      "B": 2,
+      "batch_ms": 30.43,
+      "serial_ms": 32.05,
+      "speedup": 1.05,
+      "gemm_saved_pct": 27.5,
+      "expert_gemms": 145,
+      "naive_gemms": 200
+    },
+    {
+      "B": 4,
+      "batch_ms": 40.35,
+      "serial_ms": 62.14,
+      "speedup": 1.54,
+      "gemm_saved_pct": 54.75,
+      "expert_gemms": 181,
+      "naive_gemms": 400
+    },
+    {
+      "B": 8,
+      "batch_ms": 57.1,
+      "serial_ms": 127.4,
+      "speedup": 2.23,
+      "gemm_saved_pct": 73.0,
+      "expert_gemms": 216,
+      "naive_gemms": 800
+    },
+    {
+      "B": 16,
+      "batch_ms": 84.89,
+      "serial_ms": 261.19,
+      "speedup": 3.08,
+      "gemm_saved_pct": 85.62,
+      "expert_gemms": 230,
+      "naive_gemms": 1600
+    },
+    {
+      "B": 32,
+      "batch_ms": 139.35,
+      "serial_ms": 515.52,
+      "speedup": 3.7,
+      "gemm_saved_pct": 92.25,
+      "expert_gemms": 248,
+      "naive_gemms": 3200
+    }
+  ],
+  "note": "本地内核（无 HTTP），9 次交错重复中位数"
+}

@@ -1,0 +1,68 @@
+{
+  "resident/fp32": {
+    "median": 12.51,
+    "ci95": [
+      9.84,
+      17.8
+    ]
+  },
+  "resident/packed": {
+    "median": 17.58,
+    "ci95": [
+      14.48,
+      24.33
+    ]
+  },
+  "sharded/fp32": {
+    "median": 37.9,
+    "ci95": [
+      31.15,
+      49.54
+    ]
+  },
+  "sharded/packed": {
+    "median": 36.54,
+    "ci95": [
+      29.51,
+      48.03
+    ]
+  },
+  "mmap/fp32": {
+    "median": 23.09,
+    "ci95": [
+      18.85,
+      32.89
+    ]
+  },
+  "mmap/packed": {
+    "median": 20.65,
+    "ci95": [
+      16.14,
+      27.61
+    ]
+  },
+  "paired_resident": {
+    "median_ms": 5.29,
+    "ci95": [
+      1.58,
+      8.56
+    ],
+    "packed_faster": 0
+  },
+  "paired_sharded": {
+    "median_ms": -1.61,
+    "ci95": [
+      -14.02,
+      16.53
+    ],
+    "packed_faster": 10
+  },
+  "paired_mmap": {
+    "median_ms": -2.95,
+    "ci95": [
+      -8.08,
+      2.18
+    ],
+    "packed_faster": 12
+  }
+}

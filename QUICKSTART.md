@@ -1,0 +1,286 @@
+# ActivaMoE 快速上手
+
+
+> ⚠️ **0.1α · 仅试验阶段 · 完全未在 GPU 上实测**
+>
+> 本仓库是**研究原型，不是可用 / 生产级推理引擎**。
+> - **完全未进行任何 GPU 实测**：没有 CUDA / GPU 内核，没有加载过
+>   35B-A3B 等真实大模型权重，也没有任何 GPU 显存或吞吐数据。
+> - 文中所有性能、内存、吞吐数字均来自本机 **CPU（numpy + 可选 C
+>   内核）**、解析式仿真、缩尺模型或自训练的 tiny 字符级 MoE；
+>   **不得外推**到真实模型、真实硬件或 GPU。
+> - 没有生产级压测、容器实构建、分布式会话、TLS / 完整鉴权等生产护栏。
+> - 请勿据此做容量规划、技术选型或上线决策。
+>
+> 展示版本 **0.1α** 对应 PEP 440 包版本 `0.1a0`（wheel 文件名用后者，
+> 以保证 `pip install` 可用）。开发过程中出现的 0.1.0–0.9.0 只是
+> 内部迭代标记，现统一归为 **0.1α 试验版**。
+
+
+一个能装、能起服务、能通过 HTTP 真正生成文本的 MoE 推理引擎。
+**运行时只依赖 numpy**（转换权重时才需要 safetensors）。
+
+## 1. 安装
+
+```bash
+cd ActivaMoE
+python -m pip install -e .
+# 或用已构建好的标准 wheel
+python -m pip install --no-deps dist/activamoe-0.1a0-py3-none-any.whl
+activamoe --help
+```
+
+wheel 也可以自己重建：`python -m activamoe.build_wheel --out ./dist`。
+
+## 2. 把真实权重转成可部署目录
+
+仓库自带一份在 tinyshakespeare 上真训练出来的 safetensors 权重：
+
+```bash
+activamoe convert \
+  --checkpoint real_assets/tiny_moe.safetensors \
+  --config     real_assets/config.json \
+  --corpus     tinyshakespeare.txt \
+  --out        ./served_model
+```
+
+输出 `runtime_config.json` / `dense.npz` / `shards/L000.ash` / `manifest.json`。
+接自己的模型：只要 checkpoint 的张量命名符合 `L{层}.E{专家}.W1/b1/W2/b2`
+与 `L{层}.Wq/Wk/Wv/Wo/router/ln1.g/ln2.g` 这套 schema 即可。
+
+## 3. 校验（分片 SHA256 + 三后端输出一致性）
+
+```bash
+activamoe verify --model ./served_model
+```
+
+## 3b. 可选：把专家压成 int8 / int4（有损）
+
+```bash
+activamoe quantize --model ./served_model --out ./model_int4 \
+  --dtype int4 --axis tensor --report quant_int4.json --quality --seeds 12
+activamoe verify  --model ./model_int4
+activamoe quality --fp32 ./served_model --quant ./model_int4 --seeds 12
+activamoe serve   --model ./model_int4 --backend mmap --budget 1
+```
+
+分片 68 → 20(int8) / 12(int4) KiB。**量化有损、不承诺与 fp32 目录
+逐 token 一致**。
+
+`--weight-mode auto`（默认）让量化权重以 int8/int4 字节常驻、
+做矩阵乘时临时展开：`resident` 后端常驻从 35.4 降到 **6.9 MiB**
+（放大权重实测），代价是该路径约 **+42% 延迟**；`sharded`/`mmap`
+会自动改用 fp32 展开，因为实测那里 packed 没收益。要速度就显式
+`--weight-mode fp32`。省的是磁盘与驻留字节，**不是算力也不是延迟**。
+细节见 `DEPLOYMENT.md` 第四、五轮。
+
+## 4. 本地生成
+
+```bash
+activamoe generate --model ./served_model --prompt "ROMEO: " -n 16 --stats
+# 流式
+activamoe generate --model ./served_model --prompt "ROMEO: " -n 16 --stream
+```
+
+## 5. 起 HTTP 服务
+
+```bash
+activamoe serve --model ./served_model --port 8080 --backend mmap --budget 1
+
+# 多进程池：绕开 GIL，让并发真正吃到多核（worker 数 ≤ CPU 核数）
+activamoe serve --model ./served_model --workers 2 --port 8080
+activamoe selftest-pool --model ./served_model --workers 2
+activamoe bench --model ./served_model --workers 2 --requests 60 --concurrency 8
+```
+
+`--workers N` 会起 N 个独立 worker 进程，每个独占 BLAS 单线程；
+无状态请求轮询分发，有状态会话按 `session_id` 粘性路由到同一
+worker（KV 在进程内，不能随机分发）。会话绑定表在 master 内存里，
+master/worker 重启即丢。
+
+```bash
+curl -s http://127.0.0.1:8080/v1/health | python -m json.tool
+
+curl -s -X POST http://127.0.0.1:8080/v1/generate \
+  -H 'Content-Type: application/json' \
+  -d '{"prompt":"ROMEO: ","max_new_tokens":16}' | python -m json.tool
+
+# SSE 流式
+curl -N -X POST http://127.0.0.1:8080/v1/generate \
+  -H 'Content-Type: application/json' \
+  -d '{"prompt":"ROMEO: ","max_new_tokens":8,"stream":true}'
+
+# 多轮会话（复用 KV，不再重复 prefill）
+SID=$(curl -s -X POST http://127.0.0.1:8080/v1/sessions -d '{}' \
+      | python -c 'import sys,json;print(json.load(sys.stdin)["session_id"])')
+curl -s -X POST http://127.0.0.1:8080/v1/generate \
+  -d "{\"session_id\":\"$SID\",\"prompt\":\"ROMEO: \",\"max_new_tokens\":8}"
+
+# 采样 + chat 兼容
+curl -s -X POST http://127.0.0.1:8080/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -d '{"messages":[{"role":"user","content":"ROMEO: "}],
+       "max_new_tokens":8,"temperature":0.8,"top_p":0.9,"seed":7}'
+```
+
+护栏（可选）：`--api-key KEY`、`--rate-limit 120`、`--max-concurrency 16`。
+鉴权用 `Authorization: Bearer KEY`，`/v1/health` 免检且不消耗限流额度。
+
+## 5a0. 透明自动攒批（默认开）
+
+普通 `/v1/generate` 并发到达时，服务会在 4 ms 窗口内把同构请求自动
+合成一个专家分组批次，结果再拆回各响应——**客户端什么都不用改**。
+`health` / `/v1/metrics` 里可看 `dynamic_batch` 统计。
+
+```bash
+activamoe serve --model ./served_model --port 8080          # 默认开
+activamoe serve --model ./served_model --no-dynamic-batch    # 纯低延迟单请求
+activamoe serve --model ./served_model --batch-window-ms 8 --batch-max 16
+activamoe bench-dynamic --model ./served_model --concurrency 8 --repeats 9
+```
+
+实测并发 4~8 请求约 **2.1~2.3×**、逐 token 全一致（含不同 seed 的采样）；
+代价是单请求多等 **2.8~6.7 ms**。会话、SSE、`strict` 请求自动降级走原路径。
+注意 `--max-concurrency` 会限制攒批组大小。历史吞吐数字都是无攒批条件下
+测的，复现旧基线请加 `--no-dynamic-batch`。
+
+## 5a. 批推理（MoE 分组专家）
+
+```bash
+curl -s -X POST http://127.0.0.1:8080/v1/batch_generate \
+  -H 'Content-Type: application/json' \
+  -d '{"prompts":["ROMEO: ","JULIET: ","HAMLET: "],"max_new_tokens":16}'
+
+activamoe bench-batch --model ./served_model --batch-size 8 --workers 1 \
+  --out batch_bench.json
+```
+
+把 batch 内 token 按专家分组，每层最多 `E` 次 GEMM 而不是 `B*k` 次：
+B=16 省 89%、B=64 省 97%。单 worker 下相对并发逐请求约 3~4.5×，
+2 worker 池下约 1.5~2.3×（池已把并发基线拉满）。
+`--workers N` 时加 `"split":true` 可把 batch 拆到多 worker，
+墙钟再降约 23 ms，但 GEMM 去重收益会从 85.6% 降到 75.1%。
+
+greedy 下与逐请求**逐 token 一致**；采样模式传 `seeds`（逐请求独立
+随机流）也逐 token 一致，不传则共享随机流、不等价；
+要严格一致用 `"strict":true`。加 `"stream":true` 走批量 SSE（每步一个
+事件含所有请求 token，结尾 `[DONE]`），与 `strict` 互斥。上限 64 prompts。
+
+## 5a1. 迭代级连续批处理（可选）
+
+```bash
+activamoe serve --model ./served_model --scheduler continuous
+activamoe bench-scheduler --model ./served_model --case spread --repeats 7
+```
+
+`--scheduler`：`dynamic`（默认，静态攒批）/ `continuous`（迭代级）/
+`off`（逐请求）。continuous 每步 decode 重新组批，**不同
+`max_new_tokens` 的请求能混在同一批**，短请求达到自己的长度就立即返回，
+新请求下一个 iteration 就能插队。
+
+实测（16 并发、逐 token 全一致）：长度分散负载 402 → **186 ms**
+（相对静态攒批 −54%）；全 16 token 负载 −10.5 ms、7/7 更快；
+但「8 短 + 8 长」两档混合负载反而 **+15.8 ms、0/7 更快**，
+短请求 p50 从 42 ms 涨到 65 ms。所以**默认仍是 dynamic**，
+continuous 适合长度参差的流量，别当成全面升级。
+
+`--join-window-ms`（默认 2，硬上限 20）是冷启动聚合静默期，
+用来避免 scheduler 线程占着 GIL 把同时到达的请求饿成第二波。
+
+## 5a2. 可选 C 整数 GEMM（实验，默认关）
+
+```bash
+activamoe generate --model ./model_int4_tensor --weight-mode packed \
+  --gemm-backend int8 --stats
+```
+
+wheel 里带一份 `native/amoe_gemm.c`，运行时用 `cc` 现场编译（无编译器
+自动退回 fp32）。它把 int8 权重直接在整数域乘加、不展开成 fp32，
+数值与量化目录逐 token 一致——**但实测比 OpenBLAS fp32 还慢 30~47%**，
+所以默认 `fp32`，这个开关只是给有 VNNI 的机器 / 更大矩阵做验证用。
+别当成加速功能。详见 `DEPLOYMENT.md` 第八轮。
+
+## 5b. 压测与产品自检
+
+```bash
+activamoe bench --model ./served_model --requests 60 --concurrency 12 \
+                --tokens 8 --out bench_result.json
+python -m activamoe.test_product \
+  --checkpoint real_assets/tiny_moe.safetensors \
+  --config real_assets/config.json --corpus tinyshakespeare.txt
+```
+
+接口：`GET /v1/health`、`GET /v1/models`、`GET /v1/stats`、
+`GET /v1/metrics`、`GET|POST|DELETE /v1/sessions`、
+`POST /v1/generate`、`POST /v1/completions`、
+`POST /v1/chat/completions`（OpenAI chat 风格）。
+
+## 6. 一键端到端自检（真起 HTTP 服务、真发网络请求）
+
+```bash
+activamoe selftest --model ./served_model --backend mmap
+```
+
+覆盖健康检查、非流式/流式生成、并发 8 请求、延迟指标、有状态会话、
+采样器、chat 兼容、鉴权/限流、SIGTERM 退出；**三种后端各 32 项全过**。
+
+## 7. 放大权重的内存探针（可选）
+
+```bash
+python -m activamoe.memory_probe make  --out ./big_src --layers 4 --experts 16
+activamoe convert --checkpoint big_src/big.safetensors                   --config big_src/big_config.json --out ./big_model
+python -m activamoe.memory_probe probe --model ./big_model --tokens 6
+```
+
+权重是**随机合成**的，只量三种后端的真实 RSS 结构，不代表模型质量。
+默认探针产物不进交付包，需要时按上面命令现场生成。
+
+## 8. Python API
+
+```python
+from activamoe import ActivaMoE
+
+m = ActivaMoE.from_pretrained("./served_model", backend="mmap", budget_mib=1)
+r = m.generate("ROMEO: ", max_new_tokens=16)
+print(r.text, r.stats)
+
+# 流式
+it, done = m.stream_generate("ROMEO: ", max_new_tokens=16)
+for ch in it:
+    print(ch.piece, end="", flush=True)
+print(done())
+
+m.close()
+```
+
+## 三种后端
+
+| backend | 专家权重在哪 | 适用 |
+|---|---|---|
+| `mmap` | 磁盘只读映射，内核按页调页（推荐） | 部署：堆里没有专家副本 |
+| `sharded` | 磁盘，按真实 router 激活 `os.pread` | 统计/对照，读盘账最清晰 |
+| `resident` | 全部常驻内存 | 对照、模型很小时 |
+
+三者共用同一个前向函数，输出逐 token 一致（见 `verify`）。
+
+## 边界（必须先读）
+
+- **纯 CPU / numpy，没有 GPU 内核**。这是能真跑、能起服务的引擎，
+  不是高吞吐生产推理栈；不支持 CUDA、量化内核、连续批处理。
+- 自带模型是 2 层 / 64 维 / 8 专家的字符级 tiny MoE，仅用于验证链路，
+  生成文本没有语言质量。要跑真模型，需要把它转换成上述张量 schema。
+- 上下文受 `max_position_embeddings` 限制，超出时按滑动窗口丢弃最早 KV。
+- 服务无鉴权、无 TLS、无速率限制；生产部署请放在网关后面。
+- `mmap` 的"省内存"是**进程堆**层面：页缓存由内核管理，
+  整机内存占用不等于 0。
+- **单进程里并发不扩展**（GIL + BLAS 争抢，相对串行 0.67~0.87×）；
+  **`--workers N` 多进程池可以扩展**，三次重复中位数 1.5~2.0×，
+  但受 CPU 核数约束，且内存近线性增长（每 worker 一份运行时 +
+  稠密权重）。压测绝对数字是 tiny 模型实测，不能外推。
+- 会话等价性只在累计位置 < `max_position_embeddings` 时成立；
+  超窗后 KV 有界且会标记 `window_truncated`，仍可继续生成，
+  但输出与「拼接历史重新生成」不再一致。
+- 多进程会话绑定非分布式；容器镜像未实构建；仍是纯 CPU numpy，
+  无 GPU / 分布式会话；量化为有损。C 整数 GEMM 内核已补上（可选、
+  无编译器自动降级），但实测**不省算力**，默认仍走 fp32 matmul。
+- 完整的可用性证据、三轮迭代与工程边界见 `DEPLOYMENT.md`。

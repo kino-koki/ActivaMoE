@@ -1,0 +1,86 @@
+{
+  "avx2": true,
+  "rows": [
+    {
+      "M": 1,
+      "K": 64,
+      "N": 128,
+      "fp32_ms": 0.00158,
+      "c_kernel_ms": 0.00996,
+      "c_full_ms": 0.02743,
+      "kernel_speedup": 0.16,
+      "full_speedup": 0.06
+    },
+    {
+      "M": 1,
+      "K": 128,
+      "N": 256,
+      "fp32_ms": 0.00343,
+      "c_kernel_ms": 0.01107,
+      "c_full_ms": 0.03084,
+      "kernel_speedup": 0.31,
+      "full_speedup": 0.11
+    },
+    {
+      "M": 1,
+      "K": 256,
+      "N": 512,
+      "fp32_ms": 0.00784,
+      "c_kernel_ms": 0.01712,
+      "c_full_ms": 0.05924,
+      "kernel_speedup": 0.46,
+      "full_speedup": 0.13
+    },
+    {
+      "M": 8,
+      "K": 64,
+      "N": 128,
+      "fp32_ms": 0.00337,
+      "c_kernel_ms": 0.0137,
+      "c_full_ms": 0.03862,
+      "kernel_speedup": 0.25,
+      "full_speedup": 0.09
+    },
+    {
+      "M": 16,
+      "K": 64,
+      "N": 128,
+      "fp32_ms": 0.00488,
+      "c_kernel_ms": 0.01443,
+      "c_full_ms": 0.03511,
+      "kernel_speedup": 0.34,
+      "full_speedup": 0.14
+    },
+    {
+      "M": 32,
+      "K": 64,
+      "N": 128,
+      "fp32_ms": 0.00727,
+      "c_kernel_ms": 0.02929,
+      "c_full_ms": 0.06669,
+      "kernel_speedup": 0.25,
+      "full_speedup": 0.11
+    },
+    {
+      "M": 8,
+      "K": 128,
+      "N": 256,
+      "fp32_ms": 0.00885,
+      "c_kernel_ms": 0.02968,
+      "c_full_ms": 0.05379,
+      "kernel_speedup": 0.3,
+      "full_speedup": 0.16
+    },
+    {
+      "M": 16,
+      "K": 128,
+      "N": 256,
+      "fp32_ms": 0.01244,
+      "c_kernel_ms": 0.03834,
+      "c_full_ms": 0.07825,
+      "kernel_speedup": 0.32,
+      "full_speedup": 0.16
+    }
+  ],
+  "note": "C \u5185\u6838\u4e0e OpenBLAS fp32 sgemm \u5fae\u57fa\u51c6\uff0c\u540c\u673a\u540c\u5f62\u72b6"
+}

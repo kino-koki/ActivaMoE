@@ -1,0 +1,15 @@
+services:
+  activamoe:
+    build: .
+    image: activamoe:0.1a0
+    ports:
+      - "8080:8080"
+    environment:
+      MODEL_DIR: /app/model
+      PORT: "8080"
+      # 生产建议开启：EXTRA_ARGS: "--api-key ${ACTIVAMOE_API_KEY} --rate-limit 120 --max-concurrency 16"
+    read_only: true
+    tmpfs:
+      - /tmp
+    restart: unless-stopped
+    mem_limit: 512m

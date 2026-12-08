@@ -1,0 +1,66 @@
+{
+  "config": {
+    "model_dir": "./served_model",
+    "repeats": 5,
+    "cases": [
+      "spread"
+    ],
+    "backend": "mmap",
+    "budget": 1.0
+  },
+  "cases": {
+    "spread": {
+      "ns": [
+        4,
+        6,
+        8,
+        10,
+        12,
+        14,
+        16,
+        18,
+        20,
+        22,
+        24,
+        26,
+        28,
+        30,
+        32,
+        34
+      ],
+      "wall_ms": {
+        "off": {
+          "median": 1045.88,
+          "ci95": [
+            459.5,
+            1197.93
+          ]
+        },
+        "dynamic": {
+          "median": 401.98,
+          "ci95": [
+            377.06,
+            412.12
+          ]
+        },
+        "continuous": {
+          "median": 185.78,
+          "ci95": [
+            181.92,
+            1056.77
+          ]
+        }
+      },
+      "agreement": {
+        "off": "80/80",
+        "dynamic": "80/80",
+        "continuous": "80/80"
+      },
+      "continuous_vs_dynamic": {
+        "median_ms": -204.55,
+        "continuous_faster": "4/5"
+      }
+    }
+  },
+  "note": "本机 CPU / 字符级 tiny MoE 实测；continuous 在长度分散负载占优、在短长两档混合下反而落后，默认调度仍是 dynamic。绝对数字不可外推。"
+}

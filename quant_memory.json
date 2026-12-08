@@ -1,0 +1,142 @@
+{
+  "disk_mib": {
+    "big_fp32": 32.25,
+    "big_int8": 8.25,
+    "big_int4": 4.25
+  },
+  "probe": {
+    "big_fp32": {
+      "backends_agree": true,
+      "rows": [
+        {
+          "backend": "resident",
+          "total_delta_mib": 35.64,
+          "load_delta_mib": 35.02,
+          "stats": {
+            "pread_calls": 0,
+            "pread_bytes": 0,
+            "mmap_views": 0,
+            "resident_expert_mib": 32.15625,
+            "slot_mib": 0.0,
+            "activated_unique": 38
+          }
+        },
+        {
+          "backend": "sharded",
+          "total_delta_mib": 15.15,
+          "load_delta_mib": 2.0,
+          "stats": {
+            "pread_calls": 74,
+            "pread_bytes": 39100416,
+            "mmap_views": 0,
+            "resident_expert_mib": 0.0,
+            "slot_mib": 0.0,
+            "activated_unique": 38
+          }
+        },
+        {
+          "backend": "mmap",
+          "total_delta_mib": 23.3,
+          "load_delta_mib": 2.12,
+          "stats": {
+            "pread_calls": 0,
+            "pread_bytes": 0,
+            "mmap_views": 74,
+            "resident_expert_mib": 0.0,
+            "slot_mib": 0.0,
+            "activated_unique": 38
+          }
+        }
+      ]
+    },
+    "big_int8": {
+      "backends_agree": true,
+      "rows": [
+        {
+          "backend": "resident",
+          "total_delta_mib": 35.41,
+          "load_delta_mib": 35.04,
+          "stats": {
+            "pread_calls": 0,
+            "pread_bytes": 0,
+            "mmap_views": 0,
+            "resident_expert_mib": 32.15625,
+            "slot_mib": 0.0,
+            "activated_unique": 36
+          }
+        },
+        {
+          "backend": "sharded",
+          "total_delta_mib": 13.85,
+          "load_delta_mib": 1.62,
+          "stats": {
+            "pread_calls": 74,
+            "pread_bytes": 10002432,
+            "mmap_views": 0,
+            "resident_expert_mib": 0.0,
+            "slot_mib": 0.0,
+            "activated_unique": 36
+          }
+        },
+        {
+          "backend": "mmap",
+          "total_delta_mib": 19.15,
+          "load_delta_mib": 1.62,
+          "stats": {
+            "pread_calls": 0,
+            "pread_bytes": 0,
+            "mmap_views": 74,
+            "resident_expert_mib": 0.0,
+            "slot_mib": 0.0,
+            "activated_unique": 36
+          }
+        }
+      ]
+    },
+    "big_int4": {
+      "backends_agree": true,
+      "rows": [
+        {
+          "backend": "resident",
+          "total_delta_mib": 35.34,
+          "load_delta_mib": 34.96,
+          "stats": {
+            "pread_calls": 0,
+            "pread_bytes": 0,
+            "mmap_views": 0,
+            "resident_expert_mib": 32.15625,
+            "slot_mib": 0.0,
+            "activated_unique": 34
+          }
+        },
+        {
+          "backend": "sharded",
+          "total_delta_mib": 2.77,
+          "load_delta_mib": 1.62,
+          "stats": {
+            "pread_calls": 73,
+            "pread_bytes": 5083136,
+            "mmap_views": 0,
+            "resident_expert_mib": 0.0,
+            "slot_mib": 0.0,
+            "activated_unique": 34
+          }
+        },
+        {
+          "backend": "mmap",
+          "total_delta_mib": 6.67,
+          "load_delta_mib": 1.62,
+          "stats": {
+            "pread_calls": 0,
+            "pread_bytes": 0,
+            "mmap_views": 73,
+            "resident_expert_mib": 0.0,
+            "slot_mib": 0.0,
+            "activated_unique": 34
+          }
+        }
+      ]
+    }
+  },
+  "note": "放大权重为随机合成，仅验证内存结构，非语言模型"
+}

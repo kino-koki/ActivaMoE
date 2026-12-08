@@ -1,0 +1,40 @@
+{
+  "meta": {
+    "False": {
+      "agree": 16,
+      "gemm_saved_pct": 85.62,
+      "expert_gemms": 230,
+      "naive_gemms": 1600,
+      "wall_ms": 83.53
+    },
+    "True": {
+      "agree": 16,
+      "gemm_saved_pct": 75.12,
+      "expert_gemms": 398,
+      "naive_gemms": 1600,
+      "wall_ms": 67.88
+    }
+  },
+  "client_wall_ms": {
+    "split0": {
+      "median": 87.9,
+      "ci95": [
+        79.48,
+        96.96
+      ]
+    },
+    "split1": {
+      "median": 64.21,
+      "ci95": [
+        60.07,
+        68.64
+      ]
+    }
+  },
+  "paired_split_minus_single": {
+    "median_ms": -22.64,
+    "split_faster": 9,
+    "n": 9
+  },
+  "note": "修掉交错切块导致的顺序错乱后重测"
+}

@@ -1,0 +1,16 @@
+{
+  "degrade_counts": {
+    "base": 0,
+    "session": 0,
+    "sse": 0,
+    "strict": 0,
+    "normal": 1
+  },
+  "hetero_groups_added": 8,
+  "hetero_agree": 8,
+  "diffseed_groups_added": 2,
+  "diffseed_agree": 8,
+  "disabled_health": {
+    "enabled": false
+  }
+}

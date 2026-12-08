@@ -1,0 +1,69 @@
+{
+  "config": {
+    "backend": "mmap",
+    "workers": 1,
+    "batch_size": 8,
+    "tokens": 16,
+    "repeats": 5
+  },
+  "wall_ms": {
+    "batch": {
+      "median": 63.95,
+      "min": 58.74,
+      "max": 70.4,
+      "ci95": [
+        58.74,
+        70.4
+      ]
+    },
+    "concurrent": {
+      "median": 201.55,
+      "min": 197.86,
+      "max": 207.92,
+      "ci95": [
+        197.86,
+        207.92
+      ]
+    },
+    "serial": {
+      "median": 160.93,
+      "min": 149.01,
+      "max": 279.74,
+      "ci95": [
+        149.01,
+        279.74
+      ]
+    }
+  },
+  "tok_per_s": {
+    "batch": 2001.7,
+    "concurrent": 635.1,
+    "serial": 795.4
+  },
+  "speedup_batch_vs_concurrent": 3.15,
+  "speedup_batch_vs_serial": 2.52,
+  "paired_batch_minus_concurrent": {
+    "median_ms": -136.61,
+    "batch_faster": 5,
+    "n": 5
+  },
+  "paired_batch_minus_serial": {
+    "median_ms": -94.47,
+    "batch_faster": 5,
+    "n": 5
+  },
+  "batch_stats": {
+    "expert_gemms": 216,
+    "naive_gemms": 800,
+    "batched_steps": 25,
+    "strict_steps": 0,
+    "prefill_rows": 72,
+    "decode_rows": 128,
+    "wall_ms": 61.5,
+    "batch_size": 8,
+    "strict": false,
+    "gemm_saved_pct": 73.0,
+    "expert_gemms_per_token": 1.08
+  },
+  "note": "字符级 tiny MoE 本机 CPU 实测，绝对数字不可外推；batch 含少发 HTTP 请求的收益，内核收益另见 batch_scaling.json"
+}

@@ -1,0 +1,578 @@
+"""多进程 worker 池：绕开 GIL 的 CPU 并发方案。
+
+上一轮实测发现：单进程里加并发**不带来吞吐扩展**（GIL + BLAS 线程
+争抢，并发 2/4/8/16 相对串行只有 0.67~0.87×）。这一轮用真正的
+多进程解决：
+
+- master 监听对外端口，自己不做前向，只做**路由 + 转发**。
+- N 个 worker 各自是完整的 `ActivaMoE` 实例，绑定 127.0.0.1 的
+  独立本地端口；启动前把 `OPENBLAS_NUM_THREADS` 等设为 1，
+  每个进程独占一份算力，不互相抢 BLAS 线程池。
+- 无状态请求**轮询**分发；有状态会话按 `sid_owner` **粘性路由**
+  （KV 在 worker 进程内，不能随机分发，否则第二轮会 404）。
+- master 自带鉴权 / 限流 / 并发上限 / 延迟指标，worker 不暴露公网。
+- SSE 流式按行透传，不缓冲。
+
+启动：
+    activamoe serve --model ./served_model --workers 2 --port 8080
+
+或 Python：
+    from activamoe.workers import serve_pool
+    serve_pool(model_dir="...", workers=2, port=8080)
+"""
+from __future__ import annotations
+
+import hashlib
+import http.client
+import json
+import os
+import signal
+import socket
+import subprocess
+import sys
+import threading
+import time
+from collections import deque
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+from .server import GENERATE_PATHS, _percentile
+
+
+def _free_port():
+    s = socket.socket(); s.bind(("127.0.0.1", 0))
+    p = s.getsockname()[1]; s.close(); return p
+
+
+class _Worker:
+    def __init__(self, idx, model_dir, backend, budget, env_base,
+                 weight_mode="auto", gemm_backend="fp32",
+                 dynamic_batch=True,
+                 batch_window_ms=4.0, batch_max=32,
+                 scheduler="dynamic",
+                 join_window_ms=2.0):
+        self.idx = idx
+        self.port = _free_port()
+        self.model_dir = model_dir
+        env = dict(env_base)
+        # 必须在 import numpy 之前生效；子进程全新解释器，天然满足
+        for k in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS",
+                  "MKL_NUM_THREADS", "VECLIB_MAXIMUM_THREADS",
+                  "NUMEXPR_NUM_THREADS"):
+            env[k] = "1"
+        env["PYTHONUNBUFFERED"] = "1"
+        cmd = [sys.executable, "-m", "activamoe.cli", "serve",
+               "--model", model_dir, "--host", "127.0.0.1",
+               "--port", str(self.port), "--backend", backend,
+               "--budget", str(budget), "--quiet",
+               "--weight-mode", weight_mode,
+               "--gemm-backend", gemm_backend]
+        if not dynamic_batch:
+            cmd += ["--no-dynamic-batch"]
+        cmd += ["--batch-window-ms", str(batch_window_ms),
+                "--batch-max", str(batch_max),
+                "--scheduler", scheduler,
+                "--join-window-ms", str(join_window_ms)]
+        self.proc = subprocess.Popen(
+            cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            env=env, text=True)
+
+    def wait_ready(self, timeout=30):
+        t0 = time.time()
+        while time.time() - t0 < timeout:
+            if self.proc.poll() is not None:
+                raise RuntimeError(
+                    f"worker {self.idx} 提前退出 "
+                    f"rc={self.proc.returncode}: "
+                    f"{self.proc.communicate()[0][-400:]}")
+            try:
+                c = http.client.HTTPConnection("127.0.0.1", self.port,
+                                               timeout=1)
+                c.request("GET", "/v1/health")
+                if c.getresponse().status == 200:
+                    c.close(); return True
+                c.close()
+            except OSError:
+                pass
+            time.sleep(.1)
+        raise RuntimeError(f"worker {self.idx} 在 {timeout}s 内未就绪")
+
+    def alive(self):
+        return self.proc.poll() is None
+
+    def stop(self, timeout=10):
+        if self.proc.poll() is None:
+            self.proc.send_signal(signal.SIGTERM)
+            try:
+                self.proc.communicate(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                self.proc.kill(); self.proc.communicate()
+        return self.proc.returncode
+
+
+class _PoolState:
+    def __init__(self, workers, api_key, rate_limit, max_concurrency):
+        self.workers = workers
+        self.api_key = api_key
+        self.rate_limit = int(rate_limit)
+        self.max_concurrency = int(max_concurrency)
+        self.sem = (threading.BoundedSemaphore(max_concurrency)
+                    if max_concurrency > 0 else None)
+        self.gate_lock = threading.Lock()
+        self.rate_bucket = {}
+        self.rr_lock = threading.Lock()
+        self.rr = 0
+        self.sid_owner = {}          # session_id -> worker idx（粘性）
+        self.owner_lock = threading.Lock()
+        self.metrics_lock = threading.Lock()
+        self.latencies = deque(maxlen=4000)
+        self.total_tokens = 0
+        self.n_requests = 0
+        self.n_errors = 0
+        self.started = time.time()
+
+    def pick(self):
+        with self.rr_lock:
+            n = len(self.workers)
+            for _ in range(n):
+                i = self.rr % n
+                self.rr += 1
+                if self.workers[i].alive():
+                    return i
+            raise RuntimeError("所有 worker 都已退出")
+
+    def owner(self, sid):
+        with self.owner_lock:
+            return self.sid_owner.get(sid)
+
+    def bind(self, sid, idx):
+        with self.owner_lock:
+            self.sid_owner[sid] = idx
+            if len(self.sid_owner) > 8192:
+                for k in list(self.sid_owner)[:4096]:
+                    self.sid_owner.pop(k, None)
+
+    def unbind(self, sid):
+        with self.owner_lock:
+            self.sid_owner.pop(sid, None)
+
+    def gate(self, path, ip):
+        # 鉴权在 handler 里做（需要读 Authorization header）；
+        # 这里只管限流，不能因为开了 api_key 就把限流整段跳过
+        if self.rate_limit > 0 and path != "/v1/health":
+            now = time.time()
+            with self.gate_lock:
+                dq = self.rate_bucket.setdefault(ip, deque())
+                while dq and now - dq[0] > 60:
+                    dq.popleft()
+                if len(dq) >= self.rate_limit:
+                    return (429, "速率超限（每 IP 每分钟）")
+                dq.append(now)
+                if len(self.rate_bucket) > 4096:
+                    for k in list(self.rate_bucket):
+                        if not self.rate_bucket[k] or \
+                                now - self.rate_bucket[k][-1] > 120:
+                            self.rate_bucket.pop(k, None)
+                    if len(self.rate_bucket) > 4096:
+                        for k in list(self.rate_bucket)[:2048]:
+                            self.rate_bucket.pop(k, None)
+        return None
+
+    def record(self, ok, ms, tokens=0):
+        with self.metrics_lock:
+            self.latencies.append(ms)
+            self.total_tokens += tokens
+            if not ok:
+                self.n_errors += 1
+
+    def metrics(self):
+        with self.metrics_lock:
+            lat = list(self.latencies)
+            return {
+                "uptime_s": round(time.time() - self.started, 1),
+                "requests": self.n_requests, "errors": self.n_errors,
+                "error_rate": round(self.n_errors
+                                    / max(self.n_requests, 1), 4),
+                "total_tokens": self.total_tokens,
+                "latency_ms": {"count": len(lat),
+                               "p50": _percentile(lat, .5),
+                               "p95": _percentile(lat, .95),
+                               "p99": _percentile(lat, .99),
+                               "max": round(max(lat), 2) if lat else None},
+                "workers": len(self.workers),
+                "sid_bindings": len(self.sid_owner),
+            }
+
+
+class _ProxyHandler(BaseHTTPRequestHandler):
+    server_version = "ActivaMoEPool/0.3"
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, fmt, *args):
+        if getattr(self.server, "verbose", False):
+            super().log_message(fmt, *args)
+
+    def _cors(self):
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Headers",
+                         "Content-Type, Authorization")
+        self.send_header("Access-Control-Allow-Methods",
+                         "GET, POST, DELETE, OPTIONS")
+
+    def _json(self, obj, code=200):
+        b = json.dumps(obj, ensure_ascii=False).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(b)))
+        self._cors(); self.end_headers(); self.wfile.write(b)
+
+    def _err(self, msg, code=400):
+        self._json({"error": {"message": str(msg), "code": code}}, code)
+
+    def _read_body(self):
+        n = int(self.headers.get("Content-Length", "0") or 0)
+        if n <= 0: return b""
+        if n > 1 << 20: raise ValueError("请求体过大（上限 1 MiB）")
+        return self.rfile.read(n)
+
+    def _worker_call(self, idx, method, path, body=b"",
+                     headers=None, stream=False, timeout=90):
+        """转发到 worker，返回 (status, headers, data 或 fp)。"""
+        w = self.server.state.workers[idx]
+        if not w.alive():
+            raise RuntimeError(f"worker {idx} 已退出")
+        c = http.client.HTTPConnection("127.0.0.1", w.port,
+                                       timeout=timeout)
+        hs = {"Content-Type": "application/json"}
+        if headers: hs.update(headers)
+        if body:
+            hs["Content-Length"] = str(len(body))
+        c.request(method, path, body=body or None, headers=hs)
+        r = c.getresponse()
+        return c, r
+
+    def _worker_json(self, idx, method, path, body=b"", timeout=90):
+        """取 worker 的 JSON 响应（供拆分子请求并发使用，不碰 wfile）。"""
+        c, r = self._worker_call(idx, method, path, body, timeout=timeout)
+        data = r.read()
+        c.close()
+        return r.status, json.loads(data) if data else {}
+
+    def _pipe(self, c, r, stream):
+        """把 worker 响应透传回客户端；SSE 按行 flush。"""
+        self.send_response(r.status)
+        for k, v in r.getheaders():
+            kl = k.lower()
+            if kl in ("transfer-encoding", "connection", "content-length",
+                      "server", "date"):
+                continue
+            self.send_header(k, v)
+        self._cors()
+        if stream:
+            self.send_header("Connection", "close")
+            self.close_connection = True
+            self.end_headers()
+            try:
+                while True:
+                    line = r.fp.readline()
+                    if not line:
+                        break
+                    self.wfile.write(line)
+                    self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            data = b""
+        else:
+            data = r.read()
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+        c.close()
+        return data
+
+    def do_OPTIONS(self):
+        self.send_response(204); self._cors()
+        self.send_header("Content-Length", "0"); self.end_headers()
+
+    def do_GET(self):
+        path = self.path.split("?")[0].rstrip("/") or "/"
+        st = self.server.state
+        g = st.gate(path, self.client_address[0])
+        if g: self._err(g[1], g[0]); return
+        if st.api_key and path != "/v1/health":
+            if self.headers.get("Authorization") != f"Bearer {st.api_key}":
+                self._err("需要 Authorization: Bearer <api-key>", 401)
+                return
+        if path in ("/v1/health", "/health", "/"):
+            ws = []
+            for i, w in enumerate(st.workers):
+                try:
+                    c, r = self._worker_call(i, "GET", "/v1/health")
+                    h = json.loads(r.read()); c.close()
+                    ws.append({"idx": i, "alive": True,
+                               "backend": h.get("backend"),
+                               "scheduler": h.get("scheduler"),
+                               "sessions": h.get("sessions", {})})
+                except Exception as e:
+                    ws.append({"idx": i, "alive": False, "error": str(e)})
+            self._json({"status": "ok", "mode": "worker-pool",
+                        "workers": len(st.workers),
+                        "worker_health": ws,
+                        "backend": ws[0].get("backend") if ws else None,
+                        "features": ["stream", "sessions", "sticky-session",
+                                     "top_k", "top_p", "batch_generate",
+                                     "repetition_penalty", "temperature"],
+                        "max_batch": 64,
+                        "dynamic_batch": "per-worker",
+                        "scheduler": (ws[0].get("scheduler")
+                                      if ws else None),
+                        "blas_threads_per_worker": 1})
+        elif path == "/v1/metrics":
+            per = []
+            for i, w in enumerate(st.workers):
+                try:
+                    c, r = self._worker_call(i, "GET", "/v1/metrics",
+                                             timeout=5)
+                    per.append({"idx": i, **json.loads(r.read())})
+                    c.close()
+                except Exception as e:
+                    per.append({"idx": i, "error": str(e)})
+            self._json({**st.metrics(), "per_worker": per})
+        elif path in ("/v1/models", "/v1/stats", "/v1/sessions"):
+            # 聚合：models/stats 取 worker0；sessions 合并全部
+            if path == "/v1/sessions":
+                all_s, limits = [], None
+                for i, w in enumerate(st.workers):
+                    try:
+                        c, r = self._worker_call(i, "GET", path, timeout=5)
+                        j = json.loads(r.read()); c.close()
+                        for s in j.get("data", []):
+                            all_s.append({**s, "worker": i})
+                        limits = {"limit": j.get("limit"),
+                                  "ttl_s": j.get("ttl_s")}
+                    except Exception:
+                        pass
+                self._json({"object": "list", "data": all_s,
+                            **(limits or {}), "workers": len(st.workers)})
+            else:
+                try:
+                    c, r = self._worker_call(0, "GET", path, timeout=5)
+                    self._pipe(c, r, False)
+                except Exception as e:
+                    self._err(f"worker 不可用: {e}", 502)
+        else:
+            self._err(f"未知路径 {path}", 404)
+
+    def do_DELETE(self):
+        path = self.path.split("?")[0].rstrip("/")
+        st = self.server.state
+        g = st.gate(path, self.client_address[0])
+        if g: self._err(g[1], g[0]); return
+        if st.api_key and self.headers.get("Authorization") != \
+                f"Bearer {st.api_key}":
+            self._err("需要 Authorization: Bearer <api-key>", 401); return
+        if path.startswith("/v1/sessions/"):
+            sid = path.rsplit("/", 1)[-1]
+            idx = st.owner(sid)
+            if idx is None:
+                # 未绑定的 sid 也尝试让各 worker 删（兼容外部创建的会话）
+                for i in range(len(st.workers)):
+                    try:
+                        c, r = self._worker_call(i, "DELETE", path,
+                                                 timeout=5)
+                        r.read(); c.close()
+                    except Exception: pass
+                self._json({"deleted": True, "session_id": sid})
+                return
+            try:
+                c, r = self._worker_call(idx, "DELETE", path)
+                self._pipe(c, r, False)
+                st.unbind(sid)
+            except Exception as e:
+                self._err(f"worker 不可用: {e}", 502)
+        else:
+            self._err(f"未知路径 {path}", 404)
+
+    def do_POST(self):
+        path = self.path.split("?")[0].rstrip("/")
+        st = self.server.state
+        g = st.gate(path, self.client_address[0])
+        if g: self._err(g[1], g[0]); return
+        if st.api_key and self.headers.get("Authorization") != \
+                f"Bearer {st.api_key}":
+            self._err("需要 Authorization: Bearer <api-key>", 401); return
+        if path not in GENERATE_PATHS + ("/v1/sessions",):
+            self._err(f"未知路径 {path}", 404); return
+        if st.sem and not st.sem.acquire(blocking=False):
+            self._err("并发上限已满，请稍后重试", 429); return
+        t0 = time.perf_counter(); ok = False; tokens = 0
+        try:
+            try:
+                body = self._read_body()
+            except ValueError as e:
+                self._err(e, 400); return
+            req = {}
+            if body:
+                try:
+                    req = json.loads(body.decode("utf-8"))
+                except Exception as e:
+                    self._err(f"JSON 解析失败: {e}", 400); return
+            sid = req.get("session_id")
+            stream = bool(req.get("stream", False))
+
+            if path == "/v1/sessions":
+                # 创建会话：选一个 worker，绑定粘性路由
+                idx = st.pick()
+                c, r = self._worker_call(idx, "POST", path, body)
+                data = self._pipe(c, r, False)
+                try:
+                    out = json.loads(data)
+                    if out.get("session_id"):
+                        st.bind(out["session_id"], idx)
+                except Exception:
+                    pass
+                ok = r.status == 200
+                return
+
+            # ---- 池感知 batch 拆分：把大 batch 切成每 worker 一份 ----
+            if (path == "/v1/batch_generate" and req.get("split")
+                    and isinstance(req.get("prompts"), list)
+                    and len(req["prompts"]) >= 2
+                    and len(st.workers) > 1):
+                allp = req["prompts"]
+                W = len(st.workers)
+                n = len(allp)
+                # 必须连续分块：交错切块会让合并结果与原 prompts 顺序错乱
+                chunks = [allp[i * n // W:(i + 1) * n // W]
+                          for i in range(W)]
+                chunks = [c for c in chunks if c]
+                tasks = []
+                for j, chunk in enumerate(chunks):
+                    sub = dict(req)
+                    sub["prompts"] = chunk
+                    sub.pop("split", None)
+                    tasks.append((j % W, json.dumps(
+                        sub, ensure_ascii=False).encode()))
+                t_split = time.perf_counter()
+                with __import__("concurrent.futures", fromlist=["ThreadPoolExecutor"]).ThreadPoolExecutor(
+                        max_workers=len(tasks)) as ex:
+                    futs = [ex.submit(self._worker_json, i, "POST",
+                                      path, sb) for i, sb in tasks]
+                    got = [f.result() for f in futs]
+                merge_wall = (time.perf_counter() - t_split) * 1000
+                merged, agg = [], {}
+                se = sn = 0
+                max_wall = 0.0
+                for (status, j), (i, sb) in zip(got, tasks):
+                    if status != 200:
+                        self._err(j.get("error", {}).get(
+                            "message", "子 batch 失败"), 502)
+                        return
+                    merged.extend(j.get("results", []))
+                    b = j.get("batch", {})
+                    se += int(b.get("expert_gemms", 0))
+                    sn += int(b.get("naive_gemms", 0))
+                    max_wall = max(max_wall, float(b.get("wall_ms", 0)))
+                    for k in ("batched_steps", "prefill_rows",
+                              "decode_rows"):
+                        agg[k] = agg.get(k, 0) + int(b.get(k, 0))
+                agg.update({
+                    "batch_size": len(allp), "split": True,
+                    "workers_used": len(tasks), "strict": False,
+                    "expert_gemms": se, "naive_gemms": sn,
+                    "gemm_saved_pct": round(100 * (1 - se / max(sn, 1)), 2),
+                    # wall_ms 报端到端（含转发与合并），不要只报子任务最大值
+                    "wall_ms": round(merge_wall, 2),
+                    "max_worker_wall_ms": round(max_wall, 2),
+                })
+                tokens = sum(len(x.get("tokens", [])) for x in merged)
+                self._json({"object": "batch.completion", "batch": agg,
+                            "usage": {"prompts": len(allp),
+                                      "completion_tokens": tokens},
+                            "results": merged})
+                ok = True
+                return
+
+            if sid:
+                idx = st.owner(sid)
+                if idx is None:
+                    self._err(f"会话不存在或不属于本集群: {sid}", 404)
+                    return
+            else:
+                idx = st.pick()
+            st.n_requests += 1
+
+            c, r = self._worker_call(idx, "POST", path, body,
+                                     stream=stream)
+            data = self._pipe(c, r, stream)
+            ok = r.status == 200
+            if not stream and data:
+                try:
+                    j = json.loads(data)
+                    tokens = len(j.get("tokens", []))
+                    if not tokens:
+                        tokens = j.get("usage", {}).get(
+                            "completion_tokens", 0)
+                    if path == "/v1/batch_generate":
+                        tokens = j.get("usage", {}).get(
+                            "completion_tokens", tokens)
+                except Exception:
+                    pass
+        except Exception as e:
+            try: self._err(f"worker 不可用: {e}", 502)
+            except Exception: pass
+            ok = False
+        finally:
+            st.record(ok, (time.perf_counter() - t0) * 1000, tokens)
+            if st.sem: st.sem.release()
+
+
+class _PoolServer(ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+    def __init__(self, addr, state, verbose=False):
+        super().__init__(addr, _ProxyHandler)
+        self.state = state
+        self.verbose = verbose
+
+
+def serve_pool(model_dir, backend="mmap", budget=1.0, workers=2,
+               host="127.0.0.1", port=8080, verbose=False,
+               blocking=True, api_key=None, rate_limit=0,
+               max_concurrency=0, weight_mode="auto",
+               gemm_backend="fp32", dynamic_batch=True,
+               batch_window_ms=4.0,
+               batch_max=32, scheduler="dynamic",
+               join_window_ms=2.0):
+    assert workers >= 1, "workers 至少 1"
+    env = dict(os.environ)
+    ws = [_Worker(i, model_dir, backend, budget, env, weight_mode,
+                  gemm_backend, dynamic_batch, batch_window_ms, batch_max,
+                  scheduler, join_window_ms)
+          for i in range(workers)]
+    for w in ws:
+        w.wait_ready()
+    state = _PoolState(ws, api_key, rate_limit, max_concurrency)
+    srv = _PoolServer((host, port), state, verbose=verbose)
+
+    def _stop(signum, frame):
+        threading.Thread(target=srv.shutdown, daemon=True).start()
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        try: signal.signal(sig, _stop)
+        except (ValueError, OSError): pass
+    if verbose:
+        print(f"ActivaMoE worker-pool http://{host}:{port}  "
+              f"workers={workers} backend={backend} "
+              f"blas_threads=1/worker "
+              f"auth={'on' if api_key else 'off'}")
+    if blocking:
+        try:
+            srv.serve_forever(poll_interval=0.2)
+        finally:
+            srv.server_close()
+            rcs = [w.stop() for w in ws]
+            if verbose: print("worker 退出码:", rcs)
+        return srv
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    return srv

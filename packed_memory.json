@@ -1,0 +1,252 @@
+{
+  "big_fp32/fp32": {
+    "agree": true,
+    "rows": [
+      {
+        "backend": "resident",
+        "total_delta_mib": 35.55,
+        "load_delta_mib": 34.92,
+        "stats": {
+          "pread_calls": 0,
+          "pread_bytes": 0,
+          "mmap_views": 0,
+          "dequant_calls": 0,
+          "dequant_seconds": 0.0,
+          "resident_expert_mib": 32.15625,
+          "slot_mib": 0.0,
+          "activated_unique": 38
+        }
+      },
+      {
+        "backend": "sharded",
+        "total_delta_mib": 3.18,
+        "load_delta_mib": 2.12,
+        "stats": {
+          "pread_calls": 74,
+          "pread_bytes": 39100416,
+          "mmap_views": 0,
+          "dequant_calls": 0,
+          "dequant_seconds": 0.0,
+          "resident_expert_mib": 0.0,
+          "slot_mib": 0.0,
+          "activated_unique": 38
+        }
+      },
+      {
+        "backend": "mmap",
+        "total_delta_mib": 23.22,
+        "load_delta_mib": 2.0,
+        "stats": {
+          "pread_calls": 0,
+          "pread_bytes": 0,
+          "mmap_views": 74,
+          "dequant_calls": 0,
+          "dequant_seconds": 0.0,
+          "resident_expert_mib": 0.0,
+          "slot_mib": 0.0,
+          "activated_unique": 38
+        }
+      }
+    ]
+  },
+  "big_int8/fp32": {
+    "agree": true,
+    "rows": [
+      {
+        "backend": "resident",
+        "total_delta_mib": 35.09,
+        "load_delta_mib": 34.72,
+        "stats": {
+          "pread_calls": 0,
+          "pread_bytes": 0,
+          "mmap_views": 0,
+          "dequant_calls": 0,
+          "dequant_seconds": 0.0,
+          "resident_expert_mib": 32.15625,
+          "slot_mib": 0.0,
+          "activated_unique": 36
+        }
+      },
+      {
+        "backend": "sharded",
+        "total_delta_mib": 2.88,
+        "load_delta_mib": 1.5,
+        "stats": {
+          "pread_calls": 74,
+          "pread_bytes": 10002432,
+          "mmap_views": 0,
+          "dequant_calls": 74,
+          "dequant_seconds": 0.043697,
+          "resident_expert_mib": 0.0,
+          "slot_mib": 0.0,
+          "activated_unique": 36
+        }
+      },
+      {
+        "backend": "mmap",
+        "total_delta_mib": 8.31,
+        "load_delta_mib": 1.62,
+        "stats": {
+          "pread_calls": 0,
+          "pread_bytes": 0,
+          "mmap_views": 74,
+          "dequant_calls": 74,
+          "dequant_seconds": 0.045646,
+          "resident_expert_mib": 0.0,
+          "slot_mib": 0.0,
+          "activated_unique": 36
+        }
+      }
+    ]
+  },
+  "big_int8/packed": {
+    "agree": true,
+    "rows": [
+      {
+        "backend": "resident",
+        "total_delta_mib": 10.97,
+        "load_delta_mib": 10.0,
+        "stats": {
+          "pread_calls": 0,
+          "pread_bytes": 0,
+          "mmap_views": 0,
+          "dequant_calls": 0,
+          "dequant_seconds": 0.0,
+          "resident_expert_mib": 8.15673828125,
+          "slot_mib": 0.0,
+          "activated_unique": 36
+        }
+      },
+      {
+        "backend": "sharded",
+        "total_delta_mib": 6.08,
+        "load_delta_mib": 1.62,
+        "stats": {
+          "pread_calls": 74,
+          "pread_bytes": 10002432,
+          "mmap_views": 0,
+          "dequant_calls": 74,
+          "dequant_seconds": 0.010995,
+          "resident_expert_mib": 0.0,
+          "slot_mib": 0.0,
+          "activated_unique": 36
+        }
+      },
+      {
+        "backend": "mmap",
+        "total_delta_mib": 8.48,
+        "load_delta_mib": 1.62,
+        "stats": {
+          "pread_calls": 0,
+          "pread_bytes": 0,
+          "mmap_views": 74,
+          "dequant_calls": 74,
+          "dequant_seconds": 0.019183,
+          "resident_expert_mib": 0.0,
+          "slot_mib": 0.0,
+          "activated_unique": 36
+        }
+      }
+    ]
+  },
+  "big_int4/fp32": {
+    "agree": true,
+    "rows": [
+      {
+        "backend": "resident",
+        "total_delta_mib": 35.38,
+        "load_delta_mib": 34.88,
+        "stats": {
+          "pread_calls": 0,
+          "pread_bytes": 0,
+          "mmap_views": 0,
+          "dequant_calls": 0,
+          "dequant_seconds": 0.0,
+          "resident_expert_mib": 32.15625,
+          "slot_mib": 0.0,
+          "activated_unique": 34
+        }
+      },
+      {
+        "backend": "sharded",
+        "total_delta_mib": 3.55,
+        "load_delta_mib": 1.62,
+        "stats": {
+          "pread_calls": 73,
+          "pread_bytes": 5083136,
+          "mmap_views": 0,
+          "dequant_calls": 73,
+          "dequant_seconds": 0.03652,
+          "resident_expert_mib": 0.0,
+          "slot_mib": 0.0,
+          "activated_unique": 34
+        }
+      },
+      {
+        "backend": "mmap",
+        "total_delta_mib": 6.49,
+        "load_delta_mib": 1.62,
+        "stats": {
+          "pread_calls": 0,
+          "pread_bytes": 0,
+          "mmap_views": 73,
+          "dequant_calls": 73,
+          "dequant_seconds": 0.047296,
+          "resident_expert_mib": 0.0,
+          "slot_mib": 0.0,
+          "activated_unique": 34
+        }
+      }
+    ]
+  },
+  "big_int4/packed": {
+    "agree": true,
+    "rows": [
+      {
+        "backend": "resident",
+        "total_delta_mib": 6.88,
+        "load_delta_mib": 5.88,
+        "stats": {
+          "pread_calls": 0,
+          "pread_bytes": 0,
+          "mmap_views": 0,
+          "dequant_calls": 0,
+          "dequant_seconds": 0.0,
+          "resident_expert_mib": 4.15673828125,
+          "slot_mib": 0.0,
+          "activated_unique": 34
+        }
+      },
+      {
+        "backend": "sharded",
+        "total_delta_mib": 4.28,
+        "load_delta_mib": 1.5,
+        "stats": {
+          "pread_calls": 73,
+          "pread_bytes": 5083136,
+          "mmap_views": 0,
+          "dequant_calls": 73,
+          "dequant_seconds": 0.005962,
+          "resident_expert_mib": 0.0,
+          "slot_mib": 0.0,
+          "activated_unique": 34
+        }
+      },
+      {
+        "backend": "mmap",
+        "total_delta_mib": 6.27,
+        "load_delta_mib": 1.5,
+        "stats": {
+          "pread_calls": 0,
+          "pread_bytes": 0,
+          "mmap_views": 73,
+          "dequant_calls": 73,
+          "dequant_seconds": 0.008702,
+          "resident_expert_mib": 0.0,
+          "slot_mib": 0.0,
+          "activated_unique": 34
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,1102 @@
+# ActivaMoE 现在能用吗：能，以及怎么用
+
+
+> ⚠️ **0.1α · 仅试验阶段 · 完全未在 GPU 上实测**
+>
+> 本仓库是**研究原型，不是可用 / 生产级推理引擎**。
+> - **完全未进行任何 GPU 实测**：没有 CUDA / GPU 内核，没有加载过
+>   35B-A3B 等真实大模型权重，也没有任何 GPU 显存或吞吐数据。
+> - 文中所有性能、内存、吞吐数字均来自本机 **CPU（numpy + 可选 C
+>   内核）**、解析式仿真、缩尺模型或自训练的 tiny 字符级 MoE；
+>   **不得外推**到真实模型、真实硬件或 GPU。
+> - 没有生产级压测、容器实构建、分布式会话、TLS / 完整鉴权等生产护栏。
+> - 请勿据此做容量规划、技术选型或上线决策。
+>
+> 展示版本 **0.1α** 对应 PEP 440 包版本 `0.1a0`（wheel 文件名用后者，
+> 以保证 `pip install` 可用）。开发过程中出现的 0.1.0–0.9.0 只是
+> 内部迭代标记，现统一归为 **0.1α 试验版**。
+
+
+前面 31 章是**评测主线**（机制、仿真、统计、真训练小 MoE 验证）。
+这一份是**产品交付**：一个能装、能起服务、能通过 HTTP 真正生成文本的
+推理引擎。两者是同一个仓库里的两条线，不要混。
+
+## 一句话
+
+`activamoe` 已经是可安装的 Python 包：把真实 safetensors 权重转成
+按 `(层,专家)` 分片的目录，然后起 HTTP 服务；请求进去，文本出来。
+**运行时只依赖 numpy**，不需要 torch / autograd / safetensors / web 框架。
+
+## 装
+
+```bash
+cd ActivaMoE
+python -m pip install -e .                 # 开发
+# 或标准 wheel（已构建好，见 dist/）
+python -m pip install --no-deps dist/activamoe-0.1a0-py3-none-any.whl
+activamoe --help
+```
+
+wheel 已实测：装到干净目录 `/tmp/amoe_clean` 后，**脱离源码目录**
+`import activamoe` 与 `python -m activamoe.cli generate` 都成功。
+（沙盒里 setuptools 的 `copystat` 被拒，所以 wheel 由
+`python -m activamoe.build_wheel` 按 PEP 427 直接生成，
+产物是标准 `py3-none-any`，普通环境用 `pip wheel .` 也一样能建。）
+
+## 五条命令
+
+```bash
+# 1. 真实权重 -> 可部署目录（自带 tinyshakespeare 真训练产物）
+activamoe convert --checkpoint real_assets/tiny_moe.safetensors \
+                  --config real_assets/config.json \
+                  --corpus tinyshakespeare.txt --out ./served_model
+
+# 2. 16 个分片 SHA256 + 三后端输出一致性校验
+activamoe verify --model ./served_model
+
+# 3. 本地生成
+activamoe generate --model ./served_model --prompt "ROMEO: " -n 16 --stats
+
+# 4. 起 HTTP 服务
+activamoe serve --model ./served_model --port 8080 --backend mmap --budget 1
+
+# 5. 真起服务、真发网络请求的端到端自检
+activamoe selftest --model ./served_model --backend mmap
+```
+
+HTTP 接口：`GET /v1/health`、`GET /v1/models`、`GET /v1/stats`、
+`POST /v1/generate`、`POST /v1/completions`（OpenAI 风格别名），
+`stream: true` 返回 SSE。完整示例见 `QUICKSTART.md`。
+
+## 实测证据（不是"理论上可以"）
+
+**端到端 `activamoe selftest`：三种后端各 15/15 通过。**
+它真的用子进程起服务、用 HTTP 发请求：
+
+- 健康检查 / 模型列表
+- 非流式生成，结果与本地引擎**逐 token 一致**（16 token）
+- SSE 流式收到 8 个逐 token 事件，与非流式前缀一致，末尾有统计与 `[DONE]`
+- **并发 8 请求全部成功**，且与本地串行结果逐项一致
+- 超长 prompt 走滑动窗口不崩；错误输入 400、未知路径 404
+- 累计统计随请求增长；SIGTERM 优雅退出（exit 0）
+
+样例输出：`'the sir, the sir'`（三种后端完全相同）。
+
+**放大权重的真实 RSS 探针**（`python -m activamoe.memory_probe`，
+4 层 / 16 专家 / d=128 / ff=512，逻辑分片 32.25 MiB，独立子进程测
+`/proc/self/statm`）：
+
+| 后端 | RSS 增量 | 相对 resident |
+|---|---:|---:|
+| `resident` | 35.24 MiB | — |
+| `sharded` | **2.83 MiB** | 省 32.41 MiB |
+| `mmap` | 22.92 MiB | 省 12.32 MiB |
+
+三后端输出仍一致。`mmap` 省得少是有原因的：文件页计入进程 RSS，
+这次短轨迹激活了 64 个专家里的 38 个，多数页都被调进来了。
+**`sharded` 最省进程堆但 I/O 最大（39 MB），`mmap` 是折中**——
+这是工程权衡，不是"某个后端全面赢"。探针权重是随机合成的，
+只验证内存结构；模型正确性由 `verify` 与真训练权重负责。
+
+## 三种后端
+
+| backend | 专家权重在哪 | 适用 |
+|---|---|---|
+| `mmap` | 磁盘只读映射，内核按需调页（默认推荐） | 部署，进程堆无专家副本 |
+| `sharded` | 磁盘，按真实 router 激活 `pread` | 统计/对照，读盘账最清晰 |
+| `resident` | 全部常驻内存 | 对照、模型很小时 |
+
+三者共用**同一个** `_forward_step`，唯一差别是 `provider(l,e)` 的来源，
+所以输出一致由构造保证，并由 `verify` 实测。
+
+并发安全性：每请求独立 KV cache、独立读盘缓冲、独立统计差值；
+共享的只有线程安全的专家槽位。
+
+## 边界（必须读）
+
+- **纯 CPU / numpy，没有 GPU 内核、量化内核、连续批处理、CUDA。**
+  这是能真跑、能起服务的引擎，不是高吞吐生产推理栈。
+  接 35B-A3B 需要真实 FFN 内核与冷存储调优，目前做不到。
+- 自带模型是在 tinyshakespeare 上真训练的**字符级 tiny MoE**
+  （2 层 / 64 维 / 8 专家），用来验证链路，生成文本没有语言质量。
+  要跑自己的模型，checkpoint 需符合
+  `L{层}.E{专家}.W1/b1/W2/b2` + `L{层}.Wq/Wk/Wv/Wo/router/ln1.g/ln2.g`
+  这套张量 schema。
+- 上下文受 `max_position_embeddings` 限制，超出按滑动窗口丢最早 KV。
+- HTTP 服务**无鉴权、无 TLS、无限流**，生产请放网关后面。
+- `mmap` 的"省内存"是**进程堆**层面，整机页缓存由内核管理，不等于 0。
+- 训练用 soft routing、推理用 top-k，两者不完全一致（tiny 实验的简化）。
+
+## 和评测报告的关系
+
+`ActivaMoE_评测报告.md`（31 章）负责回答"这个机制成不成立、
+离理论上界多远、什么时候失效"；本文件负责回答"能不能装、
+能不能起服务、能不能通过 HTTP 拿到文本"。前者是证据，后者是工具。
+
+---
+
+# 第二轮：从「能起服务」到「能长期用」
+
+上一节交付的是能装、能起服务、能拿到文本的最小引擎。这一轮补的是
+真实服务必须有的东西，同时把**新测出来的负面结果**放在最前面。
+
+## 新增能力
+
+| 能力 | 接口 / 参数 | 实测 |
+|---|---|---|
+| 有状态会话（KV 跨请求复用） | `/v1/sessions` CRUD、`session_id` | 两轮生成与「拼接历史一次性生成」**逐 token 等价** |
+| 完整采样器 | `temperature` / `top_k` / `top_p` / `repetition_penalty` / `seed` | 同 seed 可复现；`top_k=1` 等价 greedy；惩罚项改变输出 |
+| OpenAI chat 兼容 | `POST /v1/chat/completions` | 返回 `choices[0].message.content` |
+| 延迟分位与 token 计数 | `GET /v1/metrics` | p50/p95/p99、错误率、`total_tokens` |
+| Bearer 鉴权 | `--api-key` | 无 key 401、有 key 200、`/v1/health` 免检 |
+| 每 IP 限流 | `--rate-limit N` | 超额 429，health 不消耗额度 |
+| 并发上限 | `--max-concurrency N` | 超限 429，信号量保护 |
+| 压测工具 | `activamoe bench` | 真起服务、线程池并发、出延迟分布 |
+| 容器配方 | `Dockerfile` / `docker-compose.yml` | 非 root、只读、HEALTHCHECK、512 MB 限额 |
+
+端到端 `activamoe selftest` 从 15 项扩到 **32 项**，三种后端
+`mmap` / `sharded` / `resident` 各 **32/32 通过**；
+`python -m activamoe.test_product` **19/19 通过**（含脱离源码目录
+安装 wheel 后 import）。主框架 52 项回归仍全过。
+
+## 负面结果一：并发不带来吞吐扩展
+
+`activamoe bench` 真起服务、真发 HTTP，60 请求 / 并发 12：
+
+| 后端 | 成功 | tok/s | p50 | p95 |
+|---|---|---:|---:|---:|
+| `mmap` | 60/60 | 701 | 131 ms | 184 ms |
+| `sharded` | 60/60 | 642 | — | 181 ms |
+
+**这些绝对数字是字符级 tiny MoE（8 token/请求、本机 CPU）的实测，
+不能外推到任何真实模型。** 更有意义的是并发扩展性扫描
+（24 请求各档、mmap）：
+
+| 并发 | tok/s | 相对并发 1 | p95 |
+|---:|---:|---:|---:|
+| 1 | 842 | 1.00× | 11 ms |
+| 2 | 561 | **0.67×** | 33 ms |
+| 4 | 627 | 0.75× | 58 ms |
+| 8 | 654 | 0.78× | 110 ms |
+| 16 | 729 | 0.87× | 214 ms |
+
+**全部低于 1×**：加并发不会更快，反而更慢；错误率始终 0，但 p95
+随并发近似线性恶化。原因是 GIL + numpy/BLAS 线程争抢，纯 CPU 下
+多个请求在抢同一份算力。所以「服务能并发且结果正确」与
+「吞吐能扩展」是两件事——**这一版只做到了前者**。要真正扩展，
+需要多进程 worker（每进程独占 BLAS 线程）或 GPU 内核，都没做。
+
+## 负面结果二：会话等价性只在窗口内成立
+
+会话两轮与拼接一次性逐 token 一致，是**累计位置 <
+`max_position_embeddings`（本模型 24）时**才成立的性质。
+实测把会话推到 pos=83 后：
+
+- KV 每层严格有界在 24 条，不泄漏；`recent` 也截到 4096；
+  服务进程内 IP 限流桶与延迟列表同样有界。
+- 响应带 `window_truncated: true` 与 `kv_entries`，调用方知道已超窗。
+- 会话**仍可继续生成、不崩**，但输出与「把历史拼起来重新生成」
+  不再一致——因为本模型用绝对位置表，超窗后 `pos % W` 循环复用，
+  而一次性路径把 prompt 截断后从 `j=0` 重新编号。
+
+这是 tiny 模型位置编码的固有限制，不是实现 bug；换成 RoPE /
+相对位置的真实模型不会有这个差异。**别把会话等价性当成无限上下文
+的证明**。
+
+## 长期服务修掉的两处泄漏
+
+- `recent`（repetition penalty 历史）原本随会话无限增长 → 截到 4096。
+- 限流 IP 桶原本只增不减 → 定期清理过期条目并设 4096 上限。
+- 延迟列表原本无限增长 → 保留最近 4000 条。
+
+三者都是"跑一晚上会慢慢涨"的类型，不是当场可见的故障，所以单列出来。
+
+## 容器：给了配方，没实构建
+
+`Dockerfile`（python:3.11-slim、只装 numpy + wheel、非 root、
+只读根文件系统、HEALTHCHECK 打 `/v1/health`）和
+`docker-compose.yml`（端口、512 MB 限额、`EXTRA_ARGS` 预留鉴权/限流）
+都写好了。**沙盒里没有 docker / podman，所以没有实际 build 过镜像**，
+命令是：
+
+```bash
+docker build -t activamoe:0.1a0 .
+docker run --rm -p 8080:8080 -e EXTRA_ARGS="--api-key sk-xxx --rate-limit 120" activamoe:0.1a0
+```
+
+未实构建这一点必须写清楚，不能当成已验证的部署路径。
+
+## 这轮之后，"能用"的准确含义
+
+- ✅ 装得上、起得来、HTTP 能拿文本、能流式、能多轮会话、能限流鉴权、
+  能看指标、能压测、三种后端输出一致。
+- ❌ 仍然**纯 CPU / numpy，无 GPU、无量化内核、无连续批处理**；
+  并发吞吐不扩展；模型是字符级 tiny MoE；会话超窗后与重算不等价；
+  容器镜像没实构建。
+
+所以它现在是一个**功能完整、边界清楚的轻量推理服务**，
+适合验证链路、小模型 CPU 部署、当参考实现；
+不是能扛线上流量的高吞吐推理栈。
+
+---
+
+# 第三轮：把「并发不扩展」这个上轮结论真的修掉
+
+上一轮写下的最刺眼负面结果是：**单进程加并发不带来吞吐扩展**
+（GIL + BLAS 线程争抢，并发 2/4/8/16 相对串行只有 0.67~0.87×）。
+这一轮没有绕过它，而是正面解决：用**多进程 worker 池**绕开 GIL。
+
+## 做法
+
+```bash
+activamoe serve --model ./served_model --workers 2 --port 8080
+activamoe selftest-pool --model ./served_model --workers 2
+activamoe bench --model ./served_model --workers 3 --requests 60 --concurrency 12
+```
+
+- master 只做路由与转发，不做前向；N 个 worker 各是完整
+  `ActivaMoE` 实例，绑定 127.0.0.1 独立端口。
+- 启动 worker 前设 `OPENBLAS_NUM_THREADS=1` 等（子进程全新解释器，
+  一定在 import numpy 前生效），每进程独占一份算力。
+- 无状态请求**轮询**；有状态会话按 `sid_owner` **粘性路由**——
+  KV 在 worker 进程内，随机分发会让第二轮 404，所以必须绑定。
+- SSE 按行透传，不缓冲；master 自带鉴权/限流/并发上限/延迟指标，
+  worker 不暴露公网。
+- `pick()` 会跳过已退出的 worker；全部退出返回 502。
+- SIGTERM 时 master 停 accept 后逐个 terminate worker，
+  自检确认**没有残留子进程**。
+
+## 实测：真的扩展了，但别把单次当好数字
+
+三次独立重复（`scaling_repeat.json`，24 请求/档、mmap、8 token/请求）：
+
+| 配置 | 三次 tok/s | 中位数 | 相对单进程串行 |
+|---|---|---:|---:|
+| 1 worker, 并发 1 | 902 / 911 / 915 | **911** | 1.00× |
+| 1 worker, 并发 4 | 553 / 702 / 803 | **702** | 0.77× |
+| 2 worker, 并发 4 | 1389 / 1394 / 1584 | **1394** | **1.53×** |
+| 3 worker, 并发 8 | 1509 / 1604 / 2058 | **1604** | **1.76×** |
+| 3 worker, 并发 12 | 1297 / 1777 / 1779 | **1777** | **1.95×** |
+
+单次扫描（`scaling_result.json`）曾跑出 3 worker / 并发 12 =
+1823 tok/s（2.34×），**但三次重复波动到 1297~2058，不能当稳定值**。
+本机 cgroup 是 2 核 quota，所以上限本来就约 2×，1.5~2.0× 是合理的；
+超过 2× 属短时突发，不要依赖。
+
+另一个更有意义的对照：相对「单进程硬加并发」（702），
+2 worker 是 1394，约 **1.99×**。也就是说上轮那句
+「别指望多并发提升吞吐」现在要改成：**单进程里别指望，
+多进程里可以，但上限受 CPU 核数约束**。
+
+代理本身有开销：单次观察 2 worker / 并发 1 是 733 tok/s，
+单进程 / 并发 1 是 780 tok/s（约 6%），这一项没做重复，
+不作为定论。
+
+## 代价：内存近线性增长，不是免费
+
+放大权重（4 层 / 16 专家 / 32 MiB 分片）实测 `pool_memory_big.json`：
+
+| 后端 | 1→2 worker | 3 worker 合计 | 每 worker |
+|---|---|---:|---:|
+| `mmap` | 82.6 MiB | **123.7 MiB** | 41.2 MiB |
+| `resident` | 107.4 MiB | **161.1 MiB** | 53.7 MiB |
+
+`mmap` 下专家物理页由内核共享，但每个 worker 仍要付一份稠密权重
++ numpy 运行时 + 各自 RSS 里已调入的页；`resident` 则把 32 MiB
+专家权重每进程全量复制一份，3 worker 比 mmap 多 37 MiB。
+**所以多进程是拿内存换吞吐**：worker 数不要超过 CPU 核数，
+大模型上优先 `mmap` / `sharded`，别用 `resident` 开池。
+
+tiny 自带模型下三后端每 worker 都约 20 MiB（`pool_memory.json`），
+差异被运行时开销淹没，那个数字不能用来判断后端优劣。
+
+## 自检抓到的一个真 bug
+
+`selftest-pool` 的限流检查第一次 **FAIL**（`codes=[200,200,200]`）。
+查下去是 master 的 `gate()` 里写了「开了 api_key 就 return None」，
+把限流整段跳过了——鉴权本来就在 handler 里读 header 做，
+这个 early return 是多余的。修掉后 `codes=[200,429,429]`。
+单进程版没这个问题（它是顺序执行两个判断）。
+**这类"看着该生效、实际静默跳过"的故障，只有真发请求才抓得到。**
+
+池自检 `activamoe selftest-pool` 共 17 项，覆盖：池健康 / BLAS 绑核 /
+确实起了 N 个独立进程 / 非流式与本地引擎一致 / SSE 透传 /
+会话粘性两轮与拼接一次性逐 token 等价 / 会话归属标注 / 未知 sid 404 /
+并发 8 请求 / 聚合指标含 per_worker / 鉴权 / 限流 /
+master 与 worker 级联退出无残留。
+
+实测通过组合：
+- 2 worker mmap **17/17**
+- 3 worker mmap **17/17**
+- 2 worker sharded **17/17**
+- 单进程旧路径 **32/32**（没有回归）
+- 产品自检 19/19、主框架 52/52 回归仍全过
+
+## 新边界（都要读）
+
+- **会话绑定表在 master 进程内存里**，master 或 worker 重启即丢，
+  不是分布式会话；多机部署需要外部路由/共享状态，没做。
+- 多进程**内存近线性增长**，worker 数受 CPU 核数与内存双重约束；
+  本机 2 核 quota，开 3 个以上只会更慢更占内存。
+- 代理多一跳；SSE 按行透传不缓冲，但延迟有一层转发开销。
+- 压测绝对 tok/s 是**字符级 tiny MoE / 8 token 每请求 / 本机 CPU**，
+  不能外推到任何真实模型。
+- 仍是**纯 CPU / numpy，无 GPU、无量化内核、无连续批处理**；
+  容器镜像依然没有实际 build（沙盒无 docker/podman）。
+
+## 三轮之后，"能用"的准确含义
+
+| | 状态 |
+|---|---|
+| 装得上、起得来、HTTP 拿文本、SSE 流式 | ✅ |
+| 多轮会话、采样、chat 兼容、鉴权限流、指标 | ✅ |
+| 单进程并发吞吐扩展 | ❌（GIL，固有限制） |
+| **多进程并发吞吐扩展** | ✅ 1.5~2.0×，受 CPU 核数约束 |
+| GPU 内核 / 量化 / 连续批处理 / 分布式会话 | ❌ 没做 |
+| 容器镜像实构建 / 真实大模型权重 | ❌ 没做 |
+
+现在它是一个**功能完整、能靠多进程吃到多核、边界写清楚的
+轻量 CPU 推理服务**。仍然不是扛线上流量的生产推理栈。
+
+---
+
+# 第四轮：把「内存占用极低」从仿真变成产品里的真实开关
+
+前三轮产品运行时存的是 **fp32 专家分片**。评测主线里做过 int4 量化，
+但那是缩尺原型，没进可安装引擎。这一轮把量化做进产品路径，
+直接对上最初那条诉求：磁盘与驻留字节要真的降下来。
+
+## 新增
+
+```bash
+activamoe quantize --model ./served_model --out ./model_int4 \
+                   --dtype int4 --axis tensor \
+                   --report quant_int4.json --quality --seeds 12
+activamoe verify   --model ./model_int4          # 自动识别格式
+activamoe quality  --fp32 ./served_model --quant ./model_int4 --seeds 12
+activamoe serve    --model ./model_int4 --backend mmap --budget 1
+```
+
+V2 分片（`AMQ2`）：W1/W2 压成 int8 或 int4（两 nibble/字节），
+支持 per-tensor / per-channel scale；b1/b2 与 scale 保持 fp32。
+运行时按 magic 分派——`AMOE` 走 fp32 老路径、`AMQ2` 走反量化路径，
+**上层前向一行没改**，fp32 目录零回归。反量化结果在 mmap/sharded
+下进同一套字节预算 LRU，避免每 token 重做一遍。
+`health` 与生成 `stats` 都带 `quant_dtype` / `quant_axis`。
+
+## 收益：字节是结构性的，内存要分后端看
+
+tiny 自带模型：分片 68 → 20 / 12 KiB，目录 1.062 → 0.312 / 0.188 MiB。
+
+放大权重（4 层 / 16 专家 / d128 / ff512，随机合成，**只量结构**）
+`quant_memory.json`：
+
+| 指标 | fp32 | int8 | int4 |
+|---|---:|---:|---:|
+| 磁盘分片 | 32.25 MiB | 8.25 MiB | **4.25 MiB** |
+| `sharded` RSS 增量 | 15.15 MiB | 13.85 MiB | **2.77 MiB** |
+| `mmap` RSS 增量 | 23.30 MiB | 19.15 MiB | **6.67 MiB** |
+| `resident` RSS 增量 | 35.64 MiB | 35.41 MiB | **35.34 MiB** |
+
+**`resident` 几乎不省**——它在加载时反量化一次、常驻 fp32，
+省的是磁盘不是进程内存。想要低驻留必须用 `sharded` / `mmap`
+（且预算别开太大）。三后端输出在量化目录下仍彼此一致。
+
+## 代价：有损，而且不承诺逐 token 一致
+
+`quality` 用 12 个 seed、24 token 自回归实测：
+
+| 格式 | 单专家输出 cos | greedy 首次分岔 | 采样一致率 | 分岔 seed |
+|---|---:|---:|---:|---:|
+| int8 / tensor | 0.99996 | 无 | 0.934 | 2/12 |
+| int8 / channel | 0.99998 | 无 | 0.948 | 2/12 |
+| int4 / tensor | 0.98751 | 第 23 步 | 0.448 | 12/12 |
+| int4 / channel | 0.99438 | 第 21 步 | 0.549 | 11/12 |
+
+int8 近似无损但**也不是 100%**。int4 明显有损：分岔后偶然回轨会让
+「平均一致率」虚高（有 8 个 seed 出现回轨），所以分岔点分布比一致率可信。
+**量化目录不能当成 fp32 的等价替代**，要精确就用 `--dtype int8`
+或干脆留在 fp32 目录。
+
+## 反直觉现象没复现，且不显著
+
+评测主线里曾观察到「per-channel 权重误差更小，却在单轨迹第 3 步
+突然崩掉」。这轮在产品路径上**没有复现**：per-channel 误差确实更小
+（0.106 vs 0.162）、一致率更高（0.549 vs 0.448），但 greedy 分岔
+更早（21 vs 23），方向互相矛盾。
+
+对 12 个 seed 做配对：per-channel 更好 6 次、更差 6 次，
+精确符号检验 **p=1.0000**，配对符号置换检验 **p=0.5532**。
+**不显著，不能判定口径优劣**。两套量化方案不同（这里 b1/b2 不量化、
+nibble 偏移编码、模型与词表也不同），所以这既不是推翻旧结论，
+也不能外推——只说明**别凭一条轨迹下判断**。
+
+## 延迟：单次「量化更快」是噪声
+
+第一次单样本测到 fp32 55 ms、int8 27 ms、int4 32 ms，看着像量化
+提速一倍。改成 15 次**交错随机顺序**重复、配对比较后：
+
+- int4 − fp32 中位数 **+1.32 ms**，95% 区间 **[-12.1, 9.54]** 跨 0，
+  15 次里 int4 只有 7 次更快 → **端到端延迟无可测改善**。
+- 读盘字节降 5.7× 是真的，但反量化把省下的 I/O 吃回去了
+  （一次 24 token 生成反量化约 108 次、6~9 ms）。
+- HTTP 并发压测三次重复中位数（tok/s，32 请求/并发 8）：
+  单进程 fp32 456 / int8 509 / int4 503；2 worker 池 877 / 933 / 977。
+  波动区间重叠，**不当定论**。
+
+结论：**量化省的是磁盘与驻留字节，不是算力也不是延迟**。
+因为反量化回 fp32 后才做 GEMM，没有量化 GEMM 内核。
+
+## 组合验证（没有回归）
+
+- 量化目录 `int4/tensor` 三后端各 **32/32** 端到端通过
+- `int8/channel` 单进程 **32/32**
+- `int4/tensor` 2 worker 池 **17/17**（会话粘性、SSE 透传、级联退出）
+- fp32 原目录回归 **32/32**；产品自检 **30/30**；主框架 **52/52**
+- 从量化目录起服务，`health` 正确声明 `quant_dtype=int4`，
+  生成结果与本地量化引擎逐 token 一致
+
+## 新边界
+
+- 量化**有损**；`b1/b2` 与 `scale` 仍 fp32；`resident` 省不了内存。
+- 没有量化 GEMM 内核，反量化后仍走 fp32 matmul，**省存储不省算力**。
+- 依然纯 CPU / numpy、无 GPU、无连续批处理；
+  容器镜像仍未实构建；真实大尺寸 MoE 权重仍未接入。
+- 压测与 RSS 数字来自 tiny / 随机合成权重，**不能外推 35B 实测**。
+
+## 四轮之后
+
+| | 状态 |
+|---|---|
+| 装/起服务/HTTP/SSE/会话/采样/护栏/指标 | ✅ |
+| 多进程吃多核（1.5~2.0×） | ✅ |
+| **int8/int4 量化，磁盘与驻留字节真降** | ✅ 有损，分后端 |
+| 与 fp32 逐 token 等价 | ❌ 量化做不到 |
+| GPU 内核 / 量化 GEMM / 连续批处理 / 分布式会话 | ❌ |
+| 容器实构建 / 真实大模型权重 | ❌ |
+
+现在它是**功能完整、能靠多进程吃多核、能用 int4 把专家驻留压到
+极低、边界写清楚的轻量 CPU 推理服务**。仍不是生产级高吞吐推理栈。
+
+---
+
+# 第五轮：修掉「量化后 resident 仍不省内存」
+
+第四轮自己写下的短板很明确：**`resident` 在加载时反量化一次、
+常驻 fp32，省的是磁盘不是进程内存**（放大权重 35.38 MiB，
+和 fp32 目录的 35.64 MiB 几乎一样）。这一轮把它修掉。
+
+## 做法：打包权重常驻，用时临时展开
+
+`PackedWeight` 只保存 int8/int4 编码字节 + scale，实现 `__array__`，
+在被 `h @ W1` 使用时才临时反量化成 fp32、算完即弃。于是
+`resident` 与 LRU 槽位里驻留的是**量化字节**而不是 fp32 权重。
+
+关键是**数值逐 bit 一致**：展开走的是第四轮同一个
+`dequantize_array`，没有新增任何近似。packed 与 fp32 展开在
+三后端上 16 token 输出完全相同（产品自检实测）。
+
+```bash
+activamoe generate --model ./model_int4_tensor --weight-mode packed --stats
+activamoe serve    --model ./model_int4_tensor --weight-mode auto
+```
+
+`--weight-mode`：`auto`（默认）/ `packed` / `fp32`。
+`health` 与生成 `stats` 会带 `weight_mode_effective`、
+`materialize_calls`、`materialize_fp32_bytes`。
+
+## `auto` 不是拍脑袋，是按后端自适应
+
+先量 RSS（放大权重 4 层/16 专家/32 MiB 分片，随机合成，
+独立子进程测 `/proc/self/statm`，`packed_memory.json`）：
+
+| 后端 | fp32 展开 | packed | 谁更好 |
+|---|---:|---:|---|
+| `resident` int8 | 35.09 MiB | **10.97 MiB** | packed 省 3.2× |
+| `resident` int4 | 35.38 MiB | **6.88 MiB** | packed 省 5.1× |
+| `sharded` int4 | **3.55 MiB** | 4.28 MiB | fp32 更低 |
+| `mmap` int4 | 6.49 MiB | **6.27 MiB** | 基本持平 |
+
+再量延迟（15 次交错随机顺序重复，配对差，`packed_latency_repeat.json`）：
+
+| 后端 | fp32 中位 | packed 中位 | packed−fp32 中位 | 95% 区间 | packed 更快 |
+|---|---:|---:|---:|---|---|
+| `resident` | 12.51 ms | 17.58 ms | **+5.29 ms** | [1.6, 8.6] | **0/15** |
+| `sharded` | 37.90 ms | 36.54 ms | −1.61 ms | [−14.0, 16.5] | 10/15 |
+| `mmap` | 23.09 ms | 20.65 ms | −2.95 ms | [−8.1, 2.2] | 12/15 |
+
+`resident` 上 packed **显著变慢约 42%**，15 次全慢，区间不跨 0；
+`sharded`/`mmap` 上差异不显著且 packed 的 RSS 还略升——因为
+它们本来只驻留少量热专家，存展开后的 fp32 反而避免每次 `@`
+重复反量化。
+
+所以 `auto` 定为：**`resident` → `packed`（省内存，认下 42% 延迟），
+`sharded`/`mmap` → `fp32` 展开**。这条规则两组实测都支持，
+不是凭直觉。最终 `auto` 下 RSS：resident 6.92 / sharded 3.73 /
+mmap 6.52 MiB。
+
+**真起 HTTP 服务也量了**（`packed_service_rss.json`，同一放大权重，
+`resident` 后端发 12 个请求后读 RSS）：`auto` 24.7 MiB、
+显式 `fp32` **53.1 MiB**，服务进程层面 2.15×。纯专家部分降得更多，
+总 RSS 里有 dense 权重与 numpy 运行时这些固定开销。
+
+## 组合验证（没有回归）
+
+- 产品自检 **35/35**：packed/fp32 逐 token 一致、常驻字节
+  8968B vs 66304B、auto 自适应、materialize 计数、健康声明
+- 量化目录 `int4/tensor` 三后端各 **32/32** 端到端（auto 下
+  resident 走 packed、另两个走 fp32，服务路径都覆盖）
+- 显式 `--weight-mode fp32` **32/32**；量化目录 2 worker 池 **17/17**
+- fp32 原目录回归 **32/32**；主框架 **52/52**
+- 从干净目录安装的 wheel 独立跑 e2e 与池自检
+
+## 边界：这是用时间换内存，不是又白拿一次加速
+
+- `resident` 上 packed 用 **+42% 延迟**换 **5.1× 常驻下降**；
+  要速度就显式 `--weight-mode fp32`，要内存就用默认 `auto`。
+- 依然**没有量化 GEMM 内核**：展开后仍走 fp32 matmul，
+  省的是常驻与磁盘字节，不是算力。
+- `sharded`/`mmap` 上 packed 无收益，别手动强开。
+- 量化本身有损（第四轮），与 fp32 **目录**不等价；
+  packed 与量化目录的 fp32 **展开**才是逐 bit 一致。
+- 放大权重是随机合成、tiny 是字符模型，RSS/tok/s 都不能外推 35B；
+  容器镜像仍未实构建；仍是纯 CPU / numpy。
+
+## 五轮之后
+
+| | 状态 |
+|---|---|
+| 装/起服务/HTTP/SSE/会话/采样/护栏/指标 | ✅ |
+| 多进程吃多核 1.5~2.0× | ✅ |
+| int8/int4 量化，磁盘 3.9~7.6× | ✅ 有损 |
+| **量化权重低常驻（含 resident）** | ✅ 6.9 MiB，代价 +42% 延迟 |
+| GPU 内核 / 量化 GEMM / 连续批处理 / 分布式会话 | ❌ |
+| 容器实构建 / 真实大模型权重 | ❌ |
+
+现在它是**功能完整、能靠多进程吃多核、能用 int4 把专家常驻压到
+个位数 MiB、并且把每处代价都量出来的轻量 CPU 推理服务**。
+仍不是生产级高吞吐推理栈。
+
+---
+
+# 第六轮：把最后一块核心短板——批处理——补上
+
+前五轮每个请求都独立跑一遍 MoE 前向。但服务端 MoE 真正省算力靠的是
+**把 batch 内 token 按专家分组，每个专家只做一次 GEMM**。这一轮做进产品。
+
+```bash
+curl -s -X POST localhost:8080/v1/batch_generate \
+  -H 'Content-Type: application/json' \
+  -d '{"prompts":["ROMEO: ","JULIET: ","HAMLET: "],"max_new_tokens":16}'
+activamoe bench-batch --model ./served_model --batch-size 8 --workers 1
+```
+
+## 先把两个前提量清楚（都是负面结论）
+
+**整数 GEMM 在当前运行时不可用。** 探针实测：
+
+| 路径 | 8×256×512 GEMM | 结果 |
+|---|---:|---|
+| fp32 `X@A` | 0.0485 ms | 基准 |
+| `int8 @ int8`（numpy 原生） | 0.9689 ms | **dtype 仍是 int8，累加溢出** |
+| `int8→int32 @ int8→int32` | 1.7699 ms | 慢 36× |
+
+所以「没有量化 GEMM 内核」不是偷懒：**纯 numpy 下整数矩阵乘既溢出
+又慢 20~36 倍**，要做必须写 C 扩展。此前几轮反复声明的
+「量化省存储不省算力」，到这里才有了实测依据。
+
+**数值边界**：`(1,d)@W` 与 `(d,)@W` 逐 bit 一致（差 0.0），
+所以 B=1 可以直接走原路径；B>1 时 batched GEMM 与逐行差约
+**2.15e-6**（BLAS kernel 不同），叠加到 logits 有理论分岔风险。
+实测 48 token × 48 条轨迹**零分岔**，但仍提供 `strict=True`
+退回逐请求串联，保证 100% 等价——不把「没观测到」写成「不会发生」。
+
+## 内核怎么做
+
+- 一层里逐请求要做 `B*k` 次专家 GEMM；这里按 `(layer, expert)`
+  去重分组，最多 `E` 次。
+- 变长 KV 用 **pad + mask** 拼成 `(B,T,d)`，一次 batched attention。
+- 专家输出先按组算好，再**按 token、按 top-k 顺序**累加回 `Y`，
+  让浮点加法顺序与逐请求循环完全一致，差异只来自 GEMM 本身。
+- 采样模式下多个请求**共享一条随机流**，与「每请求独立 rng」
+  不等价（如实写）；greedy 与 strict 模式与逐请求一致。
+
+## 正确性：全一致，不是挑好看的报
+
+| 检查 | 结果 |
+|---|---|
+| B = 1 / 2 / 4 / 8 | 逐 token 全一致 |
+| B = 8 / 16 / 32 / 64（24 token） | 8/8、16/16、32/32、64/64 |
+| GEMM 省比（B=8→64） | 79.7% → 89.2% → 94.5% → **97.0%** |
+| 变长 prompt（1~36 字符） | 全一致 |
+| 长轨迹 48 token × 48 条 | 零分岔 |
+| int8/int4 × auto/packed/fp32 | 全一致 |
+| `strict=True` + 采样 | 与逐请求一致 |
+
+## 性能：分两层量，别把少发 HTTP 当成内核收益
+
+**本地内核**（无 HTTP，9 次交错重复中位数，`batch_scaling.json`）：
+
+| B | 1 | 2 | 4 | 8 | 16 | 32 |
+|---|---:|---:|---:|---:|---:|---:|
+| 相对串行 | 1.12× | 1.05× | 1.54× | 2.23× | 3.08× | **3.70×** |
+
+**真 HTTP**（`activamoe bench-batch`，5 次交错，配对全部 5/5 更快）：
+
+| 配置 | 串行 | 并发逐请求 | batch | vs 并发 | vs 串行 |
+|---|---:|---:|---:|---:|---:|
+| 1 worker / B=8 | 161 ms | 202 ms | **64 ms** | 3.15× | 2.52× |
+| 1 worker / B=16 | 314 ms | 404 ms | **91 ms** | **4.45×** | 3.46× |
+| 2 worker / B=8 | 164 ms | 97 ms | **63 ms** | 1.53× | 2.60× |
+| 2 worker / B=16 | 327 ms | 198 ms | **87 ms** | 2.27× | 3.74× |
+
+注意 1 worker 下**并发比串行还慢**（GIL，第三轮结论），所以
+「vs 并发」那个 4.45× 里有一部分是绕开 GIL 争抢；真正干净的是
+**2 worker / B=16 的 2.27×**——那时并发基线本身已被多进程拉满。
+
+池把并发路径拉起来后，batch 优势从 3.15× 缩到 1.53×：
+**多进程池与批处理是互补策略**，不是替代关系。
+
+## 池感知拆分：叠加两者，代价也量了
+
+`split:true` 让 master 把 batch 连续切成每 worker 一份、并发转发、
+再合并。W=2/B=16 结果：客户端 wall **87.9 → 64.2 ms**，
+配对中位 **−22.64 ms，9/9 更快**；但 GEMM 去重收益
+**85.62% → 75.12%**（切成两个小 batch，专家集合变小）。
+也就是**用更低的去重率换并发**，墙钟净赚，但不是白拿。默认不拆，
+`split:true` 才开。
+
+这里抓到一个**真 bug**：第一版用交错切块，合并结果顺序错乱，
+自检只报 **5/16 一致**。改成连续分块后 16/16（W=2）、15/15（W=3）。
+同时把 `wall_ms` 从「子任务最大值」改成「端到端聚合耗时」，
+否则会把转发与合并开销藏掉。这种顺序错乱只有拿逐请求结果逐项比对
+才暴露，单看「服务返回 200」发现不了。
+
+## 组合验证
+
+- 单进程 **39/39**（新增 batch B=1/B=4、变长 prompt、strict、
+  GEMM 统计、5 类参数校验、health 声明）
+- 量化 `int4/tensor` 三后端各 **39/39**
+- 池 2 worker / 3 worker 各 **22/22**（转发、拆分顺序、workers_used、
+  去重收益下降如实断言）
+- 产品自检 **42/42**；主框架 **52/52**
+
+## 新边界
+
+- `batch_generate` **暂不支持 SSE 流式**，上限 64 prompts。
+- 采样模式共享随机流，与逐请求独立 rng 不等价；greedy 一致。
+- B>1 数值非 bit-identical（~2e-6），虽实测零分岔，仍保留 strict。
+- batch 收益含「少发 HTTP 请求」，本地内核标度是分离后的数字。
+- 仍**无量化 GEMM 内核**（本轮已证明纯 numpy 下不可行）、无 GPU、
+  无连续批处理调度器（这里是显式 batch 接口，不是自动攒批）。
+- tiny 字符模型 / 随机合成权重，tok/s 与 RSS 都不能外推 35B；
+  容器镜像仍未实构建。
+
+## 六轮之后
+
+| | 状态 |
+|---|---|
+| 装/起服务/HTTP/SSE/会话/采样/护栏/指标 | ✅ |
+| 多进程吃多核 1.5~2.0× | ✅ |
+| int8/int4 量化 + 打包常驻（6.9 MiB） | ✅ 有损，+42% 延迟 |
+| **MoE 分组专家批推理** | ✅ 相对并发 1.5~4.5×，GEMM 省至 97% |
+| 池 + batch 拆分叠加 | ✅ 显式 `split:true`，有去重代价 |
+| 量化 GEMM / GPU / 自动攒批调度 / 分布式会话 | ❌ |
+| 容器实构建 / 真实大模型权重 | ❌ |
+
+现在它是**功能完整、能吃多核、能把专家常驻压到个位数 MiB、
+能按专家分组做批推理、且把每处代价和负面结论都量出来的
+轻量 CPU 推理服务**。仍不是生产级高吞吐推理栈。
+
+---
+
+# 第七轮：把「显式 batch」变成「自动攒批」
+
+第六轮做完了 MoE 分组专家批推理，但客户端必须主动调
+`/v1/batch_generate`。真实流量仍是一个个 `/v1/generate` 各自跑一遍前向。
+这一轮把攒批做进服务端内部，**对客户端完全透明**。
+
+## 用法
+
+```bash
+activamoe serve --model ./served_model --port 8080
+# 默认开启透明自动攒批；窗口 4 ms、单组上限 32
+activamoe serve --model ./served_model --no-dynamic-batch   # 关闭
+activamoe serve --model ./served_model --batch-window-ms 8 --batch-max 16
+activamoe bench-dynamic --model ./served_model --concurrency 8 --repeats 9
+```
+
+窗口内到达的**无状态 / 非流式 / 非会话 / 非 strict** 单请求，按
+`(max_new_tokens, temperature, top_k, top_p, repetition_penalty,
+repetition_window)` 分组，交给 `BatchEngine` 跑一次，再把结果拆回各响应。
+`health` 与 `/v1/metrics` 都暴露 `dynamic_batch` 统计
+（组数、合并率、平均组大小、平均窗口等待、降级超时数）。
+
+## 先修掉一个旧边界：采样不等价
+
+第六轮写明「采样模式共享一条随机流，与逐请求独立 rng 不等价」。
+这轮给 `BatchEngine` 加了 `seeds` 数组：每个请求用
+`default_rng(seeds[i])` 独立采样，于是**不同 seed 也能安全合批**。
+
+实测三档配置（temp 0.9/0.7/1.2、top_k 5/0/3，8 请求各带不同 seed）：
+
+| 路径 | 与逐请求逐 token 一致 |
+|---|---|
+| 共享随机流（旧行为） | **0/8** |
+| `seeds` 逐请求独立 rng | **8/8** |
+
+显式 `/v1/batch_generate` 传 `seeds` 同样等价；**不传则保留旧行为**
+（兼容性优先，没偷偷改语义）。自动攒批内部一律走逐请求独立 rng。
+
+## 实测：吞吐真涨，代价也真有
+
+真起开/关两个服务、交错随机顺序重复 9 次、每次并发 C 个
+`/v1/generate`（16 token），结果 `dynamic_bench.json`：
+
+| C | 开攒批 | 关攒批 | speedup | 配对中位差 | on 更快 | 逐 token 一致 |
+|---:|---:|---:|---:|---:|---:|---|
+| 1 | 24.80 ms | 23.44 ms | 0.95× | **+2.82 ms** | 1/9 | 9/9 |
+| 4 | 49.71 ms | 106.55 ms | **2.14×** | −57.08 ms | 9/9 | 36/36 |
+| 8 | 89.77 ms | 209.73 ms | **2.34×** | −116.81 ms | 9/9 | 72/72 |
+| 16 | 141.37 ms | 1066.64 ms | **7.55×** | −923.16 ms | 9/9 | 144/144 |
+
+**不要把 7.55× 当成纯分组 GEMM 收益**：关攒批时 16 个线程在单进程里
+抢 GIL，1066 ms 主要是争抢开销；攒批把 16 个前向合成 1 个，
+同时绕开了 GIL 和重复 GEMM。更可代表的稳定收益是 **C=4~8 的 2.1~2.3×**。
+
+单请求代价单独量了：开 24.63 ms / 关 18.84 ms，配对中位 **+6.66 ms**
+（另一次测量是 +2.82 ms）。窗口设的 4 ms，多出来的是调度波动。
+**这是 continuous batching 固有的「延迟换吞吐」，不藏**：纯低延迟单请求
+场景应该 `--no-dynamic-batch`。
+
+池模式（2 worker / C=16）：开 107.64 ms / 关 213.54 ms，**1.98×**。
+池下每个 worker 各自攒批，批次被切碎，所以显式
+`/v1/batch_generate` + `split:true` 仍是最大吞吐路径——两者互补。
+
+## 降级与分组规则都验了
+
+| 检查 | 结果 |
+|---|---|
+| `--no-dynamic-batch` 的 health | `{"enabled": false}` |
+| 攒批计数：基线 / 会话后 / SSE 后 / strict 后 / 普通后 | 0 / 0 / 0 / 0 / **1** |
+| 8 个不同 `top_k` 并发 | 分 **8 组**，8/8 一致 |
+| 8 个不同 seed、同参数并发 | 合 **2 组**（到达有先后），8/8 一致 |
+| 采样三档 × 不同 seed 并发 | 24/24 一致 |
+| `--max-concurrency 4` 下并发 8 | `[200×4, 429×4]` |
+
+最后一条要说明：**限流会限制攒批组大小**，因为请求线程等结果时仍持有
+信号量。这是限流语义，不是 bug，但配 `--max-concurrency` 时别指望攒满。
+
+会话、SSE、strict 一律走原逐请求路径（KV 状态与流式语义不能合并）。
+攒批器抛异常或等待超时会静默降级到逐请求，指标里记
+`fallback_timeouts`（实测 0）。
+
+## 一个容易踩的对比陷阱，已修
+
+0.7.0 起服务默认开攒批，若还用旧脚本跑「显式 batch vs 并发逐请求」，
+那个「逐请求」基线会被自动合并，speedup 凭空缩水。所以
+`activamoe bench-batch` 启动时**显式加 `--no-dynamic-batch`** 固定基线，
+结果 JSON 里也标了 `dynamic_batch: "off (fixed baseline)"`。
+
+同理：**本报告第三、四、五、六轮的所有吞吐/延迟数字都是无攒批条件下
+测的**，与 0.7.0 默认状态不能直接比。要复现历史基线，
+给 `serve` 加 `--no-dynamic-batch`。
+
+## 组合验证
+
+- 单进程 **44/44**（新增：health 声明、并发 8 一致、采样不同 seed 一致、
+  metrics 统计、会话/SSE/strict 降级计数）
+- 量化 `int4/tensor` 三后端各 **44/44**
+- 池 2 / 3 worker 各 **24/24**（声明每 worker 攒批、并发 8 一致）
+- 产品自检 **46/46**（攒批器单元：同构合组、统计、不同 seed 采样等价、
+  异构参数拆组）
+- 主框架 **52/52**
+- 从干净目录安装的 wheel 独立跑通两套 e2e
+
+## 新边界
+
+- 单请求多等 2.8~6.7 ms；配 `max-concurrency` 会限制组大小。
+- 池下批次被 worker 数切碎，不自动跨 worker 合并。
+- 显式 `/v1/batch_generate` **不传 `seeds` 时仍是共享随机流**，
+  与逐请求不等价；要等价必须传 `seeds`。
+- `batch_generate` 暂不支持 SSE 流式，上限 64。
+- 仍无量化 GEMM 内核（第六轮已证明纯 numpy 下溢出且慢 20~36 倍）、
+  无 GPU、无分布式会话、容器镜像未实构建、真实大模型权重未接入。
+- tiny 字符模型与随机合成权重，tok/s / RSS 都不能外推 35B。
+
+## 七轮之后
+
+| | 状态 |
+|---|---|
+| 装/起服务/HTTP/SSE/会话/采样/护栏/指标 | ✅ |
+| 多进程吃多核 1.5~2.0× | ✅ |
+| int8/int4 量化 + 打包常驻 6.9 MiB | ✅ 有损，+42% 延迟 |
+| 分组专家批推理（显式） | ✅ GEMM 省至 97% |
+| **透明自动攒批（默认开）** | ✅ 2.1~2.3×，代价 +3~7 ms |
+| 采样逐请求等价 | ✅ 提供 `seeds` 时，三档 24/24 |
+| 量化 GEMM / GPU / 自动跨 worker 合批 / 分布式会话 | ❌ |
+| batch SSE / 容器实构建 / 真实大模型权重 | ❌ |
+
+现在它是**能吃多核、专家常驻个位数 MiB、显式与透明两条批推理路径、
+采样可逐请求等价、每处代价都量出来的轻量 CPU 推理服务**。
+仍不是生产级高吞吐推理栈。
+
+---
+
+# 第八轮：把最后一条硬约束真啃掉（结果是负面的），并补上 batch SSE
+
+前七轮的边界表里一直挂着一行：**无量化 GEMM 内核**。第六轮还专门
+量过——`numpy` 的 `int8 @ int8` dtype 仍是 int8（累加溢出），手工转
+int32 又比 fp32 sgemm 慢 20~36 倍，结论是「要省算力必须写 C 扩展」。
+这一轮真的把 C 扩展写出来了。
+
+## 做了什么
+
+`native/amoe_gemm.c`：
+
+- `int8 × int8 → int32` 累加，**不溢出**；按 CPUID 分派 AVX2 / 标量两条路径；
+- 一次调用融合 per-row 激活 scale、per-channel 权重 scale 与 bias，
+  直接输出 fp32，不用把权重展开成 fp32 再乘；
+- 无 BLAS / libm / `Python.h` 依赖，ctypes 直接吃 numpy buffer。
+
+**wheel 仍是纯 Python 包**：只多带一份 `.c` 源码，运行时用 `cc` 现场
+编译到 `ACTIVAMOE_NATIVE_CACHE`（按源码 hash 复用）。没编译器、编译失败、
+`CDLL` 失败 → `load_native()` 返回 `None` → 自动退回 fp32 matmul。
+
+```bash
+activamoe generate --model ./model_int4_tensor --weight-mode packed \
+  --gemm-backend int8 --stats          # 实验开关，默认 fp32
+ACTIVAMOE_CC=clang activamoe serve --model ./model_int4_tensor \
+  --gemm-backend int8
+```
+
+`health` 里 `gemm_backend` 与 `native`（含 `avx2` / `from_cache` /
+`calls`）都如实暴露。
+
+## 数值：完全站得住
+
+| 检查 | 结果 |
+|---|---|
+| C 整数 GEMM vs int32 参考 | 逐元素一致，`max\|C\|` 78195（int8 会溢出，int32 不会） |
+| 四种量化目录 × 1/8/24/48 token | 与**量化目录的 fp32 展开**逐 token 全一致 |
+| 单专家输出 | cos 0.99998~0.99999，rel_err 0.0054~0.0071 |
+| int4 / 12 seed × 48 token greedy | 平均一致率 **1.0**，分岔 0/12 |
+| 无编译器降级 | `native=None`、服务正常、输出与 fp32 展开逐 token 一致 |
+
+注意口径：这里比的是**量化目录的 fp32 展开**，不是 fp32 原模型。
+量化本身有损（第四轮），C 路径只是忠实复现量化权重，额外引入的
+激活量化误差很小。
+
+## 性能：把「写 C 扩展就能省算力」证伪了
+
+微基准（8 组 M/K/N，`native_microbench.json`）：
+
+| 形状 | OpenBLAS fp32 | C 纯内核 | C 含激活量化 |
+|---|---:|---:|---:|
+| M=1 K=64 N=128 | 0.00158 ms | 0.00996 ms (**0.16×**) | 0.02743 ms (0.06×) |
+| M=32 K=64 N=128 | 0.00727 ms | 0.02929 ms (0.25×) | 0.06669 ms (0.11×) |
+| M=16 K=128 N=256 | 0.01244 ms | 0.03834 ms (0.32×) | 0.07825 ms (0.16×) |
+
+端到端（15 次交错重复，配对，`native_e2e.json`）：
+
+| 模型目录 | packed+fp32 | packed+int8(C) | fp32 展开常驻 |
+|---|---:|---:|---:|
+| int8/tensor | 18.34 ms | **26.99 ms (+8.53)** | 14.43 ms |
+| int4/tensor | 18.87 ms | **24.10 ms (+5.57)** | 12.70 ms |
+
+- `packed+int8` 比 `packed+fp32` **15/15 全慢**；
+- 即便 C 路径省掉了每次 `materialize` 反量化成 fp32 的开销，也打不过；
+- 而 `fp32 展开常驻` 又比 `packed+fp32` 快 3.72~5.77 ms，15/15 更快。
+
+原因不神秘：OpenBLAS 0.3.34 是分块 + AVX512 FMA 的高度优化汇编，
+手写循环没有分块、K/N 都很小，还要付 ctypes 调用与 Python 侧
+`max/rint/clip/astype` 的开销。CPU 支持 AVX2/AVX512F 但**没有
+AVX512-VNNI**，拿不到整数点积指令的吞吐优势。
+
+**所以「量化省存储不省算力」到这里不再是托辞或推断，而是有完整
+反证的实测结论：C 扩展写了、正确、可选、能降级，但在这台机器上
+赢不了。** 默认仍是 `fp32`，`--gemm-backend int8` 作为实验开关保留，
+供有 VNNI 的机器或更大 K/N 验证。没有把它包装成加速功能。
+
+## 正向交付：batch SSE 流式
+
+`POST /v1/batch_generate` 加 `stream:true`：每个 decode 步推一个
+`batch.chunk` 事件（含该步**所有请求**的 token），结束推 `done`
+（tail 带 `texts` / `steps` / `batch` 统计）与 `data: [DONE]`。
+
+- 单进程：20 步事件、拼接与逐请求**逐 token 一致**、tail 文本一致；
+- 2 worker 池：12 chunks、`[DONE]`、逐 token 一致（代理透传验过）；
+- `stream` 与 `strict` 互斥，返回 400；
+- `health.features` 新增 `batch_stream`。
+
+这消掉了第六、七轮边界表里挂了两轮的「batch 暂不支持 SSE」。
+
+## 组合验证
+
+- 单进程 **48/48**（新增 SSE 事件流、拼接一致、tail 文本、能力声明；
+  旧的「stream 返回 400」断言改成「strict+stream 互斥 400」）
+- 量化 `int4/tensor` 三后端各 **48/48**
+- 池 2 / 3 worker 各 **24/24**
+- 产品自检 **57/57**（新增：C 整数 GEMM 逐元素、int8 路径逐 token 一致、
+  health 声明、空缓存+假编译器降级、恢复后重新可用、`on_step` 回调）
+- 主框架 **52/52**
+- 从干净目录安装的 wheel 里 **C 源码随包分发并现场编译成功**
+
+过程中修了一个真 bug：SSE 自检段用了局部变量 `j`，覆盖了后面
+`top_k=1` 检查要用的主响应 `j`，导致 `KeyError('tokens')`。
+是端到端自检把它抓出来的，单看「服务返回 200」发现不了。
+
+## 新边界
+
+- `--gemm-backend int8` **不是加速功能**，实测更慢；默认关闭。
+- 启用需要本机 C 编译器；没有就自动降级，功能不受影响。
+- int8 路径与 fp32 **原目录**不等价（激活也量化了），与量化目录等价。
+- batch SSE 与 `strict` 互斥。
+- 仍无 GPU / 分布式会话 / 容器实构建 / 真实大模型权重；
+  tiny 字符模型与合成权重的数字不能外推 35B。
+
+## 八轮之后
+
+| | 状态 |
+|---|---|
+| 装/起服务/HTTP/SSE/会话/采样/护栏/指标 | ✅ |
+| 多进程吃多核 1.5~2.0× | ✅ |
+| int8/int4 量化 + 打包常驻 6.9 MiB | ✅ 有损，+42% 延迟 |
+| 分组专家批推理（显式 + SSE） | ✅ GEMM 省至 97% |
+| 透明自动攒批（默认开） | ✅ 2.1~2.3×，代价 +3~7 ms |
+| 采样逐请求等价 | ✅ 提供 `seeds` 时 |
+| **量化 GEMM 内核** | ✅ 做了 C 扩展、可选可降级；❌ 实测不省算力 |
+| GPU / 自动跨 worker 合批 / 分布式会话 | ❌ |
+| 容器实构建 / 真实大模型权重 | ❌ |
+
+现在它是**能吃多核、专家常驻个位数 MiB、显式与透明两条批推理路径、
+批量 SSE、采样可逐请求等价、连「写 C 扩展能否省算力」都实测证伪过的
+轻量 CPU 推理服务**。仍不是生产级高吞吐推理栈。
+
+---
+
+# 第九轮：把静态攒批升级成迭代级连续批处理（含一个真 bug 的追查）
+
+第七轮的透明自动攒批有个一直没挑明的硬限制：它是**静态批**。
+窗口内按相同生成参数分组，一组请求同步跑完 `n` 步再拆回。所以
+`max_new_tokens` 不同的请求一定被分到不同组，短请求必须陪长请求跑完，
+新请求也不能中途插队。真实服务端推理靠的是**迭代级调度**：每步 decode
+重新组批，完成的立即走，新的下一步就能加。这一轮把它做出来。
+
+```bash
+activamoe serve --model ./served_model --scheduler continuous
+activamoe bench-scheduler --model ./served_model --case spread --repeats 7
+activamoe selftest --model ./served_model --scheduler continuous
+```
+
+`--scheduler`：`dynamic`（默认，**没改**）/ `continuous` / `off`。
+
+## 实现
+
+`activamoe/continuous.py` 后台线程每个 decode iteration 重新组批。
+直接复用 `BatchEngine._step_batch` 作为「一步前向」——它本来就接受
+调用方持有的 KV `states` 并往里 append，所以每个任务只要长期持有自己的
+KV，就能跨 iteration 复用。prefill 与 decode 分开调度（标准做法）：
+新任务先按位置批量 prefill 拿到初始 logits，再进 decode 池。
+达到各自 `n` 的任务立刻 `Event.set()` 返回，新提交的下一个 iteration
+就能加入。采样用每任务独立 `default_rng(seed)`，所以与逐请求等价。
+
+## 先追一个真 bug：iteration 精确翻倍
+
+第一次跑混合长度（8 个 n=4 + 8 个 n=32）15 轮，**5 轮 wall 从
+~160 ms 飙到 ~1100 ms**。逐轮记统计后发现异常轮的 `iterations` 是
+**65~67，正好是正常 33 的两倍**，`prefill_batches` 也从 2 变成 3~5。
+
+根因不是环境噪声：scheduler 线程一旦开始连续 decode，就一直占着 GIL
+跑 Python 层循环（组批、采样、字典操作）。「同时并发提交」的 16 个请求
+里有一半晚到几毫秒，它们的 HTTP 线程被饿住；等第一批 32 步跑完才被
+处理，于是作为**第二波**加入，又跑 32 步 → 总步数翻倍。
+
+修法两处：
+
+- **冷启动静默期聚合**：第一波到达时 `cv.wait` 释放 GIL，每收到一个
+  请求就重置 quiet 期限，直到安静 2 ms 才开跑；硬上限 20 ms 防止持续
+  流量下无限等待（`--join-window-ms`）。
+- **每个 iteration 末尾 `time.sleep(0.0002)`** 主动让出 GIL。
+
+修完 15 轮：`iterations` 稳定 **32~33**、`prefill_batches` 1~2、
+wall **157~185 ms**、**零长尾**。代价是中位从 165.5 → 176.9 ms
+（+11.4 ms 固定开销）。
+
+**没修干净的部分照写**：三服务同机并行压测、CPU 竞争更重时，
+continuous 的 CI 上界仍偶现 ~1 s（mixed 1014 ms、spread 1057 ms）；
+同期 `off` 的上界也到 1154 ms，而 `dynamic` 最稳。GIL 下「接收」与
+「计算」耦合没有彻底解耦，这是纯 Python 线程模型的固有限制。
+
+## 四类负载：不是全面超越，是各有主场
+
+16 并发、7 次交错重复，**四类负载逐 token 一致全部 112/112**：
+
+| 负载 | off | dynamic | continuous | c−d | c 更快 |
+|---|---:|---:|---:|---:|---|
+| 8 短 + 8 长 | 458.89 | **169.11** | 178.81 | **+15.79** | **0/7** |
+| 全 16 | 444.12 | 140.50 | **131.58** | −10.54 | 7/7 |
+| 长度 4~34 全不同 | 1103.95 | 396.36 | **184.57** | **−226.26** | 7/7 |
+| 全 32 | 730.19 | **224.54** | 227.18 | +1.13 | 3/7 |
+
+- **长度分散是 continuous 的主场**：16 个不同 `n` 在静态攒批下几乎
+  无法合组（分组 key 含 n），continuous 每步动态进出，快 **57%**。
+- **两档混合反而更慢**：静态攒批把 8 个短请求独立成组、4 步跑完就
+  返回；continuous 让它们陪长请求同步前进，短请求 p50 从 **41.75 →
+  64.92 ms**（涨 55%）。0/7 更快。
+- **全 32 持平**，差异不显著（3/7）。
+
+所以**默认仍是 `dynamic`**。`continuous` 是给长度参差流量用的可选模式，
+没有包装成「全面升级」。`activamoe bench-scheduler --case all` 可一键
+复现四组数字。
+
+## 正确性
+
+| 检查 | 结果 |
+|---|---|
+| 单元：8 短 + 8 长混批 | 16/16 逐 token 一致 |
+| 单元：不同 seed 采样 + 混合 n | 8/8 |
+| 单元：中途插队（长请求先发、短请求延迟发） | 全一致 |
+| 真 HTTP：四类负载 × 7 次 × 16 请求 | 每类 112/112 |
+| 池 2/3 worker 下 continuous | 24/24 自检通过 |
+
+## 组合验证
+
+- 单进程 `dynamic` **48/48**、`continuous` **52/52**（新增：不同 n 混批、
+  中途插队、迭代统计、join 参数、会话/SSE 降级）
+- 量化 `int4/tensor` 三后端各 **48/48**
+- 池 2w / 3w，dynamic 与 continuous 各 **24/24**
+- 产品自检 **62/62**（新增：调度器单元 5 项）
+- 主框架 **52/52**（本轮开始时环境重置丢了 `autograd`/`safetensors`，
+  已补回）
+- 从干净目录安装的 wheel 独立跑通两套 e2e
+
+过程中修了几处接线错误：`serve_pool` 漏接 `scheduler` 参数、
+池 health 引用了未定义的 `scheduler` 变量、自检 `--scheduler` 参数
+重复定义、`e2e.run` 签名替换没匹配上导致 `extra` 未定义。都是真起服务
+才暴露的，单看 import 发现不了。
+
+## 新边界
+
+- 默认仍是 `dynamic`：continuous 在短长两档混合下更慢、短请求延迟更差。
+- 聚合窗口带来中位 +11.4 ms 固定代价。
+- 重 CPU 竞争下仍偶现 ~1 s 长尾，GIL 下接收/计算耦合未解耦。
+- continuous 单步仍受 `max_batch` 限制，**不跨 worker 合并**；与显式
+  `/v1/batch_generate` 是两条独立路径。
+- 仍无 GPU / 分布式会话 / 容器实构建 / 真实大模型权重；
+  tiny 字符模型，绝对数字不能外推 35B。
+
+## 九轮之后
+
+| | 状态 |
+|---|---|
+| 装/起服务/HTTP/SSE/会话/采样/护栏/指标 | ✅ |
+| 多进程吃多核 1.5~2.0× | ✅ |
+| int8/int4 量化 + 打包常驻 6.9 MiB | ✅ 有损，+42% 延迟 |
+| 分组专家批推理（显式 + SSE） | ✅ GEMM 省至 97% |
+| 静态透明攒批（默认） | ✅ 2.1~2.3×，代价 +3~7 ms |
+| **迭代级连续批处理** | ✅ 可选，长度分散 −57%，有两档混合反例 |
+| 采样逐请求等价 | ✅ 提供 `seeds` 时 |
+| 量化 GEMM 内核 | ✅ 做了；❌ 实测不省算力 |
+| GPU / 跨 worker 合批 / 分布式会话 | ❌ |
+| 容器实构建 / 真实大模型权重 | ❌ |

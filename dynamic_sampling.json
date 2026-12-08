@@ -1,0 +1,21 @@
+{
+  "agree": 24,
+  "total": 24,
+  "cases": [
+    {
+      "temp": 0.9,
+      "top_k": 5,
+      "agree": "8/8"
+    },
+    {
+      "temp": 0.7,
+      "top_k": 0,
+      "agree": "8/8"
+    },
+    {
+      "temp": 1.2,
+      "top_k": 3,
+      "agree": "8/8"
+    }
+  ]
+}

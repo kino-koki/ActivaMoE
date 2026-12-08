@@ -1,0 +1,23 @@
+{
+  "note": "放大合成权重，真 HTTP 服务进程 RSS；非语言模型",
+  "rows": [
+    {
+      "weight_mode": "auto",
+      "effective": "packed",
+      "service_rss_mib": [
+        24.7
+      ],
+      "total_mib": 24.7,
+      "metrics_requests": 12
+    },
+    {
+      "weight_mode": "fp32",
+      "effective": "fp32",
+      "service_rss_mib": [
+        53.1
+      ],
+      "total_mib": 53.1,
+      "metrics_requests": 12
+    }
+  ]
+}

@@ -1,0 +1,48 @@
+{
+  "config": {
+    "backend": "mmap",
+    "workers": 1,
+    "concurrency": 8,
+    "tokens": 16,
+    "repeats": 7,
+    "window_ms": 4.0,
+    "batch_max": 32
+  },
+  "wall_ms": {
+    "on": {
+      "median": 97.09,
+      "ci95": [
+        74.48,
+        106.85
+      ]
+    },
+    "off": {
+      "median": 213.72,
+      "ci95": [
+        202.09,
+        226.46
+      ]
+    }
+  },
+  "speedup": 2.2,
+  "paired_on_minus_off_ms": -117.47,
+  "on_faster": 7,
+  "n": 7,
+  "agreement": "56/56",
+  "dynamic_batch_stats": {
+    "enabled": true,
+    "window_ms": 4.0,
+    "max_batch": 32,
+    "groups": 12,
+    "requests": 56,
+    "max_group": 8,
+    "single_groups": 0,
+    "exec_ms": 551.7216780017407,
+    "fallback_timeouts": 0,
+    "avg_group": 4.67,
+    "merged_pct": 78.57,
+    "avg_wait_ms": 16.68,
+    "avg_exec_ms": 45.98
+  },
+  "note": "开攒批收益含「绕开单进程 GIL 争抢 + 分组 GEMM」；单请求要多等一个攒批窗口，见 dynamic_single_cost.json"
+}
