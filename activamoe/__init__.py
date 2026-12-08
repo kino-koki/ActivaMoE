@@ -24,6 +24,10 @@ from .offsets import (parse_safetensors_header, build_expert_offset_table,
 from .naming import (CONVENTIONS, SEMANTIC_GAP, detect_convention,
                      parse_named_offsets, compatibility_report,
                      naming_report, read_header)
+from .graph import (FORMAT as SYNTH_GRAPH_FORMAT, build_checkpoint,
+                    read_header as read_graph_header,
+                    SyntheticMoERunner, exact_forward,
+                    shared_expert_account, graph_bridge_probe)
 from .kernels import (f32_to_bf16, bf16_to_f32, bf16_roundtrip,
                       group_int4_quantize, group_int4_dequantize,
                       silu, swiglu_ffn, swiglu_reference,

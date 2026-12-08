@@ -79,6 +79,17 @@ def check_disclaimers(checks):
                              "weights_directly_usable"],
         "gap_revision.json": ["n_full_cpu", "n_kernel_only",
                               "n_need_real", "weights_directly_usable"],
+        "phase6_summary.json": ["all_ok", "n_hard_passed",
+                                "gpu_tested",
+                                "real_large_model_loaded",
+                                "weights_downloaded",
+                                "default_path_changed",
+                                "kernels_wired_into_runtime",
+                                "weights_directly_usable"],
+        "graph_bridge/graph_bridge_report.json": [
+            "all_ok", "n_hard_passed", "n_variants",
+            "activation_drift_finding",
+            "empirical_vs_structure.structure_formula_matches"],
     }
     for fn, paths in expect.items():
         p = os.path.join(OUT, fn)
@@ -202,6 +213,51 @@ def check_disclaimers(checks):
                         and s5.get("weights_downloaded") is False
                         and s5.get("default_path_changed") is False))
 
+    # ---- 第六轮：合成计算图链路 ----
+    s6 = json.load(open(os.path.join(OUT, "phase6_summary.json"),
+                        encoding="utf-8"))
+    checks.append(check("第六轮标记未 GPU / 未下载权重 / 未接默认路径",
+                        s6.get("gpu_tested") is False
+                        and s6.get("weights_downloaded") is False
+                        and s6.get("default_path_changed") is False
+                        and s6.get("kernels_wired_into_runtime") is False
+                        and s6.get("weights_directly_usable") is False))
+    gb = json.load(open(os.path.join(OUT, "graph_bridge",
+                                     "graph_bridge_report.json"),
+                        encoding="utf-8"))
+    checks.append(check("合成计算图链路 6/6 硬检查通过",
+                        gb.get("all_ok") is True
+                        and gb.get("n_hard_passed") == 6
+                        and gb.get("n_variants") == 6,
+                        f"{gb.get('n_hard_passed')}/"
+                        f"{gb.get('n_hard_checks')}"))
+    bad = [x for x in gb.get("rows", [])
+           if x["missing_reads"] or x["unexpected_reads"]
+           or x["inactive_byte_overlap"]
+           or not x["first_step_activation_identical"]
+           or not x["cache_vs_nocache_identical"]]
+    checks.append(check("每组变体漏读/意外读/未激活字节触碰均为 0",
+                        not bad, f"{len(bad)} 组异常"))
+    checks.append(check("激活漂移被如实记录（非隐藏非包装）",
+                        "激活轨迹会随量化位宽" in
+                        gb.get("activation_drift_finding", "")
+                        and all("activation_drift_steps" in x
+                                for x in gb.get("rows", []))))
+    checks.append(check("G4 结构账与合成链路实证对上",
+                        gb.get("empirical_vs_structure", {})
+                        .get("structure_formula_matches") is True
+                        and s6.get("g4_structure_account_cpu_verified")
+                        is True
+                        and s6.get(
+                            "g4_routing_locality_still_needs_real_weights")
+                        is True))
+    gm2 = open(os.path.join(OUT, "GPU_MIGRATION.md"),
+               encoding="utf-8").read()
+    checks.append(check("施工图已更新为合成链路闭环 / 真实权重仍未做",
+                        "合成计算图链路闭环" in gm2
+                        and "真实权重端到端没做" in gm2
+                        and "G4 共享专家" in gm2))
+
 
 def check_policy_parity(checks):
     """运行时 store 与离线模拟是否真的同源。"""
@@ -324,7 +380,8 @@ python research/run_research.py     # 第一轮：trace 账本 + 六种策略 A/
 python research/run_phase2.py       # 第二轮：门控 / 分组 / 全因子 / 偏移表
 python research/run_phase3.py       # 第四轮：命名适配 / trace 敏感性 / 声明审计
 python research/run_phase5.py       # 第五轮：P5 计算图内核的 CPU 验证
-python research/verify_all.py       # 收口：口径标记 + 同源 + 往返 + 接入层 + 内核
+python research/run_phase6.py       # 第六轮：合成 Qwen3-MoE 计算图链路闭环
+python research/verify_all.py       # 收口：口径 + 同源 + 往返 + 接入层 + 内核 + 链路
 ```
 
 ## 第三、四轮
@@ -333,6 +390,7 @@ python research/verify_all.py       # 收口：口径标记 + 同源 + 往返 + 
 |---|---|---|
 | 三（收口） | `--cache-policy` 接进运行时、`VictimSelector` 与离线同源、偏移表端到端重建 | 5/5 同源；默认 lru 未改；抓到 2 个真 bug |
 | 五（P5 内核） | 4 个适配内核（BF16 / 分组 int4 含 zero / SwiGLU / RoPE）与独立参考对拍，合成 Qwen3 链路 | 全部对上；但量化相对 L2 误差 0.2279，**有损**；7 项 gap 仍 5 项需真实权重+GPU |
+| 六（链路闭环） | 命名/偏移 → 按 (层,专家) 分片 → 只读激活专家 → int4/BF16 → SwiGLU → greedy；G4 共享专家结构账 | 6/6 硬检查；发现**激活漂移**（量化改变后续步 router top-k）；省驻留上限降 0.03~8.33pp |
 | 四（接入层） | 4 套主流 MoE 命名适配、外部 trace 导入与敏感性、全仓声明审计、**GPU 迁移施工图** | **名字能解析 ≠ 权重能直接用**（7 项 gap，CPU 仅可验 2 项）；上一轮「策略收益有限」是**负载依赖**结论；4 份旧报告补齐 0.1α 口径头 |
 
 第四轮产物：`name_probe/naming_report.json`、
@@ -359,7 +417,9 @@ P4（真实权重 + GPU + 同口径基线）与 P5（SwiGLU / 真实反量化 / 
 | `claim_audit.json` / `.md` | 14 条历史表述的口径登记 | 4 份旧报告已补 0.1α 头 |
 | `kernel_probe.json` / `p5_pipeline.json` | 4 个适配内核对拍 + 合成链路 | 内核写对了，端到端没做 |
 | `gap_revision.json` | 7 项 gap 三态修订 | 2 完整可验 / 3 仅内核 / 5 需真实权重+GPU |
-| `GPU_MIGRATION.md` | E1–E9 可执行施工图 | **全部尚未执行**；P5 已部分推进到「内核写对了」 |
+| `graph_bridge/graph_bridge_report.json` | 合成 Qwen3-MoE 计算图链路 6 组变体 | 6/6 硬检查；含激活漂移与缓存 pread 账 |
+| `phase6_summary.json` | 第六轮摘要 | G4 结构账 CPU 可验，路由局部性仍需真权重 |
+| `GPU_MIGRATION.md` | E1–E9 可执行施工图 | **全部尚未执行**；P5 = 内核写对了 + 合成链路闭环，真实权重端到端没做 |
 | `verify_all.json` | 本页自检结果 | 见下 |
 
 ## 收口自检
@@ -380,6 +440,10 @@ P4（真实权重 + GPU + 同口径基线）与 P5（SwiGLU / 真实反量化 / 
 - 4 套敏感性 trace 全是**合成**，不是真实模型 router 遥测；
 - 第五轮 4 个内核与合成链路用的是**随机合成权重**，只证明内核逻辑写对，
   不证明真实 checkpoint 可加载（真实 GPTQ actorder / 共享专家 / MLA / tokenizer 未对齐）；
+- 第六轮链路是**自定义合成 int4 格式 + 固定 seed 随机权重**，无 attention /
+  KV cache / tokenizer / 真实位置编码，只跑 MoE block + 线性 head；
+  **未接入默认 `runtime._step`**；量化相对 fp32 的逐 token 一致率 100% / 25%
+  如实记录，不是「量化无损」的证据；
 - 报告第十一章列出的 9 类结论，全部必须等真实 GPU + 真实权重
   （见 `GPU_MIGRATION.md` 的 E1–E9 与 P4/P5 门槛）。
 

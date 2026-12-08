@@ -219,7 +219,8 @@ python research/run_research.py     # trace 账本 + 六种策略 A/B
 python research/run_phase2.py       # 门控 / 分组 / 全因子 / 偏移表
 python research/run_phase3.py       # 第四轮：命名适配 / trace 敏感性 / 声明审计
 python research/run_phase5.py       # 第五轮：P5 计算图内核的 CPU 验证
-python research/verify_all.py       # 41 项口径 + 同源 + 往返 + 接入层 + 内核自检
+python research/run_phase6.py       # 第六轮：合成 Qwen3-MoE 计算图链路闭环
+python research/verify_all.py       # 49 项口径 + 同源 + 往返 + 接入层 + 内核 + 链路自检
 ```
 
 一页索引见 `research/repro_index.md`；**跨硬件门槛的施工图**见
@@ -228,8 +229,11 @@ python research/verify_all.py       # 41 项口径 + 同源 + 往返 + 接入层
 **全部是 CPU / tiny 模型的 (c) 类观测，没有 GPU 实测、没有下载或加载
 真实大模型权重**；冷/热页对照在本容器失败、预取注入延迟是解析式仿真、
 4 套命名用合成假头部验证、4 套敏感性 trace 全是合成、
-第五轮 4 个内核与合成链路用的是随机权重（只证明内核逻辑写对，
-不代表真实 checkpoint 可加载），详见 `research/借鉴引入.md`。
+第五轮 4 个内核用的是随机权重；第六轮链路是**自定义合成 int4 格式**
+（非 GPTQ/AWQ）+ 固定 seed 随机权重，只跑 MoE block + 线性 head、
+无 attention/KV/tokenizer，且**未接入默认推理路径**。两者都只证明
+CPU 侧逻辑写对，不代表真实 checkpoint 可加载；
+详见 `research/借鉴引入.md`。
 
 ## 5b. 压测与产品自检
 

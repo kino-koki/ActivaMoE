@@ -1124,5 +1124,72 @@
     "observed": "本沙盒第三方包会在某些轮次被重置；本轮曾出现 autograd/safetensors 缺失导致主框架 47/52、产品自检未启动，重装后恢复 52/52 与 70/70",
     "not_a_code_defect": true,
     "repro": "python -m pip install autograd safetensors 后再跑主框架/产品自检"
+  },
+  "round14_graph_bridge": {
+    "trigger": "继续完善：把 P5 内核 + 命名/偏移 + 分片 + 激活记账拼成计算图链路",
+    "version_unchanged": "0.1α (0.1a0)",
+    "default_path_behavior_unchanged": true,
+    "new_modules": [
+      "activamoe/graph.py",
+      "research/run_phase6.py"
+    ],
+    "pipeline": "假 safetensors 头部 → (层,专家) 连续分片 → 只 pread 激活专家 → 打包 int4(zero/scale/group_size) 反量化 / BF16 → SwiGLU → router top-k → 加权残差 → greedy 出 token",
+    "variants": "有无共享专家 × no_cache / lru_cache / bf16 = 6 组",
+    "hard_checks": "6/6 通过：漏读 0、意外读 0、未激活专家磁盘字节区间零触碰、缓存只降 pread(16→13 / 24→13)且逐 token 输出不变、首步激活集合与 fp32 参考一致",
+    "activation_drift": {
+      "finding": "量化误差经残差累积改变下一层 h，进而改变 router top-k；首步激活一致，后续 drift=[1,2] / [2,3]",
+      "importance": "「只加载激活参数」框架看到的激活轨迹随量化位宽漂移，预测器/缓存不能假定与 fp32 同轨迹；结构性风险非 bug"
+    },
+    "quant_agreement_vs_fp32_pct": [
+      100.0,
+      25.0
+    ],
+    "quant_note": "共享专家系数放大误差后第 1 步就分岔；既没包装成 bug，也没把 100% 包装成量化无损",
+    "g4_shared_expert": {
+      "formula": "省驻留 1-k/E → 1-(k+1)/(E+1)，共享专家必须常驻",
+      "empirical": "E=8,k=2: 0.7500 → 0.6667（首步 4/16 → 6/18），公式对上",
+      "curve": [
+        {
+          "name": "tiny_E8_k2",
+          "delta_pp": 8.3333
+        },
+        {
+          "name": "mid_E32_k4",
+          "delta_pp": 2.6515
+        },
+        {
+          "name": "deepseek_like_E64_k8",
+          "delta_pp": 1.3462
+        },
+        {
+          "name": "fine_E256_k8",
+          "delta_pp": 0.3769
+        }
+      ],
+      "scope": "纯结构数学 + 合成链路实证；路由局部性影响仍需真实模型 trace",
+      "gap_three_state_unchanged": true
+    },
+    "p5_status": "内核写对了 + 合成计算图链路闭环，真实权重端到端仍没做",
+    "honesty": {
+      "synthetic_weights": true,
+      "custom_int4_packing": true,
+      "not_gptq_awq": true,
+      "no_attention_kv_tokenizer_rope": true,
+      "kernels_wired_into_runtime": false,
+      "gpu_tested": false,
+      "real_large_model_loaded": false,
+      "weights_downloaded": false,
+      "weights_directly_usable": false
+    },
+    "selfcheck": {
+      "verify_all": "49/49",
+      "product": "70/70",
+      "framework": "52/52",
+      "single": "48/48",
+      "quant_three_backends": "48/48 each",
+      "pool_2w": "24/24",
+      "pool_3w": "24/24"
+    },
+    "cpu_side_status": "合成计算图链路闭环；剩余真实权重+GPU 端到端"
   }
 }

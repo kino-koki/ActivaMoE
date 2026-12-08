@@ -1,0 +1,34 @@
+{
+  "round": 6,
+  "focus": "合成 Qwen3-MoE 计算图链路闭环 + G4 共享专家结构账",
+  "format": "activamoe-synthetic-qwen3-int4/v1",
+  "all_ok": true,
+  "n_hard_checks": 6,
+  "n_hard_passed": 6,
+  "n_variants": 6,
+  "quant_token_agreement_vs_fp32_pct": [
+    100.0,
+    25.0
+  ],
+  "activation_drift_finding": "量化误差经残差累积改变下一层的 h，进而改变 router 的 top-k：首步激活集合与 fp32 参考一致，后续步可能漂移。这对「只加载激活参数」框架是结构性风险——预测器/缓存看到的激活轨迹会随量化位宽变化，不能假定与 fp32 同轨迹。此处如实记录 drift_steps，不包装成 bug 也不隐藏。",
+  "empirical_vs_structure": {
+    "plain_saving": 0.75,
+    "shared_saving": 0.666667,
+    "plain_activated_first_step": 4,
+    "shared_activated_first_step": 6,
+    "plain_n_slots": 16,
+    "shared_n_slots": 18,
+    "structure_formula_matches": true,
+    "note": "跨 4 步去重的 activated_unique 会小于单步激活数，不能拿它当驻留下界；这里改用单步激活数"
+  },
+  "g4_structure_account_cpu_verified": true,
+  "g4_routing_locality_still_needs_real_weights": true,
+  "p5_status": "从「内核写对了，端到端没做」推进到「内核写对了 + 合成计算图链路闭环，真实权重端到端仍没做」",
+  "gpu_tested": false,
+  "real_large_model_loaded": false,
+  "weights_downloaded": false,
+  "default_path_changed": false,
+  "kernels_wired_into_runtime": false,
+  "weights_directly_usable": false,
+  "category": "(c) 合成权重上的计算图链路闭环"
+}

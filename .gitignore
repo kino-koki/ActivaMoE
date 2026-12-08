@@ -17,3 +17,5 @@ ActivaMoE_*.zip
 research/model_from_offsets/
 # 合成零权重假 checkpoint，可由 run_phase3.py 重建
 research/name_probe/*.safetensors
+# 合成假 checkpoint，可由 run_phase6.py 重建
+research/graph_bridge/*.safetensors

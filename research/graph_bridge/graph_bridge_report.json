@@ -1,0 +1,312 @@
+{
+  "format": "activamoe-synthetic-qwen3-int4/v1",
+  "rows": [
+    {
+      "shared": false,
+      "variant": "no_cache",
+      "tokens": [
+        27,
+        10,
+        30,
+        13
+      ],
+      "exact_tokens": [
+        27,
+        10,
+        30,
+        13
+      ],
+      "token_agree_vs_fp32_pct": 100.0,
+      "first_divergence_step": null,
+      "first_step_activation_identical": true,
+      "activation_identical_full_trajectory": false,
+      "activation_drift_steps": [
+        1,
+        2
+      ],
+      "cache_vs_nocache_identical": true,
+      "missing_reads": 0,
+      "unexpected_reads": 0,
+      "inactive_byte_overlap": 0,
+      "pread_calls": 16,
+      "pread_bytes": 36864,
+      "cache_hits": 0,
+      "cache_evictions": 0,
+      "n_slots": 16,
+      "activated_unique": 13,
+      "activated_first_step": 4,
+      "ok": true
+    },
+    {
+      "shared": false,
+      "variant": "lru_cache",
+      "tokens": [
+        27,
+        10,
+        30,
+        13
+      ],
+      "exact_tokens": [
+        27,
+        10,
+        30,
+        13
+      ],
+      "token_agree_vs_fp32_pct": 100.0,
+      "first_divergence_step": null,
+      "first_step_activation_identical": true,
+      "activation_identical_full_trajectory": false,
+      "activation_drift_steps": [
+        1,
+        2
+      ],
+      "cache_vs_nocache_identical": true,
+      "missing_reads": 0,
+      "unexpected_reads": 0,
+      "inactive_byte_overlap": 0,
+      "pread_calls": 13,
+      "pread_bytes": 29952,
+      "cache_hits": 3,
+      "cache_evictions": 0,
+      "n_slots": 16,
+      "activated_unique": 13,
+      "activated_first_step": 4,
+      "ok": true
+    },
+    {
+      "shared": false,
+      "variant": "bf16",
+      "tokens": [
+        27,
+        10,
+        30,
+        13
+      ],
+      "exact_tokens": [
+        27,
+        10,
+        30,
+        13
+      ],
+      "token_agree_vs_fp32_pct": 100.0,
+      "first_divergence_step": null,
+      "first_step_activation_identical": true,
+      "activation_identical_full_trajectory": false,
+      "activation_drift_steps": [
+        1,
+        2
+      ],
+      "cache_vs_nocache_identical": true,
+      "missing_reads": 0,
+      "unexpected_reads": 0,
+      "inactive_byte_overlap": 0,
+      "pread_calls": 16,
+      "pread_bytes": 36864,
+      "cache_hits": 0,
+      "cache_evictions": 0,
+      "n_slots": 16,
+      "activated_unique": 13,
+      "activated_first_step": 4,
+      "ok": true
+    },
+    {
+      "shared": true,
+      "variant": "no_cache",
+      "tokens": [
+        23,
+        30,
+        11,
+        12
+      ],
+      "exact_tokens": [
+        23,
+        7,
+        30,
+        11
+      ],
+      "token_agree_vs_fp32_pct": 25.0,
+      "first_divergence_step": 1,
+      "first_step_activation_identical": true,
+      "activation_identical_full_trajectory": false,
+      "activation_drift_steps": [
+        2,
+        3
+      ],
+      "cache_vs_nocache_identical": true,
+      "missing_reads": 0,
+      "unexpected_reads": 0,
+      "inactive_byte_overlap": 0,
+      "pread_calls": 24,
+      "pread_bytes": 86016,
+      "cache_hits": 0,
+      "cache_evictions": 0,
+      "n_slots": 18,
+      "activated_unique": 13,
+      "activated_first_step": 6,
+      "ok": true
+    },
+    {
+      "shared": true,
+      "variant": "lru_cache",
+      "tokens": [
+        23,
+        30,
+        11,
+        12
+      ],
+      "exact_tokens": [
+        23,
+        7,
+        30,
+        11
+      ],
+      "token_agree_vs_fp32_pct": 25.0,
+      "first_divergence_step": 1,
+      "first_step_activation_identical": true,
+      "activation_identical_full_trajectory": false,
+      "activation_drift_steps": [
+        2,
+        3
+      ],
+      "cache_vs_nocache_identical": true,
+      "missing_reads": 0,
+      "unexpected_reads": 0,
+      "inactive_byte_overlap": 0,
+      "pread_calls": 13,
+      "pread_bytes": 37632,
+      "cache_hits": 11,
+      "cache_evictions": 0,
+      "n_slots": 18,
+      "activated_unique": 13,
+      "activated_first_step": 6,
+      "ok": true
+    },
+    {
+      "shared": true,
+      "variant": "bf16",
+      "tokens": [
+        23,
+        30,
+        11,
+        12
+      ],
+      "exact_tokens": [
+        23,
+        7,
+        30,
+        11
+      ],
+      "token_agree_vs_fp32_pct": 25.0,
+      "first_divergence_step": 1,
+      "first_step_activation_identical": true,
+      "activation_identical_full_trajectory": false,
+      "activation_drift_steps": [
+        2,
+        3
+      ],
+      "cache_vs_nocache_identical": true,
+      "missing_reads": 0,
+      "unexpected_reads": 0,
+      "inactive_byte_overlap": 0,
+      "pread_calls": 24,
+      "pread_bytes": 86016,
+      "cache_hits": 0,
+      "cache_evictions": 0,
+      "n_slots": 18,
+      "activated_unique": 13,
+      "activated_first_step": 6,
+      "ok": true
+    }
+  ],
+  "all_ok": true,
+  "n_hard_checks": 6,
+  "n_hard_passed": 6,
+  "n_variants": 6,
+  "quant_token_agreement_vs_fp32_pct": [
+    100.0,
+    25.0
+  ],
+  "activation_drift_finding": "量化误差经残差累积改变下一层的 h，进而改变 router 的 top-k：首步激活集合与 fp32 参考一致，后续步可能漂移。这对「只加载激活参数」框架是结构性风险——预测器/缓存看到的激活轨迹会随量化位宽变化，不能假定与 fp32 同轨迹。此处如实记录 drift_steps，不包装成 bug 也不隐藏。",
+  "quant_loss_note": "int4 相对 fp32 参考的逐 token 一致率照实记录；第五轮已证量化输出相对 L2 误差 0.2279，argmax 分岔是预期现象，不是实现 bug，也不是「量化无损」的证据",
+  "shared_expert_account": {
+    "rows": [
+      {
+        "name": "tiny_E8_k2",
+        "E": 8,
+        "k": 2,
+        "saving_no_shared": 0.75,
+        "saving_with_shared": 0.666667,
+        "delta_pp": 8.3333,
+        "must_resident_per_layer": 1,
+        "activated_per_layer_no_shared": 2,
+        "activated_per_layer_with_shared": 3
+      },
+      {
+        "name": "mid_E32_k4",
+        "E": 32,
+        "k": 4,
+        "saving_no_shared": 0.875,
+        "saving_with_shared": 0.848485,
+        "delta_pp": 2.6515,
+        "must_resident_per_layer": 1,
+        "activated_per_layer_no_shared": 4,
+        "activated_per_layer_with_shared": 5
+      },
+      {
+        "name": "deepseek_like_E64_k8",
+        "E": 64,
+        "k": 8,
+        "saving_no_shared": 0.875,
+        "saving_with_shared": 0.861538,
+        "delta_pp": 1.3462,
+        "must_resident_per_layer": 1,
+        "activated_per_layer_no_shared": 8,
+        "activated_per_layer_with_shared": 9
+      },
+      {
+        "name": "fine_E256_k8",
+        "E": 256,
+        "k": 8,
+        "saving_no_shared": 0.96875,
+        "saving_with_shared": 0.964981,
+        "delta_pp": 0.3769,
+        "must_resident_per_layer": 1,
+        "activated_per_layer_no_shared": 8,
+        "activated_per_layer_with_shared": 9
+      }
+    ],
+    "formula": {
+      "no_shared": "1 - k/E",
+      "with_shared": "1 - (k+1)/(E+1)  （每层 1 个共享专家）",
+      "must_resident": "L * 1（共享专家每 token 必用，无法按需卸载）"
+    },
+    "finding": "共享专家是「只加载激活参数」框架的结构性例外：它必须常驻，且激活集合里多一个固定项，省驻留上限因此下降。E 越小影响越明显（E=8,k=2 降 8.33pp），细粒度大 E 时影响很小（E=256,k=8 仅降 0.03pp）。这是纯结构账，不是性能实测。",
+    "scope": "结构性数学 + 合成链路实证；不是真实模型遥测",
+    "real_model_telemetry_used": false,
+    "gpu_tested": false,
+    "note": "「共享专家改变路由局部性/缓存命中」仍需真实权重 trace，本模块不下该结论"
+  },
+  "empirical_vs_structure": {
+    "plain_saving": 0.75,
+    "shared_saving": 0.666667,
+    "plain_activated_first_step": 4,
+    "shared_activated_first_step": 6,
+    "plain_n_slots": 16,
+    "shared_n_slots": 18,
+    "structure_formula_matches": true,
+    "note": "跨 4 步去重的 activated_unique 会小于单步激活数，不能拿它当驻留下界；这里改用单步激活数"
+  },
+  "weights_directly_usable": false,
+  "honesty": {
+    "weights": "固定 seed 受控随机值，自定义合成 int4 打包格式",
+    "real_checkpoint_loaded": false,
+    "weights_downloaded": false,
+    "gpu_tested": false,
+    "default_path_changed": false,
+    "attention_kv_tokenizer_rope": "未实现；只跑 MoE block + 线性 head",
+    "kernels_wired_into_runtime": false,
+    "what_this_proves": "命名/偏移 → 按 (层,专家) 连续分片 → 只 pread 激活专家 → 打包 int4 反量化 / BF16 → SwiGLU → greedy 出 token，这条**合成计算图链路**闭环；且「漏读 0 / 意外读 0 / 未激活字节零触碰 / 缓存不改计算」在 SwiGLU 图下仍成立",
+    "what_this_does_not_prove": "不代表真实 GPTQ/AWQ checkpoint 可加载；真实 actorder、scale 排布、共享专家路由细节、MLA/GQA、tokenizer 未对齐"
+  },
+  "category": "(c) 合成权重上的计算图链路闭环"
+}
