@@ -31,6 +31,26 @@
       "detail": ""
     },
     {
+      "name": "phase3_summary.json 口径字段齐全",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "name_probe/naming_report.json 口径字段齐全",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "trace_sensitivity/sensitivity_report.json 口径字段齐全",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "claim_audit.json 口径字段齐全",
+      "ok": true,
+      "detail": ""
+    },
+    {
       "name": "预取实验标记为非性能结论",
       "ok": true,
       "detail": ""
@@ -47,6 +67,61 @@
     },
     {
       "name": "偏移表如实标记未加载真实大模型",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "四套 MoE 命名约定解析且自动识别全对",
+      "ok": true,
+      "detail": "4 套"
+    },
+    {
+      "name": "如实标记权重不可直接使用",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "trace JSON/JSONL 往返四套全一致",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "策略结论如实记录为负载依赖",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "全仓声明审计：无遗漏强表述文档",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "ActivaMoE_评测报告.md 已有 0.1α 口径头",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "ActivaMoE_评测报告_ssd.md 已有 0.1α 口径头",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "ActivaMoE_评测报告_smoke.md 已有 0.1α 口径头",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "ActivaMoE_v2_评测报告.md 已有 0.1α 口径头",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "GPU 迁移施工图存在且标明未执行",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "第四轮标记未 GPU / 未下载权重 / 未改默认路径",
       "ok": true,
       "detail": ""
     },
@@ -81,8 +156,8 @@
       "detail": ""
     }
   ],
-  "passed": 16,
-  "total": 16,
+  "passed": 31,
+  "total": 31,
   "parity": [
     {
       "policy": "lru",

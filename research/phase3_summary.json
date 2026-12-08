@@ -1,0 +1,45 @@
+{
+  "round": 4,
+  "focus": "接入层 / 可迁移性 / 一致性",
+  "naming": {
+    "all_parsed_ok": true,
+    "all_auto_detected_ok": true,
+    "weights_directly_usable": false,
+    "gap_total": 7,
+    "gap_cpu_verifiable_now": 2
+  },
+  "trace": {
+    "conclusion_flips_by_profile": [
+      "skewed"
+    ],
+    "config": {
+      "n_layers": 4,
+      "n_experts": 16,
+      "top_k": 2,
+      "stride": 8,
+      "total_layer_expert": 64,
+      "capacities": [
+        16,
+        24,
+        32,
+        48
+      ],
+      "capacity_fraction": [
+        0.25,
+        0.375,
+        0.5,
+        0.75
+      ]
+    },
+    "all_roundtrips_ok": true
+  },
+  "audit": {
+    "n_claims": 14,
+    "docs_without_disclaimer": 0
+  },
+  "gpu_tested": false,
+  "real_large_model_loaded": false,
+  "weights_downloaded": false,
+  "default_path_changed": false,
+  "category": "(c) 合成头部解析 + 合成 trace 离线回放 + 静态审计"
+}

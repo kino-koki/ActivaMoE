@@ -21,6 +21,12 @@ from .research_exp import (PageHot, prefetch_gate_scan, gate_ratio_scan,
 from .offsets import (parse_safetensors_header, build_expert_offset_table,
                       offset_table_report, build_model_from_offsets,
                       OffsetTable)
+from .naming import (CONVENTIONS, SEMANTIC_GAP, detect_convention,
+                     parse_named_offsets, compatibility_report,
+                     naming_report, read_header)
+from .trace_io import (TRACE_FORMAT, validate_trace, load_trace,
+                       export_trace, synth_trace, locality_stats,
+                       replay, sensitivity_report)
 from .continuous import ContinuousScheduler
 
 __version__ = "0.1α"

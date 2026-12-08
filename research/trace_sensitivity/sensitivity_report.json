@@ -1,0 +1,265 @@
+{
+  "profiles": [
+    "tiny_like",
+    "skewed",
+    "drifty",
+    "burst"
+  ],
+  "config": {
+    "n_layers": 4,
+    "n_experts": 16,
+    "top_k": 2,
+    "stride": 8,
+    "total_layer_expert": 64,
+    "capacities": [
+      16,
+      24,
+      32,
+      48
+    ],
+    "capacity_fraction": [
+      0.25,
+      0.375,
+      0.5,
+      0.75
+    ]
+  },
+  "results": [
+    {
+      "profile": "tiny_like",
+      "synthetic": true,
+      "locality": {
+        "jaccard_mean": 0.4025,
+        "over_active_mean": 0.4364,
+        "traffic_top20pct": 0.2637,
+        "n_events": 3200,
+        "n_unique": 64
+      },
+      "json_jsonl_roundtrip_identical": true,
+      "verdict": [
+        {
+          "capacity_experts": 16,
+          "lru_hit_pct": 50.19,
+          "oracle_pin_hit_pct": 29.84,
+          "best_online_policy": "lru",
+          "best_online_hit_pct": 50.19,
+          "best_online_minus_lru_pp": 0.0,
+          "oracle_minus_lru_pp": -20.35,
+          "policy_worth_it": false
+        },
+        {
+          "capacity_experts": 24,
+          "lru_hit_pct": 56.91,
+          "oracle_pin_hit_pct": 44.19,
+          "best_online_policy": "lru",
+          "best_online_hit_pct": 56.91,
+          "best_online_minus_lru_pp": 0.0,
+          "oracle_minus_lru_pp": -12.72,
+          "policy_worth_it": false
+        },
+        {
+          "capacity_experts": 32,
+          "lru_hit_pct": 65.47,
+          "oracle_pin_hit_pct": 57.44,
+          "best_online_policy": "lru",
+          "best_online_hit_pct": 65.47,
+          "best_online_minus_lru_pp": 0.0,
+          "oracle_minus_lru_pp": -8.03,
+          "policy_worth_it": false
+        },
+        {
+          "capacity_experts": 48,
+          "lru_hit_pct": 81.59,
+          "oracle_pin_hit_pct": 80.97,
+          "best_online_policy": "lru",
+          "best_online_hit_pct": 81.59,
+          "best_online_minus_lru_pp": 0.0,
+          "oracle_minus_lru_pp": -0.62,
+          "policy_worth_it": false
+        }
+      ],
+      "any_worth_it": false,
+      "max_gain_pp": 0.0
+    },
+    {
+      "profile": "skewed",
+      "synthetic": true,
+      "locality": {
+        "jaccard_mean": 0.1808,
+        "over_active_mean": 0.2945,
+        "traffic_top20pct": 0.5881,
+        "n_events": 3200,
+        "n_unique": 64
+      },
+      "json_jsonl_roundtrip_identical": true,
+      "verdict": [
+        {
+          "capacity_experts": 16,
+          "lru_hit_pct": 46.69,
+          "oracle_pin_hit_pct": 62.47,
+          "best_online_policy": "lfu_online",
+          "best_online_hit_pct": 61.62,
+          "best_online_minus_lru_pp": 14.93,
+          "oracle_minus_lru_pp": 15.78,
+          "policy_worth_it": true
+        },
+        {
+          "capacity_experts": 24,
+          "lru_hit_pct": 62.94,
+          "oracle_pin_hit_pct": 74.06,
+          "best_online_policy": "lfu_online",
+          "best_online_hit_pct": 72.81,
+          "best_online_minus_lru_pp": 9.87,
+          "oracle_minus_lru_pp": 11.12,
+          "policy_worth_it": true
+        },
+        {
+          "capacity_experts": 32,
+          "lru_hit_pct": 73.38,
+          "oracle_pin_hit_pct": 81.72,
+          "best_online_policy": "lfu_online",
+          "best_online_hit_pct": 79.81,
+          "best_online_minus_lru_pp": 6.43,
+          "oracle_minus_lru_pp": 8.34,
+          "policy_worth_it": true
+        },
+        {
+          "capacity_experts": 48,
+          "lru_hit_pct": 88.38,
+          "oracle_pin_hit_pct": 92.03,
+          "best_online_policy": "lfu_online",
+          "best_online_hit_pct": 91.03,
+          "best_online_minus_lru_pp": 2.65,
+          "oracle_minus_lru_pp": 3.65,
+          "policy_worth_it": false
+        }
+      ],
+      "any_worth_it": true,
+      "max_gain_pp": 14.93
+    },
+    {
+      "profile": "drifty",
+      "synthetic": true,
+      "locality": {
+        "jaccard_mean": 0.0701,
+        "over_active_mean": 0.1228,
+        "traffic_top20pct": 0.2409,
+        "n_events": 3200,
+        "n_unique": 64
+      },
+      "json_jsonl_roundtrip_identical": true,
+      "verdict": [
+        {
+          "capacity_experts": 16,
+          "lru_hit_pct": 22.16,
+          "oracle_pin_hit_pct": 27.59,
+          "best_online_policy": "shallow_first",
+          "best_online_hit_pct": 23.22,
+          "best_online_minus_lru_pp": 1.06,
+          "oracle_minus_lru_pp": 5.43,
+          "policy_worth_it": false
+        },
+        {
+          "capacity_experts": 24,
+          "lru_hit_pct": 33.25,
+          "oracle_pin_hit_pct": 40.94,
+          "best_online_policy": "fifo",
+          "best_online_hit_pct": 36.28,
+          "best_online_minus_lru_pp": 3.03,
+          "oracle_minus_lru_pp": 7.69,
+          "policy_worth_it": false
+        },
+        {
+          "capacity_experts": 32,
+          "lru_hit_pct": 45.53,
+          "oracle_pin_hit_pct": 53.47,
+          "best_online_policy": "fifo",
+          "best_online_hit_pct": 48.59,
+          "best_online_minus_lru_pp": 3.06,
+          "oracle_minus_lru_pp": 7.94,
+          "policy_worth_it": false
+        },
+        {
+          "capacity_experts": 48,
+          "lru_hit_pct": 72.0,
+          "oracle_pin_hit_pct": 77.44,
+          "best_online_policy": "lfu_online",
+          "best_online_hit_pct": 73.28,
+          "best_online_minus_lru_pp": 1.28,
+          "oracle_minus_lru_pp": 5.44,
+          "policy_worth_it": false
+        }
+      ],
+      "any_worth_it": false,
+      "max_gain_pp": 3.06
+    },
+    {
+      "profile": "burst",
+      "synthetic": true,
+      "locality": {
+        "jaccard_mean": 0.6168,
+        "over_active_mean": 0.7246,
+        "traffic_top20pct": 0.4522,
+        "n_events": 3200,
+        "n_unique": 64
+      },
+      "json_jsonl_roundtrip_identical": true,
+      "verdict": [
+        {
+          "capacity_experts": 16,
+          "lru_hit_pct": 85.31,
+          "oracle_pin_hit_pct": 51.84,
+          "best_online_policy": "lru",
+          "best_online_hit_pct": 85.31,
+          "best_online_minus_lru_pp": 0.0,
+          "oracle_minus_lru_pp": -33.47,
+          "policy_worth_it": false
+        },
+        {
+          "capacity_experts": 24,
+          "lru_hit_pct": 87.75,
+          "oracle_pin_hit_pct": 70.56,
+          "best_online_policy": "lru",
+          "best_online_hit_pct": 87.75,
+          "best_online_minus_lru_pp": 0.0,
+          "oracle_minus_lru_pp": -17.19,
+          "policy_worth_it": false
+        },
+        {
+          "capacity_experts": 32,
+          "lru_hit_pct": 90.28,
+          "oracle_pin_hit_pct": 80.62,
+          "best_online_policy": "lru",
+          "best_online_hit_pct": 90.28,
+          "best_online_minus_lru_pp": 0.0,
+          "oracle_minus_lru_pp": -9.66,
+          "policy_worth_it": false
+        },
+        {
+          "capacity_experts": 48,
+          "lru_hit_pct": 94.53,
+          "oracle_pin_hit_pct": 94.44,
+          "best_online_policy": "lru",
+          "best_online_hit_pct": 94.53,
+          "best_online_minus_lru_pp": 0.0,
+          "oracle_minus_lru_pp": -0.09,
+          "policy_worth_it": false
+        }
+      ],
+      "any_worth_it": false,
+      "max_gain_pp": 0.0
+    }
+  ],
+  "conclusion_flips_by_profile": [
+    "skewed"
+  ],
+  "interpretation": "若某些 profile 下「最佳在线策略相对 LRU >= 5pp」，则上一轮『策略收益有限』是**负载依赖**的结论，不能推广到真实模型；这正好印证报告第十章的 trace 偏差风险。合成 trace 不是真实模型遥测，只用于敏感性检验。",
+  "honesty": {
+    "real_model_telemetry_used": false,
+    "all_traces_synthetic": true,
+    "gpu_tested": false,
+    "wall_latency_measured": false,
+    "note": "离线缓存模拟，不经过 store，不产生 wall 延迟数字"
+  },
+  "category": "(c) 合成 trace 上的离线回放"
+}

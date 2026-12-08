@@ -10,8 +10,25 @@
 ```bash
 python research/run_research.py     # 第一轮：trace 账本 + 六种策略 A/B
 python research/run_phase2.py       # 第二轮：门控 / 分组 / 全因子 / 偏移表
-python research/verify_all.py       # 收口：口径标记 + 同源 + 偏移表往返
+python research/run_phase3.py       # 第四轮：命名适配 / trace 敏感性 / 声明审计
+python research/verify_all.py       # 收口：口径标记 + 同源 + 往返 + 接入层
 ```
+
+## 第三、四轮
+
+| 轮次 | 做了什么 | 结论 |
+|---|---|---|
+| 三（收口） | `--cache-policy` 接进运行时、`VictimSelector` 与离线同源、偏移表端到端重建 | 5/5 同源；默认 lru 未改；抓到 2 个真 bug |
+| 四（接入层） | 4 套主流 MoE 命名适配、外部 trace 导入与敏感性、全仓声明审计、**GPU 迁移施工图** | **名字能解析 ≠ 权重能直接用**（7 项 gap，CPU 仅可验 2 项）；上一轮「策略收益有限」是**负载依赖**结论；4 份旧报告补齐 0.1α 口径头 |
+
+第四轮产物：`name_probe/naming_report.json`、
+`trace_sensitivity/sensitivity_report.json`（含 4 套合成 trace）、
+`claim_audit.json` / `claim_audit.md`、`phase3_summary.json`、
+`GPU_MIGRATION.md`。
+
+**施工图不是实验结果**：9 个 GPU 实验（E1–E9）全部尚未执行，
+P4（真实权重 + GPU + 同口径基线）与 P5（SwiGLU / 真实反量化 / RoPE
+计算图）是硬门槛。跨过去之前不写「可用」「超越」。
 
 ## 产物与结论
 
@@ -23,11 +40,15 @@ python research/verify_all.py       # 收口：口径标记 + 同源 + 偏移表
 | `quant_factor.json` | 9 配置 × 2 页状态全因子 | 位宽影响随后端反转；冷/热对照未建立 |
 | `offset_table.json` | safetensors (层,专家) 偏移表 | 16/16 逐字节对拍；GGUF 未读未验证 |
 | `model_from_offsets/` | 偏移表重建的可部署目录 | 分片逐字节相同、三后端逐 token 一致 |
+| `name_probe/naming_report.json` | 4 套主流 MoE 命名 + 语义 gap | 名字映射解决但权重不可直接用 |
+| `trace_sensitivity/sensitivity_report.json` | 4 套合成 trace 回放 | 策略结论负载依赖（高倾斜下 +14.93pp） |
+| `claim_audit.json` / `.md` | 14 条历史表述的口径登记 | 4 份旧报告已补 0.1α 头 |
+| `GPU_MIGRATION.md` | E1–E9 可执行施工图 | **全部尚未执行**，P4/P5 是硬门槛 |
 | `verify_all.json` | 本页自检结果 | 见下 |
 
 ## 收口自检
 
-- 检查项 **16/16** 通过
+- 检查项 **31/31** 通过
 - 运行时缓存与离线 A/B **同源**（`VictimSelector`），默认策略仍是 `lru`
 - `--cache-policy` / `--gemm-backend` 为可开关能力，**未改默认推理路径**
 
@@ -37,7 +58,10 @@ python research/verify_all.py       # 收口：口径标记 + 同源 + 偏移表
 - GGUF 解析未读未验证（`OffsetTable.from_gguf` 明确抛 NotImplementedError）；
 - 冷/热页对照在本容器无法建立（`mincore` 恒报 0 页驻留、fadvise 无效）；
 - 预取注入延迟是解析式仿真，不是设备实测；
-- 报告第十一章列出的 9 类结论，全部必须等真实 GPU + 真实权重。
+- 4 套命名约定只用**合成的零权重假头部**验证，未下载任何真实 checkpoint；
+- 4 套敏感性 trace 全是**合成**，不是真实模型 router 遥测；
+- 报告第十一章列出的 9 类结论，全部必须等真实 GPU + 真实权重
+  （见 `GPU_MIGRATION.md` 的 E1–E9 与 P4/P5 门槛）。
 
 **CPU 侧到此收口**。在跨过硬件门槛前，本仓库保持 0.1α 试验口径，
 不写「超越 / 领先 / 可用」，不做容量规划或上线决策。

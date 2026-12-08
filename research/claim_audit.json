@@ -1,0 +1,127 @@
+{
+  "version": "0.1α (0.1a0)",
+  "banner_added_to": [
+    [
+      "ActivaMoE_评测报告.md",
+      "已有"
+    ],
+    [
+      "ActivaMoE_评测报告_ssd.md",
+      "已有"
+    ],
+    [
+      "ActivaMoE_评测报告_smoke.md",
+      "已有"
+    ],
+    [
+      "ActivaMoE_v2_评测报告.md",
+      "已有"
+    ]
+  ],
+  "claims": [
+    {
+      "claim": "峰值驻留 26 MiB / 全量 4.5%",
+      "basis": "解析式仿真 + 合成轨迹",
+      "source": "ActivaMoE_评测报告.md",
+      "scope": "机制级驻留账",
+      "limit": "不是 GPU 显存实测"
+    },
+    {
+      "claim": "470 / 469 / 334 tok/s",
+      "basis": "解析式仿真（DRAM / SSD 两档）",
+      "source": "ActivaMoE_评测报告*.md",
+      "scope": "相对全量常驻 96% / 68%",
+      "limit": "不是真实硬件吞吐"
+    },
+    {
+      "claim": "stall 比静态热缓存低 4.9× / 4.7×",
+      "basis": "解析式时间线仿真",
+      "source": "ActivaMoE_评测报告.md",
+      "scope": "同类策略同轨迹对照",
+      "limit": "跨系统不可比"
+    },
+    {
+      "claim": "35B-A3B / 2.89 GiB / 22.7×",
+      "basis": "按参数量的容量账 + 真实 pread/RSS（CPU）",
+      "source": "ActivaMoE_评测报告.md 第 26 章",
+      "scope": "主机内存，不是显存",
+      "limit": "未加载真实 35B 权重"
+    },
+    {
+      "claim": "逐 token 与全量常驻 100% 一致 / 漏读 0",
+      "basis": "真训练 tiny MoE 真实前向",
+      "source": "DEPLOYMENT.md / research",
+      "scope": "(c) 类实证",
+      "limit": "仅 tiny 模型，不外推"
+    },
+    {
+      "claim": "自动攒批 2.1~2.3× / 7.55×",
+      "basis": "本机 CPU HTTP 真跑（9 次交错）",
+      "source": "DEPLOYMENT.md",
+      "scope": "(c) 类实测",
+      "limit": "7.55× 大头是关攒批时 GIL 争抢，非内核收益"
+    },
+    {
+      "claim": "多进程池 1.53~1.95×",
+      "basis": "本机 CPU 真跑（3 次重复）",
+      "source": "DEPLOYMENT.md",
+      "scope": "(c) 类实测",
+      "limit": "受 2 核 cgroup quota 限制"
+    },
+    {
+      "claim": "int4 常驻个位数 MiB / resident 6.88 MiB",
+      "basis": "独立子进程 /proc/self/statm",
+      "source": "DEPLOYMENT.md",
+      "scope": "(c) 类实测",
+      "limit": "用时间换内存，packed 慢 42%"
+    },
+    {
+      "claim": "GEMM 省至 97%",
+      "basis": "按 (层,专家) 去重的调用数账",
+      "source": "DEPLOYMENT.md",
+      "scope": "机制级账",
+      "limit": "不是 wall 加速比"
+    },
+    {
+      "claim": "预取在 CPU 热页零收益 / 0.2ms 起转正",
+      "basis": "真 sleep 注入 + oracle 提前一整层",
+      "source": "DEPLOYMENT.md / research",
+      "scope": "(c) 类 + 解析仿真",
+      "limit": "不是设备实测；解析模型未复现拐点"
+    },
+    {
+      "claim": "C int8 GEMM 慢 2~6×",
+      "basis": "本机 OpenBLAS 对比真跑",
+      "source": "DEPLOYMENT.md",
+      "scope": "(c) 类实证（负面）",
+      "limit": "证明「写 C 扩展就能省算力」不成立"
+    },
+    {
+      "claim": "SiDA-MoE 2.60×/3.93×、ExpertFlow 15.99GB",
+      "basis": "他人在 A100 / 单 GPU 实测",
+      "source": "research/相似方向深度研究与借鉴.md",
+      "scope": "(a) 类文献",
+      "limit": "**不是本原型结果**，硬件不可横比"
+    },
+    {
+      "claim": "跨请求去重 67.93%",
+      "basis": "真实 router trace 按 step 对齐账本",
+      "source": "research/trace_ledger.json",
+      "scope": "(c) 类",
+      "limit": "不等于 wall 收益（未测）"
+    },
+    {
+      "claim": "策略收益有限（最佳 +4.32pp）",
+      "basis": "tiny trace 上六种策略离线 A/B",
+      "source": "research/policy_ab.json",
+      "scope": "(c) 类",
+      "limit": "**负载依赖**：高倾斜合成 trace 下 +14.93pp（本轮发现）"
+    }
+  ],
+  "n_claims": 14,
+  "docs_without_disclaimer": [],
+  "gpu_tested": false,
+  "real_large_model_loaded": false,
+  "production_ready": false,
+  "note": "审计只加统一口径头、不改历史正文；历史仿真数字保留原貌但明确限定来源与不可外推性。"
+}

@@ -967,5 +967,81 @@
       "research/verify_all.py",
       "research/model_from_offsets/"
     ]
+  },
+  "round12_access_layer": {
+    "trigger": "继续完善：接入层 / 可迁移性 / 一致性（不重复已否决机制）",
+    "version_unchanged": "0.1α (0.1a0)",
+    "default_path_behavior_unchanged": true,
+    "new_modules": [
+      "activamoe/naming.py",
+      "activamoe/trace_io.py",
+      "research/run_phase3.py",
+      "research/GPU_MIGRATION.md"
+    ],
+    "naming": {
+      "conventions": [
+        "mixtral_hf",
+        "qwen3moe_hf",
+        "switch_t5",
+        "activamoe_tiny"
+      ],
+      "all_parsed_ok": true,
+      "all_auto_detected_ok": true,
+      "weights_directly_usable": false,
+      "gap_total": 7,
+      "gap_cpu_verifiable_now": 2,
+      "headline": "名字能解析出 (层,专家,角色) 偏移表 ≠ 权重能直接用；G1 SwiGLU/G3 GPTQ量化/G4共享专家/G5 router/G6 RoPE 未适配",
+      "verification": "4 份合成零权重假 safetensors 头部（未下载任何权重）",
+      "weights_downloaded": false,
+      "data_bytes_read": 0
+    },
+    "trace_sensitivity": {
+      "profiles": [
+        "tiny_like",
+        "skewed",
+        "drifty",
+        "burst"
+      ],
+      "config": "4层×16专家=64, 容量 16/24/32/48 (25%~75%), stride=8",
+      "json_jsonl_roundtrip_all_ok": true,
+      "conclusion_flips_by_profile": [
+        "skewed"
+      ],
+      "skewed_best_online_minus_lru_pp": 14.93,
+      "tiny_like_best_online_minus_lru_pp": 0.0,
+      "headline": "上一轮「策略收益有限」是负载依赖结论，不能推广到真实模型；印证报告第十章 trace 偏差风险",
+      "oracle_pin_note": "高时间局部性负载下静态热门 pin 反而输给 LRU (tiny_like -20.35pp / burst -33.47pp)",
+      "bug_fixed": "第一版 _infer_layer_stride 把「每层事件数」误当「每 token 事件数」，相邻 Jaccard 恒 0；且容量占全集 0.8%~6% 与上一轮 不可比。改为显式 stride + 同比例容量后数字才成立",
+      "all_traces_synthetic": true,
+      "real_model_telemetry_used": false
+    },
+    "claim_audit": {
+      "docs_banner_added": 4,
+      "n_claims": 14,
+      "docs_without_disclaimer": 0,
+      "note": "4 份早期评测报告此前完全没有 0.1α 声明，内含 26MiB/96%/470tok/s/35B-A3B 等易误读数字；已补统一口径头并登记 14 条表述"
+    },
+    "gpu_migration_plan": {
+      "file": "research/GPU_MIGRATION.md",
+      "experiments": "E1-E9 全部尚未执行",
+      "hard_gates": [
+        "P4 真实权重+GPU+同口径基线",
+        "P5 SwiGLU/真实量化反量化/RoPE 计算图"
+      ],
+      "is_result": false
+    },
+    "selfcheck": {
+      "verify_all": "31/31",
+      "product": "70/70",
+      "framework": "52/52",
+      "single": "48/48",
+      "quant_three_backends": "48/48 each",
+      "pool_2w": "24/24",
+      "pool_3w": "24/24"
+    },
+    "gpu_tested": false,
+    "real_large_model_loaded": false,
+    "production_ready": false,
+    "cpu_side_status": "机制+接入层+一致性全部收口；剩余仅 P4/P5 硬件门槛"
   }
 }

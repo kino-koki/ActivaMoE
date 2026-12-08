@@ -1,0 +1,326 @@
+"""主流 MoE checkpoint 的张量命名适配 + **语义 gap 清单**。
+
+这一层是「真实权重接入路径」在 CPU 侧最后一段还没做的前置。
+上一轮的 ``offsets.py`` 只认识本仓库自定义命名 ``L0.E0.W1``；
+真实 HF/GGUF MoE 用的是完全不同的名字，而且**语义也不兼容**。
+
+本模块做两件事，边界写死：
+
+1. 从 safetensors **头部**（不读权重数据区）把主流命名解析成统一的
+   ``(层, 专家, 角色) -> 字节区间`` 表；用**合成的假头部**验证，
+   不下载、不加载任何真实大模型权重。
+2. 产出一份**语义 gap 清单**：把「名字能解析」和「权重能直接用」
+   分开。这是本轮最重要的结论——解析命名只是第一步，真正的差距在
+   计算图、量化打包与共享专家。
+
+**没有 GPU 实测，没有加载 35B-A3B / 671B 等真实权重。**
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import struct
+from collections import defaultdict
+
+# ---------------------------------------------------------------- 命名约定
+# 角色统一为：gate / up / down / expert_bias / router / shared_gate 等
+# 注意真实 MoE 普遍是 SwiGLU：FFN(x) = down( SiLU(gate(x)) * up(x) )
+# 本原型是 GELU 两矩阵：FFN(x) = W2( GELU(W1 x + b1) + b2 )
+CONVENTIONS = {
+    "mixtral_hf": {
+        "desc": "Mixtral / Mistral HF block_sparse_moe（SwiGLU）",
+        "expert": re.compile(
+            r"^model\.layers\.(\d+)\.block_sparse_moe\.experts\.(\d+)"
+            r"\.(w1|w2|w3)\.weight$"),
+        "role": {"w1": "gate", "w2": "down", "w3": "up"},
+        "router": re.compile(
+            r"^model\.layers\.(\d+)\.block_sparse_moe\.gate\.weight$"),
+    },
+    "qwen3moe_hf": {
+        "desc": "Qwen3-MoE / DeepSeek-MoE HF mlp.experts（SwiGLU，"
+                "常带共享专家与 e_score_correction_bias）",
+        "expert": re.compile(
+            r"^model\.layers\.(\d+)\.mlp\.experts\.(\d+)"
+            r"\.(gate_proj|up_proj|down_proj)\.weight$"),
+        "role": {"gate_proj": "gate", "up_proj": "up",
+                 "down_proj": "down"},
+        "router": re.compile(
+            r"^model\.layers\.(\d+)\.mlp\.gate\.weight$"),
+    },
+    "switch_t5": {
+        "desc": "Switch / T5 风格专家（两矩阵，无 SwiGLU up）",
+        "expert": re.compile(
+            r"^(?:encoder|decoder)\.block\.(\d+)\.layer\.\d+\.mlp"
+            r"\.experts\.expert_(\d+)\.(wi|wo)\.weight$"),
+        "role": {"wi": "gate", "wo": "down"},
+        "router": re.compile(r"router\.classifier\.weight$"),
+    },
+    "activamoe_tiny": {
+        "desc": "本仓库自训练 tiny MoE（GELU 两矩阵 + bias）",
+        "expert": re.compile(r"^L(\d+)\.E(\d+)\.(W1|W2|b1|b2)$"),
+        "role": {"W1": "gate", "W2": "down",
+                 "b1": "gate_bias", "b2": "down_bias"},
+        "router": re.compile(r"^L(\d+)\.router$"),
+    },
+}
+
+SEMANTIC_GAP = [
+    {"id": "G1", "item": "FFN 计算图", "ours": "GELU 两矩阵 W1/b1/W2/b2",
+     "theirs": "SwiGLU 三矩阵 gate/up/down（SiLU(gate) ⊙ up → down）",
+     "impact": "致命：张量数量、形状、前向都不同，"
+               "必须重写专家前向，不能只改名字映射",
+     "cpu_verifiable": False},
+    {"id": "G2", "item": "bias", "ours": "每个专家有 b1/b2",
+     "theirs": "主流 MoE 专家通常无 bias",
+     "impact": "低：缺项补零即可，但要写进适配层契约",
+     "cpu_verifiable": True},
+    {"id": "G3", "item": "量化打包", "ours": "自研 per-tensor/per-channel "
+                                          "int8/int4 + scale，裸字节分片",
+     "theirs": "GPTQ / AWQ / GGUF 的分组量化（group_size、zero point、"
+               "交错 nibble、actorder）",
+     "impact": "致命：字节布局不兼容，需按真实格式实现反量化内核",
+     "cpu_verifiable": False},
+    {"id": "G4", "item": "共享专家", "ours": "无",
+     "theirs": "Qwen3-MoE / DeepSeek 常含 shared_expert 恒定参与",
+     "impact": "中：改变路由局部性与缓存命中；文献已证共享专家"
+               "会拉低路由一致性",
+     "cpu_verifiable": False},
+    {"id": "G5", "item": "router 结构", "ours": "L{l}.router 单层线性 + top-k",
+     "theirs": "gate.weight + e_score_correction_bias + norm/top-k 变体",
+     "impact": "中：激活集合不同，缓存/预取结论不可直接迁移",
+     "cpu_verifiable": False},
+    {"id": "G6", "item": "注意力与位置编码", "ours": "绝对位置表 + 单层简化 attn",
+     "theirs": "RoPE / MLA / GQA + KV cache 语义",
+     "impact": "致命：会话等价性与窗口行为都不同",
+     "cpu_verifiable": False},
+    {"id": "G7", "item": "张量命名与 dtype", "ours": "L0.E0.W1 / F32",
+     "theirs": "model.layers.0... / BF16、F16、打包 int4",
+     "impact": "**本模块解决这一项**；其余 G1–G6 仍未解决",
+     "cpu_verifiable": True},
+]
+
+
+# ---------------------------------------------------------------- 头部解析
+def read_header(path: str) -> dict:
+    """只读头部 JSON，不读权重数据区（与 offsets.py 同口径）。"""
+    with open(path, "rb") as f:
+        n = struct.unpack("<Q", f.read(8))[0]
+        if n <= 0 or n > 64 * 2**20:
+            raise ValueError(f"头部长度异常: {n}")
+        head = json.loads(f.read(n))
+    return {"header_bytes": n, "data_start": 8 + n,
+            "file_size": os.path.getsize(path),
+            "tensors": {k: v for k, v in head.items()
+                        if k != "__metadata__"}}
+
+
+def detect_convention(header: dict) -> tuple:
+    """按命中张量数自动选命名约定，返回 (name, score)。"""
+    best, score = None, 0
+    for name, spec in CONVENTIONS.items():
+        n = sum(1 for k in header["tensors"]
+                if spec["expert"].match(k))
+        if n > score:
+            best, score = name, n
+    return best, score
+
+
+def parse_named_offsets(path: str, convention: str | None = None) -> dict:
+    """解析成统一的 ``(层, 专家, 角色)`` 偏移表 + 完整性诊断。"""
+    h = read_header(path)
+    conv, hits = (convention or detect_convention(h)[0],
+                  detect_convention(h)[1])
+    if conv is None:
+        raise ValueError("未识别任何 MoE 命名约定")
+    spec = CONVENTIONS[conv]
+
+    experts = defaultdict(dict)
+    routers, shared, other = {}, {}, []
+    for name, info in h["tensors"].items():
+        a, b = info["data_offsets"]
+        rec = {"name": name, "offset": a + h["data_start"],
+               "length": b - a, "shape": info["shape"],
+               "dtype": info["dtype"]}
+        m = spec["expert"].match(name)
+        if m:
+            l, e, raw = int(m.group(1)), int(m.group(2)), m.group(3)
+            role = spec["role"][raw]
+            experts[(l, e)][role] = rec
+            continue
+        rm = spec["router"].match(name) if spec.get("router") else None
+        if rm:
+            routers[int(rm.group(1)) if rm.groups() else -1] = rec
+            continue
+        if "shared_expert" in name or "shared" in name.lower():
+            shared[name] = rec
+            continue
+        other.append(name)
+
+    # 完整性：每个专家应有的角色集合
+    want_roles = set(spec["role"].values())
+    errors = []
+    for key, parts in sorted(experts.items()):
+        miss = want_roles - set(parts)
+        if miss:
+            errors.append(f"L{key[0]}E{key[1]} 缺角色 {sorted(miss)}")
+    layers = sorted({k[0] for k in experts})
+    n_experts = max((k[1] for k in experts), default=-1) + 1
+
+    return {
+        "convention": conv,
+        "convention_desc": spec["desc"],
+        "source": os.path.basename(path),
+        "data_start": h["data_start"],
+        "file_size": h["file_size"],
+        "n_layers": len(layers),
+        "n_experts": n_experts,
+        "n_expert_entries": len(experts),
+        "roles_expected": sorted(want_roles),
+        "roles_found": sorted({r for p in experts.values()
+                               for r in p}),
+        "n_routers": len(routers),
+        "n_shared_expert_tensors": len(shared),
+        "n_other_tensors": len(other),
+        "integrity_errors": errors[:20],
+        "n_integrity_errors": len(errors),
+        "experts": {f"L{l}.E{e}": parts
+                    for (l, e), parts in sorted(experts.items())},
+        "data_bytes_read": 0,
+        "note": "仅解析头部 JSON；未读取任何权重数据区字节",
+    }
+
+
+def compatibility_report(parsed: dict) -> dict:
+    """把「名字解析成功」与「权重能直接用」明确分开。"""
+    conv = parsed["convention"]
+    return {
+        "convention": conv,
+        "name_mapping_solved": parsed["n_integrity_errors"] == 0,
+        "weights_directly_usable": False,
+        "reason": "偏移表只解决 G7（命名/dtype）；G1 计算图、G3 量化打包、"
+                  "G4 共享专家、G5 router、G6 注意力/位置编码 均未适配",
+        "gap_items": SEMANTIC_GAP,
+        "gap_total": len(SEMANTIC_GAP),
+        "gap_cpu_verifiable_now": sum(1 for g in SEMANTIC_GAP
+                                      if g["cpu_verifiable"]),
+        "conclusion": (
+            "「能解析出 (层,专家) 偏移表」不等于「能加载真实 MoE 权重」。"
+            "本原型当前前向是 GELU 两矩阵 + 绝对位置表 + 自研裸 int4，"
+            "与主流 SwiGLU/BF16/GPTQ/RoPE 模型不兼容；"
+            "需要重写专家前向、反量化内核与注意力，"
+            "且这些必须配合真实权重与 GPU 才能验证。"),
+        "gpu_tested": False,
+        "real_large_model_loaded": False,
+        "category": "(c) 头部布局解析 + 静态语义分析，非运行验证",
+    }
+
+
+# ---------------------------------------------------------------- 合成验证
+def make_fake_checkpoint(path: str, convention: str,
+                         n_layers: int = 2, n_experts: int = 8,
+                         shapes: dict | None = None) -> dict:
+    """造一份**只有头部 + 全零数据区**的假 safetensors 用于验证解析。
+
+    绝不下载权重；张量内容是零，只用来验证命名→偏移表映射正确。
+    """
+    spec = CONVENTIONS[convention]
+    shapes = shapes or {"gate": (128, 64), "up": (128, 64),
+                        "down": (64, 128), "gate_bias": (128,),
+                        "down_bias": (64,), "router": (n_experts, 64)}
+    tensors, off, blobs = {}, 0, []
+    raw_to_role = {v: k for k, v in spec["role"].items()}
+    # 反查：role -> 原始后缀名
+    role_to_raw = {}
+    for raw, role in spec["role"].items():
+        role_to_raw[role] = raw
+    for l in range(n_layers):
+        for e in range(n_experts):
+            for role, raw in role_to_raw.items():
+                if convention == "mixtral_hf":
+                    name = (f"model.layers.{l}.block_sparse_moe."
+                            f"experts.{e}.{raw}.weight")
+                elif convention == "qwen3moe_hf":
+                    name = (f"model.layers.{l}.mlp.experts.{e}."
+                            f"{raw}.weight")
+                elif convention == "switch_t5":
+                    name = (f"encoder.block.{l}.layer.1.mlp."
+                            f"experts.expert_{e}.{raw}.weight")
+                else:
+                    name = f"L{l}.E{e}.{raw}"
+                shp = list(shapes.get(role, (4, 4)))
+                nbytes = 4 * int(__import__("math").prod(shp))
+                tensors[name] = {"dtype": "F32", "shape": shp,
+                                 "data_offsets": [off, off + nbytes]}
+                blobs.append(bytes(nbytes))
+                off += nbytes
+    # router
+    if convention == "mixtral_hf":
+        rn = f"model.layers.0.block_sparse_moe.gate.weight"
+    elif convention == "qwen3moe_hf":
+        rn = f"model.layers.0.mlp.gate.weight"
+    elif convention == "switch_t5":
+        rn = "router.classifier.weight"
+    else:
+        rn = "L0.router"
+    shp = list(shapes["router"])
+    nb = 4 * int(__import__("math").prod(shp))
+    tensors[rn] = {"dtype": "F32", "shape": shp,
+                   "data_offsets": [off, off + nb]}
+    blobs.append(bytes(nb))
+    off += nb
+
+    head = json.dumps(tensors, separators=(",", ":")).encode("utf-8")
+    with open(path, "wb") as f:
+        f.write(struct.pack("<Q", len(head)))
+        f.write(head)
+        for b in blobs:
+            f.write(b)
+    return {"path": path, "n_tensors": len(tensors),
+            "header_bytes": len(head), "data_bytes": off,
+            "weights_are_zeros": True, "downloaded": False}
+
+
+def naming_report(out_dir: str) -> dict:
+    """对四套约定各造一份假 checkpoint，验证解析并产出 gap 清单。"""
+    os.makedirs(out_dir, exist_ok=True)
+    results = []
+    for conv in CONVENTIONS:
+        fake = os.path.join(out_dir, f"fake_{conv}.safetensors")
+        meta = make_fake_checkpoint(fake, conv)
+        parsed = parse_named_offsets(fake, conv)
+        auto, score = detect_convention(read_header(fake))
+        results.append({
+            "convention": conv,
+            "desc": CONVENTIONS[conv]["desc"],
+            "fake_meta": meta,
+            "auto_detected": auto,
+            "auto_detect_correct": auto == conv,
+            "parsed": {k: parsed[k] for k in (
+                "n_layers", "n_experts", "n_expert_entries",
+                "roles_expected", "roles_found", "n_routers",
+                "n_shared_expert_tensors", "n_integrity_errors")},
+            "integrity_ok": parsed["n_integrity_errors"] == 0,
+        })
+    return {
+        "conventions_tested": list(CONVENTIONS),
+        "results": results,
+        "all_parsed_ok": all(r["integrity_ok"] for r in results),
+        "all_auto_detected_ok": all(r["auto_detect_correct"]
+                                    for r in results),
+        "compatibility": compatibility_report(
+            parse_named_offsets(
+                os.path.join(out_dir,
+                             "fake_qwen3moe_hf.safetensors"),
+                "qwen3moe_hf")),
+        "honesty": {
+            "weights_downloaded": False,
+            "data_bytes_read_from_real_checkpoint": 0,
+            "fake_tensors_are_zeros": True,
+            "gpu_tested": False,
+            "real_large_model_loaded": False,
+            "what_this_proves": "只验证命名→(层,专家,角色)偏移表的映射正确；"
+                                "不证明任何真实权重可被本原型加载或推理",
+        },
+        "category": "(c) 合成头部解析 + 静态语义分析",
+    }
