@@ -169,6 +169,67 @@ def offset_table_report(checkpoint: str, model_dir: str,
     }
 
 
+def build_model_from_offsets(checkpoint: str, ref_model_dir: str,
+                             out_dir: str) -> dict:
+    """**只用偏移表**重建一份可部署模型目录，不经 safetensors.load_file。
+
+    这是「真实权重接入路径」从「布局验证」推进到「同一加载器端到端
+    可用」：逐张量按 (层,专家) 偏移读取、重新分片、写 dense.npz，
+    再用 ActivaMoE 自己加载它做生成对拍。
+
+    **仍不是加载真实大模型**：样本是仓库自带 1.2 MB tiny safetensors，
+    文件太小，RSS 差异测不出来；35B/671B 权重与 GPU 加载依旧未碰。
+    """
+    import shutil as _sh
+    from . import runtime as _rt
+
+    parsed = parse_safetensors_header(checkpoint)
+    table = build_expert_offset_table(parsed)
+    if table["integrity_errors"]:
+        raise ValueError(table["integrity_errors"][:3])
+
+    cfg = _rt.ModelConfig.load(
+        os.path.join(ref_model_dir, "runtime_config.json"))
+    os.makedirs(os.path.join(out_dir, "shards"), exist_ok=True)
+
+    dense = {}
+    for name, rec in table["dense"].items():
+        dense[name] = read_tensor(checkpoint, rec)
+    np.savez(os.path.join(out_dir, "dense.npz"), **dense)
+
+    slot = _rt._slot_bytes(cfg)
+    for l in range(cfg.L):
+        path = os.path.join(out_dir, "shards", f"L{l:03d}.ash")
+        with open(path, "wb") as f:
+            for e in range(cfg.E):
+                parts = [np.ascontiguousarray(
+                    read_tensor(checkpoint,
+                                table["experts"][f"L{l}.E{e}"][n]),
+                    dtype="<f4").tobytes()
+                    for n in ("W1", "b1", "W2", "b2")]
+                body = b"".join(parts)
+                # 与 converter.convert 逐式一致（含真实 l/e 字段），
+                # 这样重建目录的分片可以做到**逐字节相同**
+                head = _rt.HEADER.pack(
+                    _rt.MAGIC, _rt.VERSION, l, e, cfg.d, cfg.ff, cfg.k,
+                    *(len(p) for p in parts),
+                    hashlib.sha256(body).digest()[:16])
+                blob = head + body
+                f.write(blob + bytes(slot - len(blob)))
+
+    # 元数据直接沿用参照目录：分片 body 逐字节相同，sha 也相同
+    for fn in ("runtime_config.json", "manifest.json"):
+        _sh.copyfile(os.path.join(ref_model_dir, fn),
+                     os.path.join(out_dir, fn))
+    return {"out_dir": out_dir, "n_experts": table["n_expert_entries"],
+            "n_dense": table["n_dense_entries"],
+            "slot_bytes": slot,
+            "via": "safetensors header -> (layer,expert) offset table",
+            "safetensors_load_file_used": False,
+            "real_large_model_loaded": False,
+            "gpu_tested": False}
+
+
 class OffsetTable:
     """通用偏移表容器：safetensors 已实测，GGUF 仅留接口。"""
 

@@ -46,7 +46,7 @@ def _free_port():
 class _Worker:
     def __init__(self, idx, model_dir, backend, budget, env_base,
                  weight_mode="auto", gemm_backend="fp32",
-                 dynamic_batch=True,
+                 cache_policy="lru", dynamic_batch=True,
                  batch_window_ms=4.0, batch_max=32,
                  scheduler="dynamic",
                  join_window_ms=2.0):
@@ -65,7 +65,8 @@ class _Worker:
                "--port", str(self.port), "--backend", backend,
                "--budget", str(budget), "--quiet",
                "--weight-mode", weight_mode,
-               "--gemm-backend", gemm_backend]
+               "--gemm-backend", gemm_backend,
+               "--cache-policy", cache_policy]
         if not dynamic_batch:
             cmd += ["--no-dynamic-batch"]
         cmd += ["--batch-window-ms", str(batch_window_ms),
@@ -540,15 +541,16 @@ def serve_pool(model_dir, backend="mmap", budget=1.0, workers=2,
                host="127.0.0.1", port=8080, verbose=False,
                blocking=True, api_key=None, rate_limit=0,
                max_concurrency=0, weight_mode="auto",
-               gemm_backend="fp32", dynamic_batch=True,
+               gemm_backend="fp32", cache_policy="lru",
+               dynamic_batch=True,
                batch_window_ms=4.0,
                batch_max=32, scheduler="dynamic",
                join_window_ms=2.0):
     assert workers >= 1, "workers 至少 1"
     env = dict(os.environ)
     ws = [_Worker(i, model_dir, backend, budget, env, weight_mode,
-                  gemm_backend, dynamic_batch, batch_window_ms, batch_max,
-                  scheduler, join_window_ms)
+                  gemm_backend, cache_policy, dynamic_batch,
+                  batch_window_ms, batch_max, scheduler, join_window_ms)
           for i in range(workers)]
     for w in ws:
         w.wait_ready()

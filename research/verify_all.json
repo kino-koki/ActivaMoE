@@ -1,0 +1,156 @@
+{
+  "checks": [
+    {
+      "name": "prefetch_gate.json 口径字段齐全",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "grouping.json 口径字段齐全",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "quant_factor.json 口径字段齐全",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "offset_table.json 口径字段齐全",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "policy_ab.json 口径字段齐全",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "trace_ledger.json 口径字段齐全",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "预取实验标记为非性能结论",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "分组实验标记为未接入默认路径",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "量化实验如实标记冷热对照失败",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "偏移表如实标记未加载真实大模型",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "运行时与离线策略同源（全部命中数相等）",
+      "ok": true,
+      "detail": "5/5"
+    },
+    {
+      "name": "默认 lru 下三后端与全量常驻逐 token 一致",
+      "ok": true,
+      "detail": "[{'backend': 'sharded', 'identical': True, 'policy': 'lru'}, {'backend': 'mmap', 'identical': True, 'policy': 'lru'}]"
+    },
+    {
+      "name": "偏移表重建分片与 converter 逐字节相同",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "重建目录 verify 16/16 且三后端一致",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "重建目录三后端与参照逐 token 一致",
+      "ok": true,
+      "detail": "3/3"
+    },
+    {
+      "name": "重建未调用 safetensors.load_file",
+      "ok": true,
+      "detail": ""
+    }
+  ],
+  "passed": 16,
+  "total": 16,
+  "parity": [
+    {
+      "policy": "lru",
+      "runtime_hits": 45,
+      "offline_hits": 45,
+      "equal": true,
+      "runtime_hit_pct": 26.79
+    },
+    {
+      "policy": "fifo",
+      "runtime_hits": 18,
+      "offline_hits": 18,
+      "equal": true,
+      "runtime_hit_pct": 10.71
+    },
+    {
+      "policy": "lfu_online",
+      "runtime_hits": 43,
+      "offline_hits": 43,
+      "equal": true,
+      "runtime_hit_pct": 25.6
+    },
+    {
+      "policy": "shallow_first",
+      "runtime_hits": 44,
+      "offline_hits": 44,
+      "equal": true,
+      "runtime_hit_pct": 26.19
+    },
+    {
+      "policy": "session_ttl_pin",
+      "runtime_hits": 47,
+      "offline_hits": 47,
+      "equal": true,
+      "runtime_hit_pct": 27.98
+    }
+  ],
+  "default_path": [
+    {
+      "backend": "sharded",
+      "identical": true,
+      "policy": "lru"
+    },
+    {
+      "backend": "mmap",
+      "identical": true,
+      "policy": "lru"
+    }
+  ],
+  "offset_roundtrip": {
+    "byte_same": true,
+    "verify": 16,
+    "agree": [
+      true,
+      true,
+      true
+    ],
+    "meta": {
+      "out_dir": "/data/workspace/ActivaMoE/research/model_from_offsets",
+      "n_experts": 16,
+      "n_dense": 18,
+      "slot_bytes": 69632,
+      "via": "safetensors header -> (layer,expert) offset table",
+      "safetensors_load_file_used": false,
+      "real_large_model_loaded": false,
+      "gpu_tested": false
+    }
+  },
+  "gpu_tested": false,
+  "production_ready": false
+}

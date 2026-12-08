@@ -14,3 +14,4 @@ big_int8/
 big_int4/
 # 交付压缩包由发布流程生成，不入库
 ActivaMoE_*.zip
+research/model_from_offsets/

@@ -22,7 +22,8 @@ def _model(args):
     return ActivaMoE.from_pretrained(
         args.model, backend=args.backend, budget_mib=args.budget,
         weight_mode=getattr(args, "weight_mode", "auto"),
-        gemm_backend=getattr(args, "gemm_backend", "fp32"))
+        gemm_backend=getattr(args, "gemm_backend", "fp32"),
+        cache_policy=getattr(args, "cache_policy", "lru"))
 
 
 def cmd_convert(a):
@@ -200,6 +201,11 @@ def build_parser():
                        choices=("mmap", "sharded", "resident"))
         p.add_argument("--budget", type=float, default=1.0,
                        help="专家热槽位预算 MiB（0=不缓存）")
+        p.add_argument("--cache-policy", default="lru",
+                       choices=("lru", "fifo", "lfu_online",
+                                "shallow_first", "session_ttl_pin"),
+                       help="专家槽位替换策略（默认 lru）；与 research/ 离线"
+                            "A/B 同源。lfu_oracle_pin 需未来信息，仅离线可用")
         p.add_argument("--gemm-backend", default="fp32",
                        choices=("fp32", "int8"),
                        help="专家 GEMM：fp32（默认，无损）/ int8（可选 C 内核，"

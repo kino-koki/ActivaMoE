@@ -898,5 +898,74 @@
       "product": "62/62",
       "framework": "52/52"
     }
+  },
+  "round11_consolidation": {
+    "trigger": "继续完善：把研究从离线脚本收口为可开关运行时能力 + 可复现自检",
+    "version_unchanged": "0.1α (0.1a0)",
+    "default_path_behavior_unchanged": true,
+    "new_capabilities": [
+      "--cache-policy {lru,fifo,lfu_online,shallow_first,session_ttl_pin} (默认 lru；VictimSelector 与离线 A/B 同源)",
+      "build_model_from_offsets: 只用 safetensors 头部偏移表重建可部署目录，不经 safetensors.load_file",
+      "research/verify_all.py: 16 项口径/同源/往返自检 + 自动生成 repro_index.md"
+    ],
+    "policy_parity": {
+      "lru": [
+        45,
+        45
+      ],
+      "fifo": [
+        18,
+        18
+      ],
+      "lfu_online": [
+        43,
+        43
+      ],
+      "shallow_first": [
+        44,
+        44
+      ],
+      "session_ttl_pin": [
+        47,
+        47
+      ],
+      "note": "同 trace/同预算下运行时命中数 == 离线模拟命中数"
+    },
+    "bug_fixed": "命中时 move_to_end 使运行时 OrderedDict 迭代顺序与离线普通 dict 漂移，导致 lfu_online/shallow_first 平局策略命中数不等；移除 move_to_end（换出已由 selector 决定）后 5/5 同源",
+    "pool_bug_fixed": "serve_pool 调 _Worker 漏传 cache_policy 导致位置参数错位、Popen 收到 bool；CLI 也漏传 gemm_backend/cache_policy",
+    "offset_roundtrip": {
+      "shards_bytewise_identical": true,
+      "verify_shards": 16,
+      "backends_agree": true,
+      "three_backend_token_identical": "3/3",
+      "safetensors_load_file_used": false,
+      "scope": "仅本仓库 1.2MB tiny safetensors 样本；GGUF 未读未验证；真实大模型权重与 GPU 仍未碰"
+    },
+    "selfcheck": {
+      "verify_all": "16/16",
+      "product": "70/70",
+      "framework": "52/52",
+      "single": "48/48",
+      "quant_three_backends": "48/48 each",
+      "pool_2w": "24/24",
+      "pool_3w": "24/24",
+      "pool_quant_2w": "24/24"
+    },
+    "honesty": {
+      "cold_hot_control_failed": true,
+      "page_cache_probe": "mincore 恒 0",
+      "prefetch": "形式验证，非性能结论",
+      "grouping": "否决接入",
+      "gpu_tested": false,
+      "real_large_model_loaded": false,
+      "production_ready": false
+    },
+    "cpu_side_closed": true,
+    "artifacts": [
+      "research/verify_all.json",
+      "research/repro_index.md",
+      "research/verify_all.py",
+      "research/model_from_offsets/"
+    ]
   }
 }

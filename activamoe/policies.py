@@ -24,66 +24,116 @@ POLICIES = ("lru", "fifo", "lfu_online", "lfu_oracle_pin",
             "shallow_first", "session_ttl_pin")
 
 
-class SlotCache:
-    def __init__(self, capacity: int, policy: str, access_seq=None,
-                 n_layers: int = 1, ttl: int = 16):
+class VictimSelector:
+    """**离线模拟与运行时缓存共用的**替换决策器。
+
+    之前 ``policies.py`` 只做离线 A/B，运行时 store 写死 LRU，两套逻辑
+    容易漂移。这一轮把它抽成同一个类：``SlotCache``（离线）和
+    ``ExpertStore``（运行时）都委托它选 victim，因此可以断言
+    「同样 trace + 同样预算，运行时命中率 == 离线模拟命中率」。
+
+    ``lfu_oracle_pin`` 需要整条 trace 的频次（含未来信息），运行时
+    不提供，只能用于离线；运行时传入该策略会退化为在线 LFU。
+    """
+
+    def __init__(self, policy: str, n_layers: int = 1, ttl: int = 16,
+                 oracle_freq: Counter | None = None):
         if policy not in POLICIES:
             raise ValueError(f"未知 policy: {policy}")
-        if capacity <= 0:
-            raise ValueError("capacity 必须 > 0")
-        self.capacity = capacity
         self.policy = policy
         self.n_layers = max(1, int(n_layers))
         self.ttl = max(1, int(ttl))
-        self.resident = {}          # key -> 装入时的序号
         self.clock = 0
-        self.last_used = {}
         self.freq_online = Counter()
-        self.freq_window = deque(maxlen=ttl)
-        self.oracle_freq = (Counter(tuple(x) for x in access_seq)
-                            if access_seq is not None else Counter())
-        self.hits = 0
-        self.misses = 0
-        self.evictions = 0
-        self.miss_keys = []
+        self.freq_window = deque(maxlen=self.ttl)
+        self.last_used = {}
+        self.insert_order = {}
+        self.oracle_freq = oracle_freq or Counter()
 
-    def _priority(self, key):
-        """返回换出优先级：值越小越该被换出。"""
+    def observe(self, key, hit: bool):
+        """每次访问（含命中/未命中）先调用；顺序与离线模拟一致。"""
+        self.clock += 1
+        key = tuple(key) if isinstance(key, list) else key
+        self.freq_online[key] += 1
+        self.freq_window.append(key)
+        if hit:
+            self.last_used[key] = self.clock
+        return key
+
+    def register(self, key):
+        """专家被装入槽位后调用。"""
+        key = tuple(key) if isinstance(key, list) else key
+        self.insert_order[key] = self.clock
+        self.last_used[key] = self.clock
+
+    def forget(self, key):
+        key = tuple(key) if isinstance(key, list) else key
+        # 频次/窗口是历史统计，不清；只清与驻留相关的两项
+        self.last_used.pop(key, None)
+        self.insert_order.pop(key, None)
+
+    def priority(self, key):
+        """值越小越该被换出（与旧 ``SlotCache._priority`` 逐式一致）。"""
+        key = tuple(key) if isinstance(key, list) else key
         l = key[0] if isinstance(key, (tuple, list)) else 0
         if self.policy == "lru":
             return self.last_used.get(key, -1)
         if self.policy == "fifo":
-            return -self.resident.get(key, 0)
-        if self.policy == "lfu_online":
-            return self.freq_online.get(key, 0)
-        if self.policy == "lfu_oracle_pin":
-            # 热门的永远不该被换出（priority 极高）
-            return self.oracle_freq.get(key, 0)
+            return -self.insert_order.get(key, 0)
+        if self.policy in ("lfu_online", "lfu_oracle_pin"):
+            base = self.freq_online.get(key, 0)
+            return self.oracle_freq.get(key, 0) \
+                if self.policy == "lfu_oracle_pin" else base
         if self.policy == "shallow_first":
-            # 层号越小越该保留 -> 层号大的优先换出
             return -l
         if self.policy == "session_ttl_pin":
             w = sum(1 for x in self.freq_window if x == key)
             return w * 1000 + self.last_used.get(key, -1) / 1e6
         return 0
 
+    def victim(self, keys):
+        keys = list(keys)
+        return min(keys, key=self.priority) if keys else None
+
+
+class SlotCache:
+    """离线缓存模拟：访问序列来自真实 router，命中/换出由模拟器决定。
+
+    替换决策全部委托 :class:`VictimSelector`，与运行时 store 同源。
+    """
+
+    def __init__(self, capacity: int, policy: str, access_seq=None,
+                 n_layers: int = 1, ttl: int = 16):
+        if capacity <= 0:
+            raise ValueError("capacity 必须 > 0")
+        self.capacity = capacity
+        self.policy = policy
+        self.resident = {}
+        oracle = (Counter(tuple(x) for x in access_seq)
+                  if access_seq is not None else Counter())
+        self.sel = VictimSelector(policy, n_layers, ttl, oracle)
+        self.hits = 0
+        self.misses = 0
+        self.evictions = 0
+        self.miss_keys = []
+
     def access(self, key):
-        self.clock += 1
         key = tuple(key) if isinstance(key, list) else key
-        self.freq_online[key] += 1
-        self.freq_window.append(key)
-        if key in self.resident:
+        hit = key in self.resident
+        self.sel.observe(key, hit)
+        if hit:
             self.hits += 1
-            self.last_used[key] = self.clock
             return True
         self.misses += 1
         self.miss_keys.append(list(key))
         if len(self.resident) >= self.capacity:
-            victim = min(self.resident, key=self._priority)
-            del self.resident[victim]
-            self.evictions += 1
-        self.resident[key] = self.clock
-        self.last_used[key] = self.clock
+            victim = self.sel.victim(self.resident)
+            if victim is not None:
+                del self.resident[victim]
+                self.sel.forget(victim)
+                self.evictions += 1
+        self.resident[key] = self.sel.clock
+        self.sel.register(key)
         return False
 
 

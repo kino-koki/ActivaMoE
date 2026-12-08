@@ -308,6 +308,63 @@ def main(argv=None):
         finally:
             cm.close()
 
+        # ---- 可插拔缓存策略（运行时 / 离线同源）----
+        from .policies import POLICIES as _POL, simulate as _sim
+        _repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        cp_dir = os.path.join(tmp, "int4_model")
+        base_cp = ActivaMoE.from_pretrained(
+            cp_dir, backend="sharded", budget_mib=0.3)
+        try:
+            ref_t = base_cp.generate("ROMEO: ", 24).tokens
+            ck("health 声明默认 cache_policy=lru",
+               base_cp.health().get("cache_policy") == "lru")
+            for pol in ("fifo", "lfu_online", "shallow_first",
+                        "session_ttl_pin"):
+                mx = ActivaMoE.from_pretrained(
+                    cp_dir, backend="sharded", budget_mib=0.3,
+                    cache_policy=pol)
+                try:
+                    ck(f"--cache-policy {pol} 输出与默认逐 token 一致",
+                       mx.generate("ROMEO: ", 24).tokens == ref_t
+                       and mx.health()["cache_policy"] == pol)
+                finally:
+                    mx.close()
+        finally:
+            base_cp.close()
+        # 同源抽查：同 trace、同预算下运行时命中数 == 离线模拟
+        from .trace import record_one as _ro
+        from .runtime import _shard_body_bytes as _sbb
+        probe = ActivaMoE.from_pretrained(
+            os.path.join(_repo, "served_model"), backend="sharded",
+            budget_mib=0.3)
+        try:
+            ev, _, _ = _ro(probe, "ROMEO: AB ", 32, 0)
+            seq = [(e["layer"], e["expert"]) for e in ev]
+            eb = _sbb(probe.config)
+            cap = 4
+            bud = cap * eb / 2**20
+            for pol in ("lru", "lfu_online", "shallow_first"):
+                mm = ActivaMoE.from_pretrained(
+                    os.path.join(_repo, "served_model"),
+                    backend="sharded", budget_mib=bud,
+                    cache_policy=pol)
+                try:
+                    buf = bytearray(mm.store.slot_bytes)
+                    hits = 0
+                    for k in seq:
+                        before = mm.store.stats["cache_hits"]
+                        mm.store.get(k[0], k[1], {}, buf)
+                        hits += mm.store.stats["cache_hits"] - before
+                    off = _sim(seq, cap, pol, mm.store.slot_bytes,
+                               n_layers=mm.config.L, ttl=16)
+                    ck(f"运行时与离线策略同源 [{pol}]",
+                       hits == off["hits"],
+                       f"runtime={hits} offline={off['hits']}")
+                finally:
+                    mm.close()
+        finally:
+            probe.close()
+
         # ---- 透明自动攒批器 ----
         from .batch import BatchEngine
         from .dynamic import DynamicBatcher

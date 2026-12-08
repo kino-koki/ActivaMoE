@@ -200,6 +200,30 @@ wheel 里带一份 `native/amoe_gemm.c`，运行时用 `cc` 现场编译（无�
 所以默认 `fp32`，这个开关只是给有 VNNI 的机器 / 更大矩阵做验证用。
 别当成加速功能。详见 `DEPLOYMENT.md` 第八轮。
 
+## 5a3. 可插拔缓存策略（0.1α 收口）
+
+```bash
+activamoe serve --model ./served_model --cache-policy lfu_online
+```
+
+可选 `lru`（默认）/ `fifo` / `lfu_online` / `shallow_first` /
+`session_ttl_pin`，`health` 会声明当前值。它与 `research/policy_ab.json`
+的离线 A/B **共用同一份替换决策**（`VictimSelector`），但上一轮 A/B 已
+判定本负载下策略收益有限，所以**默认没变**；换策略只改驻留顺序，
+输出与默认逐 token 一致。`lfu_oracle_pin` 含未来信息，仅离线可用。
+
+## 5a4. 复现全部研究实验
+
+```bash
+python research/run_research.py     # trace 账本 + 六种策略 A/B
+python research/run_phase2.py       # 门控 / 分组 / 全因子 / 偏移表
+python research/verify_all.py       # 16 项口径 + 同源 + 往返自检
+```
+
+一页索引见 `research/repro_index.md`。**全部是 CPU / tiny 模型的 (c) 类
+观测，没有 GPU 实测、没有真实大模型权重**；冷/热页对照在本容器失败、
+预取注入延迟是解析式仿真，详见 `research/借鉴引入.md`。
+
 ## 5b. 压测与产品自检
 
 ```bash

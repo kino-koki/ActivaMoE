@@ -19,7 +19,8 @@ from .policies import POLICIES, SlotCache, simulate, ab_scan, verdict
 from .research_exp import (PageHot, prefetch_gate_scan, gate_ratio_scan,
                            jaccard_groups, grouping_report)
 from .offsets import (parse_safetensors_header, build_expert_offset_table,
-                      offset_table_report, OffsetTable)
+                      offset_table_report, build_model_from_offsets,
+                      OffsetTable)
 from .continuous import ContinuousScheduler
 
 __version__ = "0.1α"

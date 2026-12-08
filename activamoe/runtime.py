@@ -21,6 +21,8 @@ import struct
 import threading
 import time
 from collections import OrderedDict
+from .policies import POLICIES as _CACHE_POLICIES
+from .policies import VictimSelector
 from dataclasses import dataclass, field
 from typing import Iterator
 
@@ -139,8 +141,11 @@ class ExpertStore:
                  backend: str = "sharded", budget_mib: float = 0.0,
                  manifest: dict | None = None,
                  weight_mode: str = "auto",
-                 gemm_backend: str = "fp32"):
+                 gemm_backend: str = "fp32",
+                 cache_policy: str = "lru"):
         assert backend in ("resident", "sharded", "mmap"), backend
+        assert cache_policy in _CACHE_POLICIES, cache_policy
+        self.cache_policy = cache_policy
         self.dir = model_dir
         self.cfg = cfg
         self.backend = backend
@@ -178,6 +183,8 @@ class ExpertStore:
         self._resident = {}
         self._slot = OrderedDict()
         self._slot_bytes = 0
+        # 与 policies.py 离线模拟同源；默认 lru，行为与旧版逐位一致
+        self.victim = VictimSelector(cache_policy, n_layers=cfg.L, ttl=16)
         if self.packed and self.manifest.get("shards"):
             # LRU 预算按真实驻留字节（编码权重 + bias + scale），
             # 不按 fp32 展开后的尺寸，否则预算账会虚高 4~8 倍
@@ -225,6 +232,7 @@ class ExpertStore:
         s["packed"] = self.packed
         s["expert_bytes"] = self._expert_bytes
         s["gemm_backend"] = self.gemm_backend
+        s["cache_policy"] = self.cache_policy
         s["budget_mib"] = self.budget / 2**20
         s["resident_expert_mib"] = (
             len(self._resident) * self._expert_bytes / 2**20)
@@ -303,6 +311,8 @@ class ExpertStore:
                 return token_local[key]
             if self.backend == "resident":
                 ep = self._resident[key]
+                token_local[key] = ep
+                return ep
             elif self.backend == "mmap" and not self.quantized:
                 # fp32：mmap 由内核页缓存充当缓存，不在 Python 层持有视图，
                 # 否则视图会钉住 mmap 导致 close 失败，也失去按需调页语义
@@ -310,42 +320,59 @@ class ExpertStore:
                 token_local[key] = ep
                 return ep
             elif self.backend == "mmap" and self.quantized:
-                # 量化：反量化结果不持有 mmap 导出指针，可以进 LRU，
+                # 量化：反量化结果不持有 mmap 导出指针，可以进槽位缓存，
                 # 避免每个 token 重复做一遍反量化（它比 GEMM 还贵）
-                if key in self._slot:
+                hit = key in self._slot
+                self.victim.observe(key, hit)
+                if hit:
                     ep = self._slot[key]
-                    self._slot.move_to_end(key)
+                    # 不再 move_to_end：换出由 VictimSelector 的优先级决定，
+                    # 保持与离线 SlotCache（普通 dict，命中不移动）相同的
+                    # 迭代顺序，平局策略（lfu/shallow_first）才不会漂移
                     self.stats["cache_hits"] += 1
                 else:
                     ep = self._parse(self._view(l, e), copy=False)
                     if self.budget > 0:
                         while (self._slot_bytes + self._expert_bytes
                                > self.budget and self._slot):
-                            self._slot.popitem(last=False)
-                            self._slot_bytes -= self._expert_bytes
-                            self.stats["cache_evictions"] += 1
+                            self._evict_one()
                         if self._expert_bytes <= self.budget:
                             self._slot[key] = ep
                             self._slot_bytes += self._expert_bytes
+                            self.victim.register(key)
                 token_local[key] = ep
                 return ep
-            elif key in self._slot:
-                ep = self._slot[key]
-                self._slot.move_to_end(key)
-                self.stats["cache_hits"] += 1
             else:
-                ep = self._parse(self._pread(l, e, buf), copy=True)
-                if self.budget > 0:
-                    while (self._slot_bytes + self._expert_bytes
-                           > self.budget and self._slot):
-                        self._slot.popitem(last=False)
-                        self._slot_bytes -= self._expert_bytes
-                        self.stats["cache_evictions"] += 1
-                    if self._expert_bytes <= self.budget:
-                        self._slot[key] = ep
-                        self._slot_bytes += self._expert_bytes
-            token_local[key] = ep
-            return ep
+                hit = key in self._slot
+                self.victim.observe(key, hit)
+                if hit:
+                    ep = self._slot[key]
+                    # 不再 move_to_end：换出由 VictimSelector 的优先级决定，
+                    # 保持与离线 SlotCache（普通 dict，命中不移动）相同的
+                    # 迭代顺序，平局策略（lfu/shallow_first）才不会漂移
+                    self.stats["cache_hits"] += 1
+                else:
+                    ep = self._parse(self._pread(l, e, buf), copy=True)
+                    if self.budget > 0:
+                        while (self._slot_bytes + self._expert_bytes
+                               > self.budget and self._slot):
+                            self._evict_one()
+                        if self._expert_bytes <= self.budget:
+                            self._slot[key] = ep
+                            self._slot_bytes += self._expert_bytes
+                            self.victim.register(key)
+                token_local[key] = ep
+                return ep
+
+    def _evict_one(self):
+        """按可插拔策略换出一个专家槽位（与离线模拟同源）。"""
+        v = self.victim.victim(self._slot.keys())
+        if v is None:
+            return
+        del self._slot[v]
+        self.victim.forget(v)
+        self._slot_bytes -= self._expert_bytes
+        self.stats["cache_evictions"] += 1
 
     def close(self):
         import gc
@@ -459,7 +486,8 @@ class ActivaMoE:
                         budget_mib: float = 1.0,
                         manifest: dict | None = None,
                         weight_mode: str = "auto",
-                        gemm_backend: str = "fp32"):
+                        gemm_backend: str = "fp32",
+                        cache_policy: str = "lru"):
         cfg = ModelConfig.load(os.path.join(model_dir, "runtime_config.json"))
         dense = load_dense(model_dir, cfg)
         if manifest is None:
@@ -469,7 +497,8 @@ class ActivaMoE:
         store = ExpertStore(model_dir, cfg, backend=backend,
                             budget_mib=budget_mib, manifest=manifest,
                             weight_mode=weight_mode,
-                            gemm_backend=gemm_backend)
+                            gemm_backend=gemm_backend,
+                            cache_policy=cache_policy)
         obj = cls(model_dir, cfg, dense, store, manifest)
         from .native import load_native
         obj.native = (load_native()
@@ -778,6 +807,7 @@ class ActivaMoE:
             "weight_mode_effective": self.store.weight_mode_effective,
             "packed": self.store.packed,
             "gemm_backend": self.store.gemm_backend,
+            "cache_policy": self.store.cache_policy,
             "native": (self.native.info()
                        if getattr(self, "native", None) is not None
                        else {"available": False}),
