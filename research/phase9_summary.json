@@ -1,0 +1,65 @@
+{
+  "round": 9,
+  "focus": "历轮结论跨 seed/拓扑鲁棒性复验 + 结论修订账本",
+  "cache": {
+    "n_conditions": 24,
+    "claim_A_holds_pct": 100.0,
+    "claim_B_holds_pct": 100.0,
+    "claim_B_direction_negative": 24,
+    "claim_B_binom_p": 0.0,
+    "grid_endogeneity_declared": true,
+    "first_effective_budgets": {
+      "18432": 8,
+      "36864": 8,
+      "30720": 8
+    },
+    "all_token_identical": true
+  },
+  "drift": {
+    "n_seeds": 12,
+    "layer0_identical": 12,
+    "first_step_all_layers_identical": 8,
+    "drift_pct": 100.0,
+    "token_agreement_range_pct": [
+      0.0,
+      100.0
+    ],
+    "criteria_fix_applied": true
+  },
+  "sparse": {
+    "n_configs": 48,
+    "step1_no_exclusion_overestimate": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "finding": "高估量在 step=1 且无 mlp_only_layers 时为 **0** —— 第七轮『朴素推断高估 7 层』只在 step=2 / mlp_only 非空时成立，不是普遍结论。真实 Qwen3-MoE 默认 decoder_sparse_step=1、mlp_only_layers=[]（configuration 源码 L94/L108），因此对**默认真实配置**朴素推断其实是对的；该结论需限定到稀疏步长>1 的变体。"
+  },
+  "ledger": {
+    "n_claims": 13,
+    "status_counts": {
+      "upheld": 6,
+      "revised": 3,
+      "overturned": 3,
+      "conditional": 1
+    },
+    "n_overturned": 3,
+    "n_revised": 3
+  },
+  "new_findings": [
+    "缓存两条结论跨 24 组条件稳定（100%/100%，方向 24/24），是本项目少见的正面复核；但阈值落在 1.0× 部分内生于按 step_bytes 构造的预算网格，须声明",
+    "抓到第六轮判据口径错误：首步所有层激活一致仅 8/12，必然项是第 0 层 12/12；已回写 graph.py 硬判据",
+    "int4 vs fp32 逐 token 一致率跨 seed 0~100%（均值 54.17%），第六轮单轨迹 100%/25% 不可外推",
+    "稀疏层高估结论需限定：默认 step=1 真实配置下高估 0",
+    "账本把 13 条历史结论的 upheld/revised/overturned/conditional 变成机器可查"
+  ],
+  "gpu_tested": false,
+  "real_large_model_loaded": false,
+  "real_checkpoint_loaded": false,
+  "weights_downloaded": false,
+  "default_path_changed": false,
+  "kernels_wired_into_runtime": false,
+  "weights_directly_usable": false,
+  "category": "(c) 合成权重离线账 + (a) 结构解析"
+}

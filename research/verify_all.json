@@ -116,6 +116,16 @@
       "detail": ""
     },
     {
+      "name": "phase9_summary.json 口径字段齐全",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "robustness/robustness_report.json 口径字段齐全",
+      "ok": true,
+      "detail": ""
+    },
+    {
       "name": "预取实验标记为非性能结论",
       "ok": true,
       "detail": ""
@@ -326,6 +336,51 @@
       "detail": ""
     },
     {
+      "name": "第九轮标记未 GPU / 未下载权重 / 未改默认路径",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "跨 24 组条件缓存结论稳定且 token 全一致",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "预算网格内生性被如实声明（不包装成独立验证）",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "第六轮判据口径错误已修正：layer0 12/12、整步 8/12",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "graph_bridge 报告已改用 layer0 硬判据",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "激活漂移普遍性被量化（100%）且一致率范围如实",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "稀疏层高估结论限定到 step>1",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "结论账本：13 条且被推翻/降级条目证据齐全",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "施工图已写明第九轮复验与账本",
+      "ok": true,
+      "detail": ""
+    },
+    {
       "name": "运行时与离线策略同源（全部命中数相等）",
       "ok": true,
       "detail": "5/5"
@@ -356,8 +411,8 @@
       "detail": ""
     }
   ],
-  "passed": 71,
-  "total": 71,
+  "passed": 82,
+  "total": 82,
   "parity": [
     {
       "policy": "lru",

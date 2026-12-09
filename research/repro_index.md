@@ -15,7 +15,8 @@ python research/run_phase5.py       # 第五轮：P5 计算图内核的 CPU 验�
 python research/run_phase6.py       # 第六轮：合成 Qwen3-MoE 计算图链路闭环
 python research/run_phase7.py       # 第七轮：与真实 HF 建模源码核对契约
 python research/run_phase8.py       # 第八轮：融合格式链路闭环 + P4 接口化
-python research/verify_all.py       # 收口：口径 + 同源 + 往返 + 接入层 + 内核 + 链路 + 契约 + 融合
+python research/run_phase9.py       # 第九轮：跨 seed 鲁棒性复验 + 结论修订账本
+python research/verify_all.py       # 收口：口径 + 同源 + 往返 + 接入层 + 内核 + 链路 + 契约 + 融合 + 鲁棒性
 ```
 
 ## 第三、四轮
@@ -27,6 +28,7 @@ python research/verify_all.py       # 收口：口径 + 同源 + 往返 + 接入
 | 六（链路闭环） | 命名/偏移 → 按 (层,专家) 分片 → 只读激活专家 → int4/BF16 → SwiGLU → greedy；G4 共享专家结构账 | 6/6 硬检查；发现**激活漂移**（量化改变后续步 router top-k）；省驻留上限降 0.03~8.33pp |
 | 七（源码核对） | 取 `transformers` 真实建模源码，把 4 套命名约定对其 state_dict 跑一遍；补融合约定与按专家切片 | **旧约定 expert 命中 0**（此前 4/4 只是自造假头部自验）；融合格式每专家 **2 次 pread**；MoE 层数被朴素推断高估 7 层；**G7 下调**，三态 2/3/5 → **1/4/6** |
 | 八（融合闭环） | `parse_fused_offsets` → 2 次 pread → BF16 → SwiGLU → greedy；真实 (out,in)/RMSNorm 语义；缓存粒度预算扫描；P4 接口化 | 15 组逐 token 一致、记账全干净；**缓存「必须成对」预期被数据推翻**（阈值 18432B）；布局字节相同 pread 2×；P4 6 项仍 5 项未满足 |
+| 九（鲁棒性） | 8 seed × 3 拓扑复验缓存结论；12 seed 复验激活漂移；48 配置解析稀疏层；13 条结论修订账本 | 缓存两结论 **24/24 稳定**（但预算网格**内生性**已声明）；抓到第六轮**判据口径错误**（layer0 12/12、整步 8/12）；一致率跨 seed **0~100%**；默认 step=1 时高估 0；账本 6 站得住 / 3 降级 / 3 推翻 / 1 需限定 |
 | 四（接入层） | 4 套主流 MoE 命名适配、外部 trace 导入与敏感性、全仓声明审计、**GPU 迁移施工图** | **名字能解析 ≠ 权重能直接用**（7 项 gap，CPU 仅可验 2 项）；上一轮「策略收益有限」是**负载依赖**结论；4 份旧报告补齐 0.1α 口径头 |
 
 第四轮产物：`name_probe/naming_report.json`、
@@ -60,12 +62,14 @@ P4（真实权重 + GPU + 同口径基线）与 P5（SwiGLU / 真实反量化 / 
 | `gap_revision_v7.json` | G7 下调后的权威三态 | **1/4/6**，v5 的 2/3/5 已标记 historical |
 | `fused_bridge/fused_bridge_report.json` | 语义 / 缓存扫描 / 布局对照 | 0 误差 / 阈值 18432B / 字节相同 pread 2× |
 | `fused_bridge/p4_contract.json` | P4 六项要求 + 只读头部结构预检 | 5 项未满足；权重数据区 0 字节；`synthetic_demo_only` |
-| `GPU_MIGRATION.md` | E1–E9 可执行施工图 | **全部尚未执行**；P5 = 内核 + 两条合成链路 + 源码契约 + 融合闭环，真实权重端到端没做 |
+| `robustness/robustness_report.json` | 24 组缓存 + 12 seed 漂移 + 48 配置解析 | 100%/100%；layer0 12/12、整步 8/12；step=1 高估 0 |
+| `claim_ledger.md` | 13 条历史结论的可信度一页表 | 引用历史数字前必查 `status` 与 `scope` |
+| `GPU_MIGRATION.md` | E1–E9 可执行施工图 | **全部尚未执行**；P5 = 内核 + 两条合成链路 + 源码契约 + 融合闭环 + 鲁棒性复验，真实权重端到端没做 |
 | `verify_all.json` | 本页自检结果 | 见下 |
 
 ## 收口自检
 
-- 检查项 **71/71** 通过
+- 检查项 **82/82** 通过
 - 运行时缓存与离线 A/B **同源**（`VictimSelector`），默认策略仍是 `lru`
 - `--cache-policy` / `--gemm-backend` 为可开关能力，**未改默认推理路径**
 
@@ -90,6 +94,10 @@ P4（真实权重 + GPU + 同口径基线）与 P5（SwiGLU / 真实反量化 / 
   无 attention / KV / tokenizer / 真实 RoPE，只跑 MoE block + RMSNorm +
   线性 head；与默认 `runtime._step` 完全隔离；缓存扫描 15 组的 I/O 数字
   是离线账，不是 wall 延迟；`inspect_checkpoint` 只读头部、权重数据区 0 字节；
+- 第九轮全部是**合成权重离线账 + 纯结构解析**；缓存预算档按 step_bytes
+  比例构造，阈值落在 1.0× 部分**内生于网格**，不是完全独立验证；
+  第六轮「首步激活必然一致」硬判据已**修正为第 0 层**；
+  `claim_ledger.md` 标出 3 条已推翻、3 条已降级结论，引用前必查；
 - 报告第十一章列出的 9 类结论，全部必须等真实 GPU + 真实权重
   （见 `GPU_MIGRATION.md` 的 E1–E9 与 P4/P5 门槛）。
 

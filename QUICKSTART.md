@@ -222,7 +222,8 @@ python research/run_phase5.py       # 第五轮：P5 计算图内核的 CPU 验�
 python research/run_phase6.py       # 第六轮：合成 Qwen3-MoE 计算图链路闭环
 python research/run_phase7.py       # 第七轮：与真实 HF 建模源码核对契约
 python research/run_phase8.py       # 第八轮：融合格式链路闭环 + P4 接口化
-python research/verify_all.py       # 71 项口径 + 同源 + 往返 + 接入层 + 内核 + 链路 + 契约 + 融合自检
+python research/run_phase9.py       # 第九轮：跨 seed 鲁棒性复验 + 结论修订账本
+python research/verify_all.py       # 82 项口径 + 同源 + 往返 + 接入层 + 内核 + 链路 + 契约 + 融合 + 鲁棒性自检
 ```
 
 一页索引见 `research/repro_index.md`；**跨硬件门槛的施工图**见
@@ -240,7 +241,10 @@ CPU 侧逻辑写对，不代表真实 checkpoint 可加载；
 命名约定对真实融合张量 **expert 命中 0**，G7 已下调。第八轮链路是
 **合成 BF16 权重**（真实命名与 shape，非真实 checkpoint），无 attention /
 KV / tokenizer；`inspect_checkpoint` 只读头部、权重数据区 0 字节，
-P4 六项里五项仍未满足。详见 `research/借鉴引入.md`。
+P4 六项里五项仍未满足。第九轮全部是合成权重离线账；缓存预算档按
+step_bytes 比例构造、阈值结论**部分内生于网格**；第六轮「首步激活必然
+一致」硬判据已修正为第 0 层。**引用任一历史数字前先查
+`research/claim_ledger.md`**。详见 `research/借鉴引入.md`。
 
 ## 5b. 压测与产品自检
 

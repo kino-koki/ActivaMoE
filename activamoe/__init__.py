@@ -24,6 +24,10 @@ from .offsets import (parse_safetensors_header, build_expert_offset_table,
 from .naming import (CONVENTIONS, SEMANTIC_GAP, detect_convention,
                      parse_named_offsets, parse_fused_offsets,
                      compatibility_report, naming_report, read_header)
+from .robustness import (binom_tail_two_sided, summarize_direction,
+                         cache_claim_sweep, drift_claim_sweep,
+                         sparse_claim_scan, CLAIM_LEDGER,
+                         claim_ledger, robustness_probe)
 from .fused import (FORMAT as FUSED_BRIDGE_FORMAT,
                     rmsnorm, softmax_topk, fused_swiglu_ffn,
                     fused_swiglu_reference, fused_vs_split_consistency,

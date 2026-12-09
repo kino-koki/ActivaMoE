@@ -132,6 +132,25 @@ def check_disclaimers(checks):
             "inspection.synthetic_marker",
             "inspection.weights_data_bytes_read",
             "weights_directly_usable"],
+        "phase9_summary.json": [
+            "cache.n_conditions", "cache.claim_A_holds_pct",
+            "cache.claim_B_holds_pct",
+            "cache.grid_endogeneity_declared",
+            "drift.layer0_identical",
+            "drift.first_step_all_layers_identical",
+            "drift.criteria_fix_applied",
+            "ledger.n_claims", "ledger.n_overturned",
+            "gpu_tested", "real_checkpoint_loaded",
+            "weights_downloaded", "default_path_changed",
+            "weights_directly_usable"],
+        "robustness/robustness_report.json": [
+            "cache.all_token_identical",
+            "cache.grid_endogeneity_note",
+            "drift.criteria_fix",
+            "drift.drift_pct",
+            "sparse.step1_no_exclusion_overestimate",
+            "claim_ledger.status_counts",
+            "claim_ledger.selfcheck_rule"],
     }
     for fn, paths in expect.items():
         p = os.path.join(OUT, fn)
@@ -276,7 +295,7 @@ def check_disclaimers(checks):
     bad = [x for x in gb.get("rows", [])
            if x["missing_reads"] or x["unexpected_reads"]
            or x["inactive_byte_overlap"]
-           or not x["first_step_activation_identical"]
+           or not x["layer0_activation_identical"]
            or not x["cache_vs_nocache_identical"]]
     checks.append(check("每组变体漏读/意外读/未激活字节触碰均为 0",
                         not bad, f"{len(bad)} 组异常"))
@@ -409,6 +428,78 @@ def check_disclaimers(checks):
                         and "18432" in gm2
                         and "synthetic_demo_only" in gm2))
 
+    # ---- 第九轮：鲁棒性复验与结论账本 ----
+    s9 = json.load(open(os.path.join(OUT, "phase9_summary.json"),
+                        encoding="utf-8"))
+    checks.append(check("第九轮标记未 GPU / 未下载权重 / 未改默认路径",
+                        s9.get("gpu_tested") is False
+                        and s9.get("real_checkpoint_loaded") is False
+                        and s9.get("weights_downloaded") is False
+                        and s9.get("default_path_changed") is False
+                        and s9.get("weights_directly_usable") is False))
+    rob = json.load(open(os.path.join(OUT, "robustness",
+                                      "robustness_report.json"),
+                         encoding="utf-8"))
+    checks.append(check("跨 24 组条件缓存结论稳定且 token 全一致",
+                        rob.get("cache", {})
+                        .get("all_token_identical") is True
+                        and rob.get("cache", {})
+                        .get("claim_A", {}).get("holds_pct") == 100.0
+                        and rob.get("cache", {})
+                        .get("claim_B", {}).get("holds_pct") == 100.0
+                        and s9.get("cache", {})
+                        .get("n_conditions") == 24))
+    checks.append(check("预算网格内生性被如实声明（不包装成独立验证）",
+                        s9.get("cache", {})
+                        .get("grid_endogeneity_declared") is True
+                        and "内生" in rob.get("cache", {})
+                        .get("grid_endogeneity_note", "")))
+    checks.append(check("第六轮判据口径错误已修正：layer0 12/12、整步 8/12",
+                        s9.get("drift", {}).get("layer0_identical") == 12
+                        and s9.get("drift", {})
+                        .get("first_step_all_layers_identical") == 8
+                        and s9.get("drift", {})
+                        .get("criteria_fix_applied") is True
+                        and "口径错误" in rob.get("drift", {})
+                        .get("criteria_fix", "")))
+    gb9 = json.load(open(os.path.join(OUT, "graph_bridge",
+                                      "graph_bridge_report.json"),
+                         encoding="utf-8"))
+    checks.append(check("graph_bridge 报告已改用 layer0 硬判据",
+                        "round9_criteria_fix" in gb9
+                        and all(x.get("layer0_activation_identical") is True
+                                for x in gb9.get("rows", []))
+                        and all(x.get(
+                            "first_step_activation_is_soft_metric") is True
+                                for x in gb9.get("rows", []))))
+    checks.append(check("激活漂移普遍性被量化（100%）且一致率范围如实",
+                        rob.get("drift", {}).get("drift_pct") == 100.0
+                        and s9.get("drift", {})
+                        .get("token_agreement_range_pct") == [0.0, 100.0]))
+    checks.append(check("稀疏层高估结论限定到 step>1",
+                        rob.get("sparse", {})
+                        .get("step1_no_exclusion_overestimate") == [0, 0, 0, 0]
+                        and "step=1" in rob.get("sparse", {})
+                        .get("finding", "")))
+    led = rob.get("claim_ledger", {})
+    bad_led = [i for i in led.get("items", [])
+               if i["status"] in ("overturned", "revised")
+               and (not i.get("evidence") or not i.get("overturned_by"))]
+    checks.append(check("结论账本：13 条且被推翻/降级条目证据齐全",
+                        led.get("n_claims") == 13
+                        and not bad_led
+                        and led.get("status_counts", {})
+                        .get("overturned", 0) >= 3
+                        and os.path.isfile(os.path.join(
+                            OUT, "claim_ledger.md"))))
+    gm3 = open(os.path.join(OUT, "GPU_MIGRATION.md"),
+               encoding="utf-8").read()
+    checks.append(check("施工图已写明第九轮复验与账本",
+                        "第九轮" in gm3
+                        and "8/12" in gm3
+                        and "内生" in gm3
+                        and "claim_ledger" in gm3))
+
 
 def check_policy_parity(checks):
     """运行时 store 与离线模拟是否真的同源。"""
@@ -534,7 +625,8 @@ python research/run_phase5.py       # 第五轮：P5 计算图内核的 CPU 验�
 python research/run_phase6.py       # 第六轮：合成 Qwen3-MoE 计算图链路闭环
 python research/run_phase7.py       # 第七轮：与真实 HF 建模源码核对契约
 python research/run_phase8.py       # 第八轮：融合格式链路闭环 + P4 接口化
-python research/verify_all.py       # 收口：口径 + 同源 + 往返 + 接入层 + 内核 + 链路 + 契约 + 融合
+python research/run_phase9.py       # 第九轮：跨 seed 鲁棒性复验 + 结论修订账本
+python research/verify_all.py       # 收口：口径 + 同源 + 往返 + 接入层 + 内核 + 链路 + 契约 + 融合 + 鲁棒性
 ```
 
 ## 第三、四轮
@@ -546,6 +638,7 @@ python research/verify_all.py       # 收口：口径 + 同源 + 往返 + 接入
 | 六（链路闭环） | 命名/偏移 → 按 (层,专家) 分片 → 只读激活专家 → int4/BF16 → SwiGLU → greedy；G4 共享专家结构账 | 6/6 硬检查；发现**激活漂移**（量化改变后续步 router top-k）；省驻留上限降 0.03~8.33pp |
 | 七（源码核对） | 取 `transformers` 真实建模源码，把 4 套命名约定对其 state_dict 跑一遍；补融合约定与按专家切片 | **旧约定 expert 命中 0**（此前 4/4 只是自造假头部自验）；融合格式每专家 **2 次 pread**；MoE 层数被朴素推断高估 7 层；**G7 下调**，三态 2/3/5 → **1/4/6** |
 | 八（融合闭环） | `parse_fused_offsets` → 2 次 pread → BF16 → SwiGLU → greedy；真实 (out,in)/RMSNorm 语义；缓存粒度预算扫描；P4 接口化 | 15 组逐 token 一致、记账全干净；**缓存「必须成对」预期被数据推翻**（阈值 18432B）；布局字节相同 pread 2×；P4 6 项仍 5 项未满足 |
+| 九（鲁棒性） | 8 seed × 3 拓扑复验缓存结论；12 seed 复验激活漂移；48 配置解析稀疏层；13 条结论修订账本 | 缓存两结论 **24/24 稳定**（但预算网格**内生性**已声明）；抓到第六轮**判据口径错误**（layer0 12/12、整步 8/12）；一致率跨 seed **0~100%**；默认 step=1 时高估 0；账本 6 站得住 / 3 降级 / 3 推翻 / 1 需限定 |
 | 四（接入层） | 4 套主流 MoE 命名适配、外部 trace 导入与敏感性、全仓声明审计、**GPU 迁移施工图** | **名字能解析 ≠ 权重能直接用**（7 项 gap，CPU 仅可验 2 项）；上一轮「策略收益有限」是**负载依赖**结论；4 份旧报告补齐 0.1α 口径头 |
 
 第四轮产物：`name_probe/naming_report.json`、
@@ -579,7 +672,9 @@ P4（真实权重 + GPU + 同口径基线）与 P5（SwiGLU / 真实反量化 / 
 | `gap_revision_v7.json` | G7 下调后的权威三态 | **1/4/6**，v5 的 2/3/5 已标记 historical |
 | `fused_bridge/fused_bridge_report.json` | 语义 / 缓存扫描 / 布局对照 | 0 误差 / 阈值 18432B / 字节相同 pread 2× |
 | `fused_bridge/p4_contract.json` | P4 六项要求 + 只读头部结构预检 | 5 项未满足；权重数据区 0 字节；`synthetic_demo_only` |
-| `GPU_MIGRATION.md` | E1–E9 可执行施工图 | **全部尚未执行**；P5 = 内核 + 两条合成链路 + 源码契约 + 融合闭环，真实权重端到端没做 |
+| `robustness/robustness_report.json` | 24 组缓存 + 12 seed 漂移 + 48 配置解析 | 100%/100%；layer0 12/12、整步 8/12；step=1 高估 0 |
+| `claim_ledger.md` | 13 条历史结论的可信度一页表 | 引用历史数字前必查 `status` 与 `scope` |
+| `GPU_MIGRATION.md` | E1–E9 可执行施工图 | **全部尚未执行**；P5 = 内核 + 两条合成链路 + 源码契约 + 融合闭环 + 鲁棒性复验，真实权重端到端没做 |
 | `verify_all.json` | 本页自检结果 | 见下 |
 
 ## 收口自检
@@ -611,6 +706,10 @@ P4（真实权重 + GPU + 同口径基线）与 P5（SwiGLU / 真实反量化 / 
   无 attention / KV / tokenizer / 真实 RoPE，只跑 MoE block + RMSNorm +
   线性 head；与默认 `runtime._step` 完全隔离；缓存扫描 15 组的 I/O 数字
   是离线账，不是 wall 延迟；`inspect_checkpoint` 只读头部、权重数据区 0 字节；
+- 第九轮全部是**合成权重离线账 + 纯结构解析**；缓存预算档按 step_bytes
+  比例构造，阈值落在 1.0× 部分**内生于网格**，不是完全独立验证；
+  第六轮「首步激活必然一致」硬判据已**修正为第 0 层**；
+  `claim_ledger.md` 标出 3 条已推翻、3 条已降级结论，引用前必查；
 - 报告第十一章列出的 9 类结论，全部必须等真实 GPU + 真实权重
   （见 `GPU_MIGRATION.md` 的 E1–E9 与 P4/P5 门槛）。
 

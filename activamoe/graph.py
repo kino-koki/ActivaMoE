@@ -478,10 +478,14 @@ def graph_bridge_probe(out_dir: str) -> dict:
                     b = sl["end"] + r.h["data_start"]
                     overlap += sum(1 for (x, y) in r.stats["read_ranges"]
                                    if x < b and y > a)
-                # 激活集合：**首步**必须与 fp32 参考一致（此时 x 相同、
-                # router dense 未量化）；后续步允许因量化误差经残差累积
-                # 改变 top-k 而漂移 —— 这是真实发现，不是实现 bug
-                first_act_ok = acts[0] == exact_acts[0]
+                # 第九轮修正判据口径：真正必然一致的是**第 0 层**激活
+                # （此时 h 未被前面任何层的量化残差污染、router dense 未量化）。
+                # 原判据把「首步所有层」当硬断言，在 2 条轨迹上碰巧全过；
+                # 跨 12 seed 复验只有 8/12 成立 —— 因为第 1 层的 h 已被
+                # 第 0 层量化输出改变，top-k 完全可以翻。这是口径错误，
+                # 不是实现 bug，也不隐藏。
+                layer0_ok = acts[0][0] == exact_acts[0][0]
+                first_act_ok = acts[0] == exact_acts[0]   # 降级为软报告
                 act_ok = acts == exact_acts
                 drift = [i for i, (a, b) in enumerate(
                     zip(acts, exact_acts)) if a != b]
@@ -493,7 +497,7 @@ def graph_bridge_probe(out_dir: str) -> dict:
                 if name == "no_cache":
                     baseline = toks
                 ok = (not missing and not unexpected and overlap == 0
-                      and first_act_ok and cache_same)
+                      and layer0_ok and cache_same)
                 all_ok &= ok
                 hard.append(ok)
                 rows.append({
@@ -501,7 +505,9 @@ def graph_bridge_probe(out_dir: str) -> dict:
                     "tokens": toks, "exact_tokens": exact_toks,
                     "token_agree_vs_fp32_pct": round(100 * agree, 2),
                     "first_divergence_step": div,
+                    "layer0_activation_identical": layer0_ok,
                     "first_step_activation_identical": first_act_ok,
+                    "first_step_activation_is_soft_metric": True,
                     "activation_identical_full_trajectory": act_ok,
                     "activation_drift_steps": drift,
                     "cache_vs_nocache_identical": cache_same,
@@ -549,6 +555,11 @@ def graph_bridge_probe(out_dir: str) -> dict:
         "format": FORMAT,
         "rows": rows,
         "all_ok": all_ok,
+        "round9_criteria_fix": (
+            "第六轮把『首步所有层激活一致』当硬断言，跨 12 seed 复验只有 "
+            "8/12；真正必然成立的是『第 0 层激活一致』（h 未被量化残差"
+            "污染）。本轮把硬判据改为 layer0_activation_identical，"
+            "首步整步一致降级为软报告。历史报告口径已更正。"),
         "n_hard_checks": len(hard),
         "n_hard_passed": sum(hard),
         "n_variants": len(rows),

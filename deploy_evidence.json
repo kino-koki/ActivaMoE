@@ -1363,5 +1363,95 @@
     "weights_downloaded": false,
     "production_ready": false,
     "p5_status": "内核 + 分立/融合两条合成链路都闭环 + 源码契约核对 + P4 已接口化；真实权重端到端仍没做"
+  },
+  "round17_robustness": {
+    "trigger": "继续完善：历轮结论跨 seed / 跨拓扑鲁棒性复验 + 结论修订账本",
+    "version_unchanged": "0.1α (0.1a0)",
+    "default_path_behavior_unchanged": true,
+    "new_modules": [
+      "activamoe/robustness.py",
+      "research/run_phase9.py",
+      "research/claim_ledger.md"
+    ],
+    "no_new_mechanism": true,
+    "cache_revalidation": {
+      "conditions": "8 seed × 3 拓扑 × 5 预算 = 24",
+      "claim_A_threshold_holds": "24/24 (100%)",
+      "claim_B_tight_independent_better": "24/24 (100%)",
+      "direction": "24/24 negative, binom two-sided p≈0",
+      "token_identical": true,
+      "first_effective_budgets": {
+        "18432": 8,
+        "30720": 8,
+        "36864": 8
+      },
+      "grid_endogeneity": "预算档按 step_bytes 比例构造 → 阈值落在 1.0× 部分内生于网格，已声明；独立依据是容量论证",
+      "verdict": "正面加固但非完全独立验证"
+    },
+    "drift_revalidation": {
+      "seeds": 12,
+      "tokens": 8,
+      "layer0_activation_identical": "12/12（必然项）",
+      "first_step_all_layers_identical": "8/12（非必然）",
+      "drift_occurrence": "100% (12/12)",
+      "token_agreement_range_pct": [
+        0.0,
+        100.0
+      ],
+      "token_agreement_mean_pct": 54.17,
+      "n_no_divergence": 5,
+      "criteria_bug": "第六轮把「首步所有层激活必然一致」当硬断言，仅 2 条轨迹碰巧全过；已回写 graph.py 硬判据为 layer0_activation_identical，首步整步降级为软报告",
+      "verdict": "结构性风险成立，但单轨迹 100%/25% 一致率不可外推"
+    },
+    "sparse_revalidation": {
+      "configs": 48,
+      "overestimate_range": [
+        0,
+        61
+      ],
+      "step1_no_exclusion": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "verdict": "第七轮「高估 7 层」需限定到 step>1 / 有排除层变体；真实 Qwen3-MoE 默认配置下朴素推断其实正确"
+    },
+    "claim_ledger": {
+      "n_claims": 13,
+      "status_counts": {
+        "upheld": 6,
+        "revised": 3,
+        "overturned": 3,
+        "conditional": 1
+      },
+      "overturned": [
+        "C03 C int8 GEMM 省算力",
+        "C04 4/4 命名全对 / G7 已解决",
+        "C13 首步激活必然一致"
+      ],
+      "revised": [
+        "C02 预取零收益 +37%",
+        "C05 gap 三态 2/3/5",
+        "C09 缓存必须成对"
+      ],
+      "selfcheck": "overturned/revised 条目必须有非空 evidence + overturned_by",
+      "usage": "引用任一历史数字前先查 status 与 scope"
+    },
+    "selfcheck": {
+      "verify_all": "82/82",
+      "product": "70/70",
+      "framework": "52/52",
+      "single": "48/48",
+      "quant_three_backends": "48/48 each",
+      "pool_2w": "24/24",
+      "pool_3w": "24/24"
+    },
+    "gpu_tested": false,
+    "real_large_model_loaded": false,
+    "real_checkpoint_loaded": false,
+    "weights_downloaded": false,
+    "production_ready": false,
+    "p5_status": "内核 + 两条合成链路闭环 + 源码契约 + P4 接口化 + 跨 seed 鲁棒性复验；真实权重端到端仍没做"
   }
 }

@@ -18,7 +18,9 @@
       ],
       "token_agree_vs_fp32_pct": 100.0,
       "first_divergence_step": null,
+      "layer0_activation_identical": true,
       "first_step_activation_identical": true,
+      "first_step_activation_is_soft_metric": true,
       "activation_identical_full_trajectory": false,
       "activation_drift_steps": [
         1,
@@ -54,7 +56,9 @@
       ],
       "token_agree_vs_fp32_pct": 100.0,
       "first_divergence_step": null,
+      "layer0_activation_identical": true,
       "first_step_activation_identical": true,
+      "first_step_activation_is_soft_metric": true,
       "activation_identical_full_trajectory": false,
       "activation_drift_steps": [
         1,
@@ -90,7 +94,9 @@
       ],
       "token_agree_vs_fp32_pct": 100.0,
       "first_divergence_step": null,
+      "layer0_activation_identical": true,
       "first_step_activation_identical": true,
+      "first_step_activation_is_soft_metric": true,
       "activation_identical_full_trajectory": false,
       "activation_drift_steps": [
         1,
@@ -126,7 +132,9 @@
       ],
       "token_agree_vs_fp32_pct": 25.0,
       "first_divergence_step": 1,
+      "layer0_activation_identical": true,
       "first_step_activation_identical": true,
+      "first_step_activation_is_soft_metric": true,
       "activation_identical_full_trajectory": false,
       "activation_drift_steps": [
         2,
@@ -162,7 +170,9 @@
       ],
       "token_agree_vs_fp32_pct": 25.0,
       "first_divergence_step": 1,
+      "layer0_activation_identical": true,
       "first_step_activation_identical": true,
+      "first_step_activation_is_soft_metric": true,
       "activation_identical_full_trajectory": false,
       "activation_drift_steps": [
         2,
@@ -198,7 +208,9 @@
       ],
       "token_agree_vs_fp32_pct": 25.0,
       "first_divergence_step": 1,
+      "layer0_activation_identical": true,
       "first_step_activation_identical": true,
+      "first_step_activation_is_soft_metric": true,
       "activation_identical_full_trajectory": false,
       "activation_drift_steps": [
         2,
@@ -219,6 +231,7 @@
     }
   ],
   "all_ok": true,
+  "round9_criteria_fix": "第六轮把『首步所有层激活一致』当硬断言，跨 12 seed 复验只有 8/12；真正必然成立的是『第 0 层激活一致』（h 未被量化残差污染）。本轮把硬判据改为 layer0_activation_identical，首步整步一致降级为软报告。历史报告口径已更正。",
   "n_hard_checks": 6,
   "n_hard_passed": 6,
   "n_variants": 6,
