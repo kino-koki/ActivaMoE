@@ -22,3 +22,5 @@ research/graph_bridge/*.safetensors
 # 第三方建模源码副本不入库；来源与关键行摘录在 source_manifest.json
 research/real_spec/*.py
 research/real_spec/*.safetensors
+# 合成 HF 风格假 checkpoint，可由 run_phase8.py 重建
+research/fused_bridge/*.safetensors

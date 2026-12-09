@@ -101,6 +101,21 @@
       "detail": ""
     },
     {
+      "name": "phase8_summary.json 口径字段齐全",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "fused_bridge/fused_bridge_report.json 口径字段齐全",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "fused_bridge/p4_contract.json 口径字段齐全",
+      "ok": true,
+      "detail": ""
+    },
+    {
       "name": "预取实验标记为非性能结论",
       "ok": true,
       "detail": ""
@@ -276,6 +291,41 @@
       "detail": ""
     },
     {
+      "name": "第八轮标记未 GPU / 未下载权重 / 未接默认路径",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "真实 (out,in) / 输出维拼接语义交叉对拍通过",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "融合链路 15 组变体逐 token 一致且记账干净",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "缓存粒度结论如实记录为预算相关（预期被推翻）",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "布局对照：字节相同、pread 2 倍",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "P4 接口如实标记 5 项未满足且未跨过门槛",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "施工图已写明第八轮融合链路闭环与缓存反例",
+      "ok": true,
+      "detail": ""
+    },
+    {
       "name": "运行时与离线策略同源（全部命中数相等）",
       "ok": true,
       "detail": "5/5"
@@ -306,8 +356,8 @@
       "detail": ""
     }
   ],
-  "passed": 61,
-  "total": 61,
+  "passed": 71,
+  "total": 71,
   "parity": [
     {
       "policy": "lru",

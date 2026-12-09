@@ -1254,5 +1254,114 @@
     "weights_downloaded": false,
     "production_ready": false,
     "p5_status": "内核写对了 + 合成链路闭环 + 真实建模源码契约核对；真实 checkpoint 端到端仍未做"
+  },
+  "round16_fused_bridge": {
+    "trigger": "继续完善：把第七轮的融合偏移表接进 pread 路径，并把 P4 门槛接口化",
+    "version_unchanged": "0.1α (0.1a0)",
+    "default_path_behavior_unchanged": true,
+    "new_modules": [
+      "activamoe/fused.py",
+      "activamoe/real_adapter.py",
+      "research/run_phase8.py"
+    ],
+    "semantics": {
+      "finding": "真实线性权重 (out,in) 且 gate/up 沿输出维拼接 gu=(2ff,d)、chunk(2,dim=-1) 切输出；真实 norm 是 RMSNorm 不减均值",
+      "cross_check": "gu=concat([gate.T,up.T])、dn=down.T；融合 vs 第六轮分立 0 误差、vs 独立逐元素参考 8.94e-8",
+      "correction": "第六轮自定义格式 (in,out) + LayerNorm 与真实契约有偏差，已写明"
+    },
+    "pipeline": "parse_fused_offsets → 2 次 pread → BF16 反解 → gu/dn 切片 → fused SwiGLU → softmax-topk router → RMSNorm 残差 → greedy",
+    "verification": {
+      "variants": "3 种缓存模式 × 5 档预算 = 15 组",
+      "all_token_identical_vs_memory_reference": true,
+      "all_ledger_clean": "漏读0/意外读0/未激活专家字节区间零触碰",
+      "note": "合成 BF16 同口径，隔离量化损失；验证的是 I/O 与切片正确性，不是量化无损"
+    },
+    "cache_granularity": {
+      "step_experts": 6,
+      "step_bytes": 18432,
+      "curve": [
+        {
+          "B": 6144,
+          "none": 72,
+          "pair": 72,
+          "indep": 72,
+          "half": 0
+        },
+        {
+          "B": 12288,
+          "none": 72,
+          "pair": 72,
+          "indep": 65,
+          "half": 7
+        },
+        {
+          "B": 18432,
+          "none": 72,
+          "pair": 58,
+          "indep": 61,
+          "half": 11
+        },
+        {
+          "B": 24576,
+          "none": 72,
+          "pair": 56,
+          "indep": 55,
+          "half": 9
+        },
+        {
+          "B": 49152,
+          "none": 72,
+          "pair": 36,
+          "indep": 38,
+          "half": 2
+        }
+      ],
+      "finding": "**预期被数据推翻**：原以为必须成对缓存，实际预算<18432B 时成对命中0纯淘汰，独立缓存因 down 片更小反而省 pread（12288 省7次）但产生 half_paired；预算够时成对才起效（49152 省36次）",
+      "operable": "缓存粒度是预算/片大小相关权衡，不是固定规则"
+    },
+    "layout": {
+      "hf_pread": 48,
+      "custom_pread": 24,
+      "bytes_both": 73728,
+      "bytes_equal": true,
+      "pread_ratio": 2.0,
+      "finding": "省的是驻留不是字节；单连续 slot 是自定义便利"
+    },
+    "p4_contract": {
+      "requirements": 6,
+      "unmet_in_sandbox": 5,
+      "unmet_ids": [
+        "R1",
+        "R2",
+        "R3",
+        "R4",
+        "R5"
+      ],
+      "p5_items": 5,
+      "dtype_table": 15,
+      "inspection": "只读头部/config，权重数据区 0 字节",
+      "inspection_status": "synthetic_demo_only",
+      "is_real": false,
+      "honesty": "接口化了门槛但**没有跨过门槛**"
+    },
+    "gap_v7": {
+      "three_state_unchanged": "1/4/6",
+      "g7_refinement": "仅约定 → 约定+合成链路 CPU 可验，仍需真实 checkpoint"
+    },
+    "selfcheck": {
+      "verify_all": "71/71",
+      "product": "70/70",
+      "framework": "52/52",
+      "single": "48/48",
+      "quant_three_backends": "48/48 each",
+      "pool_2w": "24/24",
+      "pool_3w": "24/24"
+    },
+    "gpu_tested": false,
+    "real_large_model_loaded": false,
+    "real_checkpoint_loaded": false,
+    "weights_downloaded": false,
+    "production_ready": false,
+    "p5_status": "内核 + 分立/融合两条合成链路都闭环 + 源码契约核对 + P4 已接口化；真实权重端到端仍没做"
   }
 }

@@ -1,0 +1,145 @@
+{
+  "requirements": [
+    {
+      "id": "R1",
+      "item": "真实开源 MoE checkpoint",
+      "example": "Qwen3-30B-A3B / Mixtral-8x7B 等",
+      "why": "合成权重不能验证 actorder / scale 排布 / 真实 router 分布",
+      "status_in_sandbox": "❌ 未满足（下载 403）"
+    },
+    {
+      "id": "R2",
+      "item": "config.json（完整）",
+      "keys": [
+        "hidden_size",
+        "num_experts",
+        "num_experts_per_tok",
+        "moe_intermediate_size",
+        "decoder_sparse_step",
+        "mlp_only_layers",
+        "norm_topk_prob",
+        "num_hidden_layers",
+        "rms_norm_eps",
+        "torch_dtype"
+      ],
+      "why": "第七轮已证 decoder_sparse_step / mlp_only_layers 决定 MoE 层数，朴素推断会高估",
+      "status_in_sandbox": "❌ 未满足"
+    },
+    {
+      "id": "R3",
+      "item": "tokenizer（vocab / merges / chat template）",
+      "why": "没有它无法做 prompt→ids 与逐 token 对齐",
+      "status_in_sandbox": "❌ 未满足"
+    },
+    {
+      "id": "R4",
+      "item": "可用 GPU（含驱动 / CUDA / 显存约束）",
+      "why": "E1–E9 全部是 GPU 侧实验；CPU 侧数字不可外推",
+      "status_in_sandbox": "❌ 未满足"
+    },
+    {
+      "id": "R5",
+      "item": "同机同量化同上下文的基线系统",
+      "example": "llama.cpp / vLLM / KTransformers 至少其一",
+      "why": "跨系统硬件/量化/上下文不同不可横比",
+      "status_in_sandbox": "❌ 未满足"
+    },
+    {
+      "id": "R6",
+      "item": "专家前向改为真实计算图",
+      "why": "G1 SwiGLU / G3 真实反量化 / G6 RoPE+MLA 的端到端对接；第五~八轮只验了内核与合成链路",
+      "status_in_sandbox": "⚠️ 内核已验、端到端未做"
+    }
+  ],
+  "p5_requirements": [
+    {
+      "id": "S1",
+      "item": "真实量化打包解析（actorder / zero / scale 排布）",
+      "status": "❌ 未做（G3）"
+    },
+    {
+      "id": "S2",
+      "item": "共享专家路由细节（extra one-hot class）",
+      "status": "⚠️ 结构账已验、真实路由未验（G4）"
+    },
+    {
+      "id": "S3",
+      "item": "router correction bias / norm_topk_prob 对齐",
+      "status": "❌ 未做（G5）"
+    },
+    {
+      "id": "S4",
+      "item": "RoPE 变体 + MLA/GQA + KV cache 语义",
+      "status": "⚠️ rotate_half 内核已验、注意力层未接（G6）"
+    },
+    {
+      "id": "S5",
+      "item": "融合 3D 张量的按专家切片接入 runtime",
+      "status": "✅ 第八轮合成链路已闭环；真实权重未验（G7）"
+    }
+  ],
+  "n_p4_requirements": 6,
+  "n_p4_unmet_in_sandbox": 5,
+  "p4_unmet_ids": [
+    "R1",
+    "R2",
+    "R3",
+    "R4",
+    "R5"
+  ],
+  "p4_satisfied": false,
+  "inspection": {
+    "model_dir": "/data/workspace/ActivaMoE/research/fused_bridge",
+    "errors": [
+      "缺 config.json（R2）"
+    ],
+    "config": null,
+    "shards": [
+      "fused_contiguous_custom.safetensors",
+      "fused_hf.safetensors",
+      "fused_hf_fused.safetensors"
+    ],
+    "fused_offsets": {
+      "n_moe_layers": 3,
+      "moe_layers": [
+        0,
+        2,
+        4
+      ],
+      "n_expert_entries": 24,
+      "n_pread_per_expert": 2,
+      "n_integrity_errors": 0
+    },
+    "dtype_audit": {
+      "dtype_counts": {
+        "BF16": 62
+      },
+      "n_tensors": 62,
+      "parser_supported": [
+        "BF16",
+        "F16",
+        "F32",
+        "U8"
+      ],
+      "unsupported_dtypes": [],
+      "note": "出现 F8_*/I*/F4 等说明是量化 checkpoint，当前 parse_fused_offsets 只能算字节区间，不能反量化",
+      "weights_data_bytes_read": 0
+    },
+    "weights_data_bytes_read": 0,
+    "gpu_tested": false,
+    "real_checkpoint_loaded": false,
+    "synthetic_marker": true,
+    "is_real_checkpoint": false,
+    "status": "synthetic_demo_only"
+  },
+  "weights_download_attempted": true,
+  "weights_download_result": "403 policy_default_denied",
+  "real_checkpoint_loaded": false,
+  "real_large_model_loaded": false,
+  "gpu_tested": false,
+  "weights_directly_usable": false,
+  "default_path_changed": false,
+  "next_step": "把 R1–R5 放到位后，先跑 inspect_checkpoint() 做结构预检，再做 GPU_MIGRATION.md 的 E1（拷贝能否被隐藏）一条因果链；不要一次性对比全部系统、不要复用 CPU 侧绝对毫秒数",
+  "honesty": "本模块只把门槛变成接口，**没有跨过门槛**。能跑通的对象是本仓库合成 HF 风格文件，明确标注 synthetic；所有校验只读头部 / config，权重数据区 0 字节。",
+  "category": "(c) 接口契约 + 静态结构预检"
+}

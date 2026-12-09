@@ -1,0 +1,585 @@
+{
+  "format": "activamoe-fused-hf-bridge/v1",
+  "layouts": [
+    "hf_fused",
+    "contiguous_custom"
+  ],
+  "semantics": {
+    "fused_vs_split_max_abs_err": 0.0,
+    "fused_vs_independent_ref_max_abs_err": 8.940696716308594e-08,
+    "semantics_ok": true,
+    "mapping": "gu = concat([gate.T, up.T], axis=0); dn = down.T",
+    "finding": "真实权重是 (out,in) 且 gate/up 沿输出维拼接；第六轮分立格式是 (in,out) 两个独立矩阵。二者差一次转置和一次拼接，本对拍证明融合实现写对了。"
+  },
+  "cache": {
+    "rows": [
+      {
+        "budget_bytes": 6144,
+        "cache_mode": "none",
+        "tokens": [
+          27,
+          3,
+          24,
+          17,
+          16,
+          8
+        ],
+        "token_identical_vs_memory": true,
+        "first_step_activation_identical": true,
+        "pread_calls": 72,
+        "pread_bytes": 110592,
+        "cache_hits": 0,
+        "gu_hits": 0,
+        "dn_hits": 0,
+        "cache_evictions": 0,
+        "half_paired": 0,
+        "missing_reads": 0,
+        "unexpected_reads": 0,
+        "inactive_byte_overlap": 0,
+        "pread_per_expert": 2
+      },
+      {
+        "budget_bytes": 6144,
+        "cache_mode": "pair",
+        "tokens": [
+          27,
+          3,
+          24,
+          17,
+          16,
+          8
+        ],
+        "token_identical_vs_memory": true,
+        "first_step_activation_identical": true,
+        "pread_calls": 72,
+        "pread_bytes": 110592,
+        "cache_hits": 0,
+        "gu_hits": 0,
+        "dn_hits": 0,
+        "cache_evictions": 34,
+        "half_paired": 0,
+        "missing_reads": 0,
+        "unexpected_reads": 0,
+        "inactive_byte_overlap": 0,
+        "pread_per_expert": 2
+      },
+      {
+        "budget_bytes": 6144,
+        "cache_mode": "independent",
+        "tokens": [
+          27,
+          3,
+          24,
+          17,
+          16,
+          8
+        ],
+        "token_identical_vs_memory": true,
+        "first_step_activation_identical": true,
+        "pread_calls": 72,
+        "pread_bytes": 110592,
+        "cache_hits": 0,
+        "gu_hits": 0,
+        "dn_hits": 0,
+        "cache_evictions": 68,
+        "half_paired": 0,
+        "missing_reads": 0,
+        "unexpected_reads": 0,
+        "inactive_byte_overlap": 0,
+        "pread_per_expert": 2
+      },
+      {
+        "budget_bytes": 12288,
+        "cache_mode": "none",
+        "tokens": [
+          27,
+          3,
+          24,
+          17,
+          16,
+          8
+        ],
+        "token_identical_vs_memory": true,
+        "first_step_activation_identical": true,
+        "pread_calls": 72,
+        "pread_bytes": 110592,
+        "cache_hits": 0,
+        "gu_hits": 0,
+        "dn_hits": 0,
+        "cache_evictions": 0,
+        "half_paired": 0,
+        "missing_reads": 0,
+        "unexpected_reads": 0,
+        "inactive_byte_overlap": 0,
+        "pread_per_expert": 2
+      },
+      {
+        "budget_bytes": 12288,
+        "cache_mode": "pair",
+        "tokens": [
+          27,
+          3,
+          24,
+          17,
+          16,
+          8
+        ],
+        "token_identical_vs_memory": true,
+        "first_step_activation_identical": true,
+        "pread_calls": 72,
+        "pread_bytes": 110592,
+        "cache_hits": 0,
+        "gu_hits": 0,
+        "dn_hits": 0,
+        "cache_evictions": 32,
+        "half_paired": 0,
+        "missing_reads": 0,
+        "unexpected_reads": 0,
+        "inactive_byte_overlap": 0,
+        "pread_per_expert": 2
+      },
+      {
+        "budget_bytes": 12288,
+        "cache_mode": "independent",
+        "tokens": [
+          27,
+          3,
+          24,
+          17,
+          16,
+          8
+        ],
+        "token_identical_vs_memory": true,
+        "first_step_activation_identical": true,
+        "pread_calls": 65,
+        "pread_bytes": 103424,
+        "cache_hits": 0,
+        "gu_hits": 0,
+        "dn_hits": 7,
+        "cache_evictions": 56,
+        "half_paired": 7,
+        "missing_reads": 0,
+        "unexpected_reads": 0,
+        "inactive_byte_overlap": 0,
+        "pread_per_expert": 2
+      },
+      {
+        "budget_bytes": 18432,
+        "cache_mode": "none",
+        "tokens": [
+          27,
+          3,
+          24,
+          17,
+          16,
+          8
+        ],
+        "token_identical_vs_memory": true,
+        "first_step_activation_identical": true,
+        "pread_calls": 72,
+        "pread_bytes": 110592,
+        "cache_hits": 0,
+        "gu_hits": 0,
+        "dn_hits": 0,
+        "cache_evictions": 0,
+        "half_paired": 0,
+        "missing_reads": 0,
+        "unexpected_reads": 0,
+        "inactive_byte_overlap": 0,
+        "pread_per_expert": 2
+      },
+      {
+        "budget_bytes": 18432,
+        "cache_mode": "pair",
+        "tokens": [
+          27,
+          3,
+          24,
+          17,
+          16,
+          8
+        ],
+        "token_identical_vs_memory": true,
+        "first_step_activation_identical": true,
+        "pread_calls": 58,
+        "pread_bytes": 89088,
+        "cache_hits": 7,
+        "gu_hits": 0,
+        "dn_hits": 0,
+        "cache_evictions": 23,
+        "half_paired": 0,
+        "missing_reads": 0,
+        "unexpected_reads": 0,
+        "inactive_byte_overlap": 0,
+        "pread_per_expert": 2
+      },
+      {
+        "budget_bytes": 18432,
+        "cache_mode": "independent",
+        "tokens": [
+          27,
+          3,
+          24,
+          17,
+          16,
+          8
+        ],
+        "token_identical_vs_memory": true,
+        "first_step_activation_identical": true,
+        "pread_calls": 61,
+        "pread_bytes": 99328,
+        "cache_hits": 0,
+        "gu_hits": 0,
+        "dn_hits": 11,
+        "cache_evictions": 48,
+        "half_paired": 11,
+        "missing_reads": 0,
+        "unexpected_reads": 0,
+        "inactive_byte_overlap": 0,
+        "pread_per_expert": 2
+      },
+      {
+        "budget_bytes": 24576,
+        "cache_mode": "none",
+        "tokens": [
+          27,
+          3,
+          24,
+          17,
+          16,
+          8
+        ],
+        "token_identical_vs_memory": true,
+        "first_step_activation_identical": true,
+        "pread_calls": 72,
+        "pread_bytes": 110592,
+        "cache_hits": 0,
+        "gu_hits": 0,
+        "dn_hits": 0,
+        "cache_evictions": 0,
+        "half_paired": 0,
+        "missing_reads": 0,
+        "unexpected_reads": 0,
+        "inactive_byte_overlap": 0,
+        "pread_per_expert": 2
+      },
+      {
+        "budget_bytes": 24576,
+        "cache_mode": "pair",
+        "tokens": [
+          27,
+          3,
+          24,
+          17,
+          16,
+          8
+        ],
+        "token_identical_vs_memory": true,
+        "first_step_activation_identical": true,
+        "pread_calls": 56,
+        "pread_bytes": 86016,
+        "cache_hits": 8,
+        "gu_hits": 0,
+        "dn_hits": 0,
+        "cache_evictions": 20,
+        "half_paired": 0,
+        "missing_reads": 0,
+        "unexpected_reads": 0,
+        "inactive_byte_overlap": 0,
+        "pread_per_expert": 2
+      },
+      {
+        "budget_bytes": 24576,
+        "cache_mode": "independent",
+        "tokens": [
+          27,
+          3,
+          24,
+          17,
+          16,
+          8
+        ],
+        "token_identical_vs_memory": true,
+        "first_step_activation_identical": true,
+        "pread_calls": 55,
+        "pread_bytes": 89088,
+        "cache_hits": 4,
+        "gu_hits": 4,
+        "dn_hits": 13,
+        "cache_evictions": 37,
+        "half_paired": 9,
+        "missing_reads": 0,
+        "unexpected_reads": 0,
+        "inactive_byte_overlap": 0,
+        "pread_per_expert": 2
+      },
+      {
+        "budget_bytes": 49152,
+        "cache_mode": "none",
+        "tokens": [
+          27,
+          3,
+          24,
+          17,
+          16,
+          8
+        ],
+        "token_identical_vs_memory": true,
+        "first_step_activation_identical": true,
+        "pread_calls": 72,
+        "pread_bytes": 110592,
+        "cache_hits": 0,
+        "gu_hits": 0,
+        "dn_hits": 0,
+        "cache_evictions": 0,
+        "half_paired": 0,
+        "missing_reads": 0,
+        "unexpected_reads": 0,
+        "inactive_byte_overlap": 0,
+        "pread_per_expert": 2
+      },
+      {
+        "budget_bytes": 49152,
+        "cache_mode": "pair",
+        "tokens": [
+          27,
+          3,
+          24,
+          17,
+          16,
+          8
+        ],
+        "token_identical_vs_memory": true,
+        "first_step_activation_identical": true,
+        "pread_calls": 36,
+        "pread_bytes": 55296,
+        "cache_hits": 18,
+        "gu_hits": 0,
+        "dn_hits": 0,
+        "cache_evictions": 2,
+        "half_paired": 0,
+        "missing_reads": 0,
+        "unexpected_reads": 0,
+        "inactive_byte_overlap": 0,
+        "pread_per_expert": 2
+      },
+      {
+        "budget_bytes": 49152,
+        "cache_mode": "independent",
+        "tokens": [
+          27,
+          3,
+          24,
+          17,
+          16,
+          8
+        ],
+        "token_identical_vs_memory": true,
+        "first_step_activation_identical": true,
+        "pread_calls": 38,
+        "pread_bytes": 59392,
+        "cache_hits": 16,
+        "gu_hits": 16,
+        "dn_hits": 18,
+        "cache_evictions": 8,
+        "half_paired": 2,
+        "missing_reads": 0,
+        "unexpected_reads": 0,
+        "inactive_byte_overlap": 0,
+        "pread_per_expert": 2
+      }
+    ],
+    "curve": [
+      {
+        "budget_bytes": 6144,
+        "budget_experts_pair": 2,
+        "budget_gu_independent": 1,
+        "budget_dn_independent": 3,
+        "none": {
+          "pread": 72,
+          "bytes": 110592,
+          "full_hits": 0,
+          "half_paired": 0
+        },
+        "pair": {
+          "pread": 72,
+          "bytes": 110592,
+          "full_hits": 0,
+          "half_paired": 0
+        },
+        "independent": {
+          "pread": 72,
+          "bytes": 110592,
+          "full_hits": 0,
+          "half_paired": 0
+        },
+        "pair_minus_none_pread": 0,
+        "independent_minus_pair_pread": 0
+      },
+      {
+        "budget_bytes": 12288,
+        "budget_experts_pair": 4,
+        "budget_gu_independent": 3,
+        "budget_dn_independent": 6,
+        "none": {
+          "pread": 72,
+          "bytes": 110592,
+          "full_hits": 0,
+          "half_paired": 0
+        },
+        "pair": {
+          "pread": 72,
+          "bytes": 110592,
+          "full_hits": 0,
+          "half_paired": 0
+        },
+        "independent": {
+          "pread": 65,
+          "bytes": 103424,
+          "full_hits": 0,
+          "half_paired": 7
+        },
+        "pair_minus_none_pread": 0,
+        "independent_minus_pair_pread": -7
+      },
+      {
+        "budget_bytes": 18432,
+        "budget_experts_pair": 6,
+        "budget_gu_independent": 4,
+        "budget_dn_independent": 9,
+        "none": {
+          "pread": 72,
+          "bytes": 110592,
+          "full_hits": 0,
+          "half_paired": 0
+        },
+        "pair": {
+          "pread": 58,
+          "bytes": 89088,
+          "full_hits": 7,
+          "half_paired": 0
+        },
+        "independent": {
+          "pread": 61,
+          "bytes": 99328,
+          "full_hits": 0,
+          "half_paired": 11
+        },
+        "pair_minus_none_pread": -14,
+        "independent_minus_pair_pread": 3
+      },
+      {
+        "budget_bytes": 24576,
+        "budget_experts_pair": 8,
+        "budget_gu_independent": 6,
+        "budget_dn_independent": 12,
+        "none": {
+          "pread": 72,
+          "bytes": 110592,
+          "full_hits": 0,
+          "half_paired": 0
+        },
+        "pair": {
+          "pread": 56,
+          "bytes": 86016,
+          "full_hits": 8,
+          "half_paired": 0
+        },
+        "independent": {
+          "pread": 55,
+          "bytes": 89088,
+          "full_hits": 4,
+          "half_paired": 9
+        },
+        "pair_minus_none_pread": -16,
+        "independent_minus_pair_pread": -1
+      },
+      {
+        "budget_bytes": 49152,
+        "budget_experts_pair": 16,
+        "budget_gu_independent": 12,
+        "budget_dn_independent": 24,
+        "none": {
+          "pread": 72,
+          "bytes": 110592,
+          "full_hits": 0,
+          "half_paired": 0
+        },
+        "pair": {
+          "pread": 36,
+          "bytes": 55296,
+          "full_hits": 18,
+          "half_paired": 0
+        },
+        "independent": {
+          "pread": 38,
+          "bytes": 59392,
+          "full_hits": 16,
+          "half_paired": 2
+        },
+        "pair_minus_none_pread": -36,
+        "independent_minus_pair_pread": 2
+      }
+    ],
+    "step_experts": 6,
+    "step_bytes": 18432,
+    "per_expert_bytes": 3072,
+    "n_budgets": 5,
+    "pair_effect_threshold_bytes": 18432,
+    "finding": "**预期被数据推翻**：原以为『两片访问同步 → 必须成对缓存、独立缓存一定更差』，实际是分预算的。预算 < 单步激活字节（18432 B）时，成对缓存被单步流量全部挤掉，命中 0、纯做无用淘汰；而独立缓存里 down 片只有gate_up 片一半大，同样的半预算能装更多专家，反而省下 pread（但产生 half_paired 半配对）。预算够大时成对缓存才起效。所以缓存粒度不是『必须成对』，而是与预算/片大小相关的权衡；半配对是独立缓存的固有代价。",
+    "tight_budget_independent_better_count": 1,
+    "roomy_budget_pair_better_count": 2,
+    "all_token_identical": true,
+    "all_ledger_clean": true,
+    "gpu_tested": false,
+    "real_checkpoint_loaded": false,
+    "category": "(c) 合成 BF16 权重上的离线 I/O 账"
+  },
+  "layout": {
+    "rows": [
+      {
+        "layout": "hf_fused",
+        "is_real_hf_contract": true,
+        "tokens": [
+          27,
+          3,
+          24,
+          17
+        ],
+        "token_identical_vs_memory": true,
+        "pread_calls": 48,
+        "pread_bytes": 73728,
+        "pread_per_expert": 2,
+        "bytes_per_expert": 3072
+      },
+      {
+        "layout": "contiguous_custom",
+        "is_real_hf_contract": false,
+        "tokens": [
+          27,
+          3,
+          24,
+          17
+        ],
+        "token_identical_vs_memory": true,
+        "pread_calls": 24,
+        "pread_bytes": 73728,
+        "pread_per_expert": 1,
+        "bytes_per_expert": 3072
+      }
+    ],
+    "bytes_equal": true,
+    "pread_ratio": 2.0,
+    "finding": "总字节完全相同（省的是驻留不是字节），但真实 HF 融合布局每专家 2 次 pread、第六轮自定义连续 slot 只要 1 次。「单连续 slot」是自定义格式的便利，接入真实权重必须按双张量切片重设 provider 与缓存粒度。",
+    "gpu_tested": false,
+    "real_checkpoint_loaded": false,
+    "category": "(c) 合成权重上的布局对照"
+  },
+  "gpu_tested": false,
+  "real_checkpoint_loaded": false,
+  "weights_downloaded": false,
+  "default_path_changed": false,
+  "kernels_wired_into_runtime": false,
+  "weights_directly_usable": false,
+  "category": "(c) 合成 BF16 权重上的链路闭环与 I/O 账"
+}

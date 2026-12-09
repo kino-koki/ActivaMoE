@@ -24,6 +24,15 @@ from .offsets import (parse_safetensors_header, build_expert_offset_table,
 from .naming import (CONVENTIONS, SEMANTIC_GAP, detect_convention,
                      parse_named_offsets, parse_fused_offsets,
                      compatibility_report, naming_report, read_header)
+from .fused import (FORMAT as FUSED_BRIDGE_FORMAT,
+                    rmsnorm, softmax_topk, fused_swiglu_ffn,
+                    fused_swiglu_reference, fused_vs_split_consistency,
+                    build_fused_checkpoint, FusedMoERunner,
+                    exact_fused_forward, cache_granularity_probe,
+                    layout_probe)
+from .real_adapter import (P4_REQUIREMENTS, P5_REQUIREMENTS,
+                           DTYPE_ITEMSIZE, dtype_audit,
+                           inspect_checkpoint, p4_status)
 from .spec_check import (REAL_SPEC, FUSED_CONVENTIONS,
                          check_against_real_spec, fused_expert_slices,
                          sparse_layer_account, spec_probe)

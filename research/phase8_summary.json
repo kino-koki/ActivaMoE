@@ -1,0 +1,41 @@
+{
+  "round": 8,
+  "focus": "融合格式按需加载链路闭环 + P4 接口契约",
+  "format": "activamoe-fused-hf-bridge/v1",
+  "semantics_ok": true,
+  "semantics_fused_vs_split_err": 0.0,
+  "cache_scan": {
+    "step_bytes": 18432,
+    "pair_effect_threshold_bytes": 18432,
+    "n_budgets": 5,
+    "tight_independent_better": 1,
+    "roomy_pair_better": 2,
+    "all_ledger_clean": true,
+    "all_token_identical": true
+  },
+  "layout_bytes_equal": true,
+  "layout_pread_ratio": 2.0,
+  "p4": {
+    "n_requirements": 6,
+    "n_unmet": 5,
+    "satisfied": false,
+    "inspection_status": "synthetic_demo_only",
+    "synthetic_marker": true,
+    "n_p5_items": 5
+  },
+  "new_findings": [
+    "真实线性权重是 (out,in) 且 gate/up 沿输出维拼接；第六轮分立 (in,out) 差一次转置和一次拼接，交叉对拍 0 误差",
+    "真实 norm 是 RMSNorm（不减均值），第六轮用了 LayerNorm",
+    "缓存粒度结论被数据推翻：预算 < 单步激活字节时成对缓存命中 0、纯淘汰，独立缓存因 down 片更小反而省 pread（但半配对）；预算够时成对才起效",
+    "HF 双张量与自定义单连续 slot 总字节完全相同，pread 2×",
+    "P4 从一句话变成可调用接口：6 项要求、只读头部结构预检、15 种 dtype 表、明确未满足"
+  ],
+  "gpu_tested": false,
+  "real_large_model_loaded": false,
+  "real_checkpoint_loaded": false,
+  "weights_downloaded": false,
+  "default_path_changed": false,
+  "kernels_wired_into_runtime": false,
+  "weights_directly_usable": false,
+  "category": "(c) 合成 BF16 权重上的链路闭环与静态契约"
+}

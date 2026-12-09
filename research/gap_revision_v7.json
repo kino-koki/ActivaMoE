@@ -49,5 +49,11 @@
   "gpu_tested": false,
   "real_large_model_loaded": false,
   "weights_downloaded": false,
-  "default_path_changed": false
+  "default_path_changed": false,
+  "phase8_refinement": {
+    "note": "第八轮把融合格式链路闭环，G7 从「仅约定 CPU 可验」细化为「约定 + 合成链路 CPU 可验」；仍属 kernel_or_convention_only_cpu，仍需真实 checkpoint 验证。三态 1/4/6 不变。",
+    "three_state_unchanged": true,
+    "real_checkpoint_loaded": false,
+    "gpu_tested": false
+  }
 }
