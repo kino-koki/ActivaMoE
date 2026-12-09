@@ -86,3 +86,22 @@ R11 E+1 误读）。本轮仍**完全未 GPU 实测、未下载或加载真实�
 
 **本轮仍完全未 GPU 实测、未下载或加载真实大模型权重**；建模源码只提交
 关键行摘录；全部链路权重为合成 BF16；header-only / 离线账零权重字节读写。
+
+
+---
+
+## 第十三轮追加（元数据 / 上下文 / 量化打包契约）
+
+> 本节独立追加，不改写上表历史结论的状态计数。
+
+| 编号 | 结论 | 状态 | 依据 |
+|---|---|---|---|
+| C27 | R10 的真实元数据「文本转述」可直接作地基 | ✅ **已核对，但需补全** | 两份公开 config.json 快照 + curl 到的 Config 类默认值三方对账：R10 已登记 **18** 字段一致、**0** 错、**1** 因快照分歧单列（`intermediate_size` 8192/6144，step=1 不产生参数）；**漏登记 15 个字段**，其中 `tie_word_embeddings=false` 决定 embed/lm_head 两份、`max_position_embeddings=40960` 决定 KV 账 |
+| C28 | `head_dim` 可照 `Qwen3MoeConfig` 源码默认推 | ❌ **已推翻（第六次契约盲区第一半）** | `head_dim` **不在 Config 类里**（建模 L129 用 `getattr` 兜底）；真实 config 显式 **128**。照兜底算成 64 → attention 投影减半、dense **2.871→2.027 GiB**、总参数 **30.53→30.08 B**（与 HF 文档 30.5B 不符，反证 128 正确）。另发现**默认值陷阱 5 处**（层数 24/48、上下文 32768/40960、norm_topk_prob、sliding、rope 字段迁移），R10 只登记了 1 处 |
+| C29 | R12 的 9.246 GiB 是「极低显存下限」 | 📐 **必须带上下文口径** | 32K → **9.246 GiB**；config `max_position_embeddings=40960` → **9.996 GiB**；官方 128K（YaRN）→ **18.246 GiB**。KV **96.0 KiB/token** 随上下文线性涨 |
+| C30 | R7/R9 的 int4 量化端到端闭环能接真实量化权重 | ❌ **已推翻（第六次契约盲区第二半）** | MLX affine 4bit（uint32 / group 64 / `scales+biases` / `w=s·q-β`）、AWQ（int32 columnwise + `AWQ_REVERSE_ORDER` / group 128 / `(q-z)·s`）、自研（uint8 双 nibble / flatten / group 32 / `(q-z)·s`）**容器、打包轴、重排、group、零点、张量名全不同**；正确反量化相对 L2 **0.089357~0.144753**，误读爆到 **1.213017 / 0.727923** |
+| C31 | 前面「逐 token 一致 / 激活轨迹 / 缓存命中」可外推真实模型 | 🔶 **需限定** | 所有链路都是**合成 embed + 合成 lm_head + `ones` final norm + 无 attention/KV/tokenizer/RoPE**；真实 L496 是学出来的 final norm、L587 `lm_head` 独立（tie=false）、L473 causal mask、L462 DynamicCache。结论只证明「按需加载激活专家不改*这条合成链路*的输出」 |
+
+**本轮仍完全未 GPU 实测、未下载或加载真实大模型权重**；config 快照是
+公开页面收录文本（非 curl 原始文件），源码只提交关键行摘录；量化
+对拍的 AWQ/MLX 打包是按公开契约**重建的模拟**，不是其内核复现。

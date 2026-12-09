@@ -14,7 +14,7 @@
 | P2 | 加载器抽象在 CPU 上通过一致性测试 | ✅ 已完成 | 偏移表重建：分片逐字节相同、三后端 3/3 |
 | P3 | 命名适配 + 语义 gap 清单 | ✅ 本轮完成 | `research/name_probe/naming_report.json` 4/4 |
 | P4 | 真实权重 + 可用 GPU + 同口径基线系统 | ❌ **未满足** | 需要外部资源 |
-| P5 | 专家前向改为 SwiGLU / 真实量化反量化 / RoPE | ⚠️ **部分推进**：4 个内核（**其中 RoPE 已证伪**）+ 合成链路 + 源码契约 + 融合闭环 + 鲁棒性复验 + 多分片修复 + 真实计算图语义 + **Attention/GQA/RoPE 契约核对与修正**；**真实权重端到端仍未满足** | `run_phase5/6/7/8/9/10/11/12.py`，见下各节 |
+| P5 | 专家前向改为 SwiGLU / 真实量化反量化 / RoPE | ⚠️ **部分推进**：4 个内核（**其中 RoPE 已证伪**）+ 合成链路 + 源码契约 + 融合闭环 + 鲁棒性复验 + 多分片修复 + 真实计算图语义 + Attention/GQA/RoPE 契约 + **量化打包契约（自研 int4 已证伪可直读真实权重）**；**真实权重端到端仍未满足** | `run_phase5/6/7/8/9/10/11/12/13.py`，见下各节 |
 
 **P4 / P5 是硬门槛**。在它们到位前，任何「GPU 加速比」都是编造。
 尤其注意 `naming.py` 的结论：**能解析出 `(层,专家)` 偏移表 ≠ 能加载
@@ -207,7 +207,8 @@ checkpoint**；真实权重下载仍 403；无 attention / KV / tokenizer /
 **P5 现在准确说法**：内核写对了 + 分立/融合两条合成链路都闭环 +
 真实建模源码契约核对 + P4 已接口化 + 历轮结论跨 seed 复验 +
 多分片正确性 bug 已修 + 真实计算图语义已逐项对齐 + Attention/RoPE 契约
-已核对（并修掉一个内核 bug）；**真实权重端到端没做**。
+已核对（并修掉一个内核 bug）+ 元数据逐字段核对 + 量化打包契约证伪；
+**真实权重端到端没做**。
 
 ### 第九轮：历轮结论的鲁棒性复验（不新增机制）
 
@@ -493,6 +494,100 @@ tokenizer / RoPE 接入；`argmax` 走线性 head + 合成权重；
 未改、`weights_directly_usable` 仍 **False**。
 `claim_ledger.md` 追加 C22–C26（2 条推翻、1 条收紧、1 条需限定、
 1 条实证账）。
+
+### 第十三轮：元数据逐字段核对 + 上下文口径 + 量化打包契约
+
+前十二轮所有账都建立在 `REAL_MODEL_META` 上，而 R10 自己写明那是
+「公开页面 / 技术文章的**文本转述**，非本沙盒下载的原始文件」——
+**元数据本身从没被逐字段核过**。这轮补上，并核对两件一直被含糊
+带过的东西：上下文长度、量化打包格式。
+
+**来源等级（如实）**：两份 `config.json` 全文来自公开页面收录文本
+（huggingface.co 直连仍 403），**不是本沙盒 curl 的原始文件**；
+`configuration_qwen3_moe.py`（HTTP 200 / 4198 B）、
+`mlx/nn/layers/quantized.py`（15026 B）、AutoAWQ
+`packing_utils.py`（3283 B）是本轮 curl 到的公开源码，**只提交
+关键行摘录**；MLX affine 公式来自公开官方文档。
+
+**1. 三方对账结果**：R10 已登记 19 字段里 **18 个核对一致、0 个错**
+（含 `head_dim=128` / `rope_theta=1e6` / `norm_topk_prob=True`），
+1 个因**两份快照分歧**单列：`intermediate_size` 一份 8192、
+一份 6144（R10 用 6144，Config 类默认也是 6144）。如实登记为
+分歧、不假装确认哪个是 Base 版；且 `step=1 / mlp_only=[]` →
+**0 个 dense MLP 层**，该字段**不产生参数**，常驻账不受影响。
+
+**R10 漏登记 15 个字段**，其中 `tie_word_embeddings=false` 直接
+决定 R12 常驻账里 embed/lm_head 要算两份（R12 恰好对了，但当时
+没核过）；`max_position_embeddings=40960` 决定 KV 账；
+`output_router_logits=false` / `router_aux_loss_coef=0.001` 是
+训练 aux loss 口径；`use_cache=true` / `sliding_window=null` /
+`use_sliding_window=false` 决定 causal mask 与 KV。
+
+**默认值陷阱共有 5 处**：`Qwen3MoeConfig` 源码默认
+`num_hidden_layers=24`（真实 48）、`norm_topk_prob=False`（真实
+True）、`max_position_embeddings=32768`（真实 40960）、
+`sliding_window=4096`（真实 null）、`rope_parameters=None`（真实用
+旧字段 `rope_theta`/`rope_scaling`）。R10 只登记了
+`norm_topk_prob` 一个 —— 照抄源码默认会把层数、上下文、mask
+口径全算错。
+
+**2. `head_dim` 根本不在 `Qwen3MoeConfig` 类里**（建模 L129 用
+`getattr(config,"head_dim", hidden_size//num_attention_heads)` 兜底）；
+真实 config 显式给 **128**。若照兜底算成 64 → attention 投影减半、
+dense **2.871→2.027 GiB**、总参数 **30.53→30.08 B**。HF 文档
+公开量级是 **30.5B total / 3.3B active**，R12 用 128 得 30.53 B
+吻合、兜底 64 偏低，反证 128 正确。
+
+**3. 上下文口径：R12 的 9.246 GiB 只是其中一档。** KV =
+**96 KiB/token**（48 层 × 2 × Hkv4 × hd128 × 2B），随上下文
+**线性涨**：
+
+| 口径 | token | KV | 不可省下限 |
+|---|---:|---:|---:|
+| R12 采用的 32K | 32768 | 3.0 GiB | **9.246 GiB** |
+| config `max_position_embeddings` | 40960 | 3.75 GiB | **9.996 GiB** |
+| 官方 128K（YaRN） | 131072 | 12.0 GiB | **18.246 GiB** |
+
+下限 = dense 2.871 + KV(S) + 单步专家缓冲 3.375。官方 128K 需
+YaRN 外推，与 config 的 40960 **不是同一口径**；本账只按 token
+数线性外推 KV，**不宣称模型在 128K 下能正常工作**。
+
+**4. 第六次真实契约盲区：自研 int4 是第三种量化格式。**
+R7/R9 的量化端到端闭环只证明「自研格式自洽」，从没验证过能读
+任何真实量化权重。三种格式在**容器 dtype、打包轴、order 重排、
+group 轴、零点语义、张量名**上全不同：
+
+| | 容器 | 打包轴 | group | 反量化 | 张量名 |
+|---|---|---|---|---|---|
+| 自研 int4 | uint8（两 nibble/字节） | flatten row-major | 32 | `(q-zero)*scale` | `packed/scales/zeros` |
+| AWQ 4bit | int32（8 nibble/字） | columnwise + `AWQ_REVERSE_ORDER=[0,4,1,5,2,6,3,7]` | 128 | `(q-z)*s` | `qweight/qzeros/scales` |
+| MLX affine 4bit | uint32（8 nibble/字） | 顺序 uint32，bits[4k,4k+4) | 64 | `w_i = s·q_i - β` | `weight/scales/biases` |
+
+8 seed 合成对拍：三种格式各自按正确公式反量化的相对 L2 在
+**0.089~0.145**；但把 AWQ/MLX 的打包字节流按自研解包规则误读，
+误差爆到 **1.213 / 0.728** —— 不是精度差，是**完全读错**。
+接真实量化权重前必须：① 张量名映射（含 MLX `switch_mlp` 融合 /
+AWQ per-expert）② 按对应容器解包 ③ AWQ order 逆重排
+④ 按对应 affine/AWQ 公式反量化 ⑤ shape/轴重排。
+**模拟边界**：AWQ/MLX 的打包与反量化是按公开源码/官方文档契约
+**重建的模拟**，不是其内核复现；MLX group 轴按 flatten 连续 64
+元素模拟，未复现 C++ 精确布局。
+
+**5. model 级前向边界**：真实 L496 是**学出来的** final RMSNorm
+（前面合成链路用 `np.ones(d)`）、L587 `lm_head` 独立
+（tie=false）、L473 causal mask、L462 `DynamicCache`、
+L607/639 `logits_to_keep`、L540-573 aux loss 仅训练用。
+所以前面所有「逐 token 一致 / 激活轨迹 / 缓存命中」结论都建立在
+**合成 embed + 合成 lm_head + ones final norm + 无 attention/KV/
+tokenizer/RoPE** 的链路上，证明的是「按需加载激活专家不改*这条
+合成链路*的输出」，**不是**真实语言模型的输出等价。
+
+**边界**：config 快照非 curl 原始文件、源码只提交摘录；全部合成
+权重；解析账不含激活值 / 临时 buffer / CUDA context / 碎片，
+不能用于容量规划；**完全未 GPU 实测、未下载或加载真实大模型
+权重**、默认推理路径未改、`weights_directly_usable` 仍 **False**。
+`claim_ledger.md` 追加 C27–C31（2 条推翻、2 条需限定/补口径、
+1 条已核对但需补全）。
 
 ## 1. 最小硬件 / 软件配置（建议，不是已拥有）
 

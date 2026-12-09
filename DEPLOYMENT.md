@@ -1571,3 +1571,55 @@ attention/KV/tokenizer/RoPE 接入；`argmax` 走线性 head + 合成权重；
 
 **结论**：真实 attention 该怎么算、整机显存下限是多少，CPU 侧已写清。
 真实权重端到端仍没做；在那之前保持 0.1α 试验口径，不写「可用」「超越」。
+
+---
+
+# 第二十轮（0.1α 契约收口）：元数据核对 + 上下文口径 + 量化打包契约
+
+> 版本仍 **0.1α**（`0.1a0`）。**默认推理路径未改、没有 GPU 实测、
+> 没有下载或加载任何真实大模型权重**。一键复现
+> `python research/run_phase13.py`；施工图见
+> [research/GPU_MIGRATION.md](research/GPU_MIGRATION.md)。
+
+**首次逐字段核对元数据本身**：两份公开 `config.json` 快照（页面收录
+文本、非 curl 原始文件）+ curl 到的 `Qwen3MoeConfig` 默认值三方对账
+→ R10 已登记 **18 字段一致 / 0 错 / 1 快照分歧**
+（`intermediate_size` 8192/6144，step=1 不产生参数）、**漏登记
+15 字段**、**默认值陷阱 5 处**（层数 24/48、上下文 32768/40960、
+norm_topk_prob、sliding、rope 字段迁移）。
+**`head_dim` 不在 Config 类里**（建模 L129 getattr 兜底），真实
+config 显式 **128**；照兜底 64 会 dense **2.871→2.027 GiB**、
+总参数 **30.53→30.08 B**，与 HF 文档 30.5B 不符，反证 128 正确。
+`tie_word_embeddings=false` 使 R12 的 embed/lm_head 两份账恰好正确。
+
+**上下文口径**：KV **96 KiB/token** 线性涨；不可省下限 32K
+**9.246** / 40960 **9.996** / 官方 128K（YaRN）**18.246 GiB**。
+R12 的 9.246 只是其中一档。官方 128K 需 YaRN，与 config 40960
+不同口径；只线性外推 KV，不宣称 128K 能正常工作。
+
+**第六次真实契约盲区：自研 int4 是第三种量化格式**。MLX affine
+4bit（uint32 / group 64 / `scales+biases` / `w=s·q-β`）、AWQ
+（int32 columnwise + `AWQ_REVERSE_ORDER` / group 128 / `(q-z)·s`）、
+自研（uint8 双 nibble / flatten / group 32 / `(q-z)·s`）在容器、
+打包轴、重排、group、零点、张量名上全不同。8 seed 对拍：正确
+反量化相对 L2 **0.089~0.145**，按自研规则误读 AWQ/MLX 爆到
+**1.213 / 0.728** —— 不是精度差而是完全读错。**R7/R9 的量化
+端到端闭环不能直读真实量化权重**，接真实权重前需 5 步转换。
+
+**model 级边界**：真实 final norm 是学出来的（合成链路用 ones）、
+lm_head 独立、causal mask、DynamicCache。前面所有 token / 轨迹 /
+缓存结论都只适用于**合成 head + ones final norm** 链路，不外推
+真实模型。
+
+**边界**：config 快照非 curl 原始文件、源码只提交摘录；AWQ/MLX
+打包是按公开契约**重建的模拟**而非内核复现；全部合成权重；
+解析账不含激活值/临时 buffer/CUDA context/碎片，不能用于容量规划；
+**完全未 GPU 实测、未下载或加载真实大模型权重**；
+`weights_directly_usable` 仍 **False**。
+
+回归：复现自检 **128/128**、产品 70/70、主框架 52/52、单进程 48/48、
+量化三后端各 48/48、池 2w/3w 各 24/24。
+
+**结论**：真实 config、上下文、量化格式、model 级边界，CPU 侧能
+静态核对的都核对完了。真实权重端到端仍没做；在那之前保持 0.1α
+试验口径，不写「可用」「超越」。

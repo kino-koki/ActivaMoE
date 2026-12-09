@@ -1,0 +1,107 @@
+{
+  "round": 13,
+  "focus": "真实公开 config 逐字段核对 + 上下文口径 + 量化打包契约 + model 级边界",
+  "no_new_mechanism": true,
+  "sources": {
+    "config_snapshots": "公开页面收录文本，非 curl 原始文件",
+    "n_config_fields": 34,
+    "n_config_class_defaults": 25,
+    "curl_sources_n": 3,
+    "raw_source_committed": false,
+    "excerpt_only": true
+  },
+  "config_audit": {
+    "r10_verified_n": 18,
+    "r10_wrong_n": 0,
+    "r10_ambiguous_n": 1,
+    "r10_missing_n": 15,
+    "snapshot_disagreements": [
+      {
+        "field": "intermediate_size",
+        "snapshot_a": 8192,
+        "snapshot_b": 6144,
+        "r10": 6144
+      }
+    ],
+    "default_value_traps_n": 5,
+    "tie_word_embeddings": false
+  },
+  "head_dim": {
+    "real": 128,
+    "fallback": 64,
+    "in_config_class": false,
+    "dense_gib_correct": 2.871,
+    "dense_gib_if_fallback": 2.027,
+    "total_params_b_correct": 30.53,
+    "total_params_b_if_fallback": 30.08
+  },
+  "context": {
+    "kv_kib_per_token": 96.0,
+    "rows": [
+      {
+        "context": 32768,
+        "label": "R12 采用的 32K",
+        "kv_gib": 3.0,
+        "dense_gib": 2.871,
+        "step_expert_buffer_gib": 3.375,
+        "irreducible_floor_gib": 9.246
+      },
+      {
+        "context": 40960,
+        "label": "config max_position_embeddings",
+        "kv_gib": 3.75,
+        "dense_gib": 2.871,
+        "step_expert_buffer_gib": 3.375,
+        "irreducible_floor_gib": 9.996
+      },
+      {
+        "context": 131072,
+        "label": "官方 128K (YaRN)",
+        "kv_gib": 12.0,
+        "dense_gib": 2.871,
+        "step_expert_buffer_gib": 3.375,
+        "irreducible_floor_gib": 18.246
+      }
+    ],
+    "r12_is_only_one_bucket": true
+  },
+  "quant": {
+    "n_contract_blindspots_total": 6,
+    "n_conditions": 8,
+    "correct_range": [
+      0.089357,
+      0.144753
+    ],
+    "misread_awq_as_ours": 1.213017,
+    "misread_mlx_as_ours": 0.727923,
+    "n_formats": 3,
+    "reconstructed_simulation_only": true
+  },
+  "model_level": {
+    "synthetic_head_and_ones_final_norm": true,
+    "no_attention_kv_tokenizer_rope": true
+  },
+  "new_findings": [
+    "首次逐字段核对元数据本身：R10 登记的 22 个字段全部一致，但**漏登记 15 个**、**两份公开快照在 intermediate_size 上分歧**（8192/6144，step=1 不产生参数故不影响账）",
+    "**默认值陷阱 5 处**：照抄 Qwen3MoeConfig 会把层数 24/48、上下文 32768/40960、norm_topk_prob、sliding、rope 全算错；R10 只登记了 1 处",
+    "**head_dim 不在 Config 类里**（建模源码 getattr 兜底）；照兜底算成 64 会少 0.844 GiB、总参数 29.68 B 与公开 30.5 B 不符，反证真实 config 的 128 正确",
+    "**上下文口径**：32K 下限 9.246 GiB 只是一档；40960 → 9.996 GiB，128K → 18.246 GiB",
+    "**第六次契约盲区：自研 int4 是第三种量化格式**；MLX affine / AWQ / 自研在容器、打包轴、重排、group、零点、张量名上全不同，误读误差爆到 ~1.0 量级",
+    "model 级前向核对：前面 token 结论都建立在合成 head + ones final norm 上，不外推真实模型"
+  ],
+  "claim_ledger_appended": [
+    "C27",
+    "C28",
+    "C29",
+    "C30",
+    "C31"
+  ],
+  "gpu_tested": false,
+  "real_large_model_loaded": false,
+  "real_checkpoint_loaded": false,
+  "weights_downloaded": false,
+  "default_path_changed": false,
+  "kernels_wired_into_runtime": false,
+  "weights_directly_usable": false,
+  "category": "(b) 公开文本/源码静态核对 + (c) 合成对拍 + (a) 解析账"
+}

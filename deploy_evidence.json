@@ -1735,5 +1735,134 @@
     "weights_downloaded": false,
     "production_ready": false,
     "p5_status": "内核（RoPE 已证伪）+ 两条合成链路 + 源码契约 + P4接口化 + 鲁棒性复验 + 多分片修复 + 真实计算图语义 + Attention/GQA/RoPE 契约核对与修正 + HF 语义多分片闭环；真实权重端到端仍没做"
+  },
+  "round21_meta_contract": {
+    "trigger": "继续完善：元数据逐字段核对 + 上下文口径 + 量化打包契约",
+    "version_unchanged": "0.1α (0.1a0)",
+    "default_path_behavior_unchanged": true,
+    "new_modules": [
+      "activamoe/meta_contract.py",
+      "research/run_phase13.py",
+      "research/meta_contract/meta_contract_report.json",
+      "research/meta_contract/source_excerpt.txt"
+    ],
+    "no_new_mechanism": true,
+    "sources": {
+      "config": "公开页面收录文本（非 curl 原始文件），两份快照 intermediate_size 分歧 8192/6144",
+      "curl": [
+        "configuration_qwen3_moe.py 4198B",
+        "mlx/nn/layers/quantized.py 15026B",
+        "AutoAWQ/packing_utils.py 3283B"
+      ],
+      "mlx_formula": "公开官方文档 mlx.core.dequantize: w_i=s*q_i-β",
+      "raw_source_committed": false,
+      "excerpt_only": true
+    },
+    "config_audit": {
+      "r10_verified_n": 18,
+      "r10_wrong_n": 0,
+      "r10_ambiguous_n": 1,
+      "r10_missing_n": 15,
+      "default_value_traps_n": 5,
+      "traps": [
+        "num_hidden_layers 24/48",
+        "norm_topk_prob False/True",
+        "max_position_embeddings 32768/40960",
+        "sliding_window 4096/None",
+        "rope_parameters None / rope_theta 1e6"
+      ],
+      "key_missing": [
+        "tie_word_embeddings=false",
+        "max_position_embeddings=40960",
+        "output_router_logits=false",
+        "use_cache=true",
+        "sliding_window=null",
+        "max_window_layers=48"
+      ],
+      "tie_impact": "R12 embed/lm_head 两份恰好正确，但当时未核过"
+    },
+    "head_dim": {
+      "in_config_class": false,
+      "real": 128,
+      "fallback": 64,
+      "dense_gib_correct": 2.871,
+      "dense_gib_if_fallback": 2.027,
+      "total_params_b_correct": 30.53,
+      "total_params_b_if_fallback": 30.08,
+      "selfcheck": "HF 文档 30.5B total / 3.3B active；30.53 吻合、30.08 偏低，反证 128"
+    },
+    "context": {
+      "category": "(a) 解析账，非 GPU 实测",
+      "kv_kib_per_token": 96.0,
+      "buckets": [
+        {
+          "tokens": 32768,
+          "kv_gib": 3.0,
+          "floor_gib": 9.246
+        },
+        {
+          "tokens": 40960,
+          "kv_gib": 3.75,
+          "floor_gib": 9.996
+        },
+        {
+          "tokens": 131072,
+          "kv_gib": 12.0,
+          "floor_gib": 18.246
+        }
+      ],
+      "r12_is_only_one_bucket": true,
+      "caveat": "官方 128K 需 YaRN，与 config 40960 不同口径；只线性外推 KV，不宣称 128K 能正常工作"
+    },
+    "quant_contract": {
+      "n_contract_blindspots_total": 6,
+      "formats": 3,
+      "n_conditions": 8,
+      "correct_rel_l2_range": [
+        0.089357,
+        0.144753
+      ],
+      "misread_awq_as_ours": 1.213017,
+      "misread_mlx_as_ours": 0.727923,
+      "differences": [
+        "容器 dtype",
+        "打包轴",
+        "AWQ order 重排",
+        "group 轴",
+        "零点语义",
+        "张量名"
+      ],
+      "verdict": "R7/R9 的 int4 端到端闭环只证自洽，不能直读真实量化权重",
+      "honesty": "AWQ/MLX 打包是按公开契约重建的模拟，非内核复现"
+    },
+    "model_level": {
+      "final_norm": "学出来的 RMSNorm（合成链路用 ones）",
+      "lm_head": "tie=false 独立",
+      "causal_mask": "sliding_window=None",
+      "kv_cache": "DynamicCache(config=...)",
+      "token_conclusions": "只适用于合成 head + ones final norm 链路"
+    },
+    "claim_ledger_appended": [
+      "C27 元数据 已核对需补全",
+      "C28 head_dim 已推翻",
+      "C29 下限需带上下文",
+      "C30 量化闭环 已推翻",
+      "C31 token 结论需限定"
+    ],
+    "selfcheck": {
+      "verify_all": "128/128",
+      "product": "70/70",
+      "framework": "52/52",
+      "single": "48/48",
+      "quant_three_backends": "48/48 each",
+      "pool_2w": "24/24",
+      "pool_3w": "24/24"
+    },
+    "gpu_tested": false,
+    "real_large_model_loaded": false,
+    "real_checkpoint_loaded": false,
+    "weights_downloaded": false,
+    "production_ready": false,
+    "p5_status": "内核（RoPE 已证伪）+ 合成链路 + 源码契约 + P4接口化 + 鲁棒性复验 + 多分片修复 + 真实计算图语义 + Attention/RoPE 契约 + HF 语义闭环 + 元数据核对 + 量化打包契约证伪；真实权重端到端仍没做"
   }
 }

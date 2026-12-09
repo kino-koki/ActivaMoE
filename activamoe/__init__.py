@@ -24,6 +24,14 @@ from .offsets import (parse_safetensors_header, build_expert_offset_table,
 from .naming import (CONVENTIONS, SEMANTIC_GAP, detect_convention,
                      parse_named_offsets, parse_fused_offsets,
                      compatibility_report, naming_report, read_header)
+from .meta_contract import (SOURCES as META_CONTRACT_SOURCES,
+                            CONFIG_SNAPSHOT_A, CONFIG_SNAPSHOT_B,
+                            CONFIG_CLASS_DEFAULTS, SOURCE_EXCERPT as
+                            META_SOURCE_EXCERPT, config_field_audit,
+                            context_length_account,
+                            quant_packing_contract,
+                            model_level_contract,
+                            meta_contract_report)
 from .attn_contract import (ATTN_SOURCE_EXCERPT, hf_rotate_half,
                             hf_inv_freq, hf_rope, hf_rope_reference,
                             rope_convention_audit,

@@ -38,3 +38,6 @@ research/hf_bridge/bridge/*/*.safetensors
 research/hf_bridge/dtype_io/*/*.safetensors
 research/attn_contract/*.py
 !research/attn_contract/attn_source_excerpt.txt
+# curl 到的第三方源码副本不提交，只留 source_excerpt.txt
+research/meta_contract/*.py
+!research/meta_contract/source_excerpt.txt

@@ -1,0 +1,156 @@
+# 第十三轮：公开 config / 源码关键行摘录
+# 只提交摘录，不提交任何第三方源码副本或 config 原始文件
+
+## configuration_qwen3_moe.py
+  80: num_hidden_layers: int = 24
+  84: max_position_embeddings: int = 32768
+  88: tie_word_embeddings: bool = False
+  89: rope_parameters: RopeParameters | dict | None = None
+  92: sliding_window: int | None = 4096
+  98: norm_topk_prob: bool = False
+  107: self.sliding_window = self.sliding_window if self.use_sliding_window else None
+  note: **类里没有 head_dim 字段**；建模源码用 getattr(config,'head_dim', hidden_size//num_attention_heads) 兜底
+
+## modeling_qwen3_moe.py
+  129: self.head_dim = getattr(config, 'head_dim', config.hidden_size // config.num_attention_heads)
+  473: mask_function = create_causal_mask if config.sliding_window is None else ...
+  496: hidden_states = self.norm(hidden_states)   # final norm
+  572: overall_loss = torch.sum(tokens_per_expert * router_prob_per_expert.unsqueeze(0))  # 训练 aux loss
+  578: _tied_weights_keys = {'lm_head.weight': 'model.embed_tokens.weight'}  # tie=false 时不生效
+  587: self.lm_head = nn.Linear(hidden_size, vocab_size, bias=False)
+  607: logits_to_keep: int | torch.Tensor = 0
+  639: hidden_states = slice_logits_to_keep(hidden_states, logits_to_keep)
+  640: logits = self.lm_head(hidden_states)
+
+## mlx/nn/layers/quantized.py
+  13: "affine": (64, 4)     # 默认 group_size=64, bits=4
+  141: self.weight, self.scales, *biases = mx.quantize(...)
+  144: self.biases = biases[0] if biases else None
+  153: return mx.dequantize(w, scales=..., biases=..., group_size=..., bits=...)
+  175: transpose=True   # quantized_matmul 的轴约定
+  266: in_dims = (in_dims * 32) // self.bits  # uint32 打包
+  note: 官方文档 mlx.core.dequantize: w_i = s*q_i - β (affine)，scales/biases 为 fp32；8 个连续 4bit 值按 bits[4k,4k+4) 小端装进一个 uint32
+
+## AutoAWQ/awq/utils/packing_utils.py
+  4: AWQ_ORDER = [0, 2, 4, 6, 1, 3, 5, 7]
+  5: AWQ_REVERSE_ORDER = [0, 4, 1, 5, 2, 6, 3, 7]
+  12: iweights = bitwise_right_shift(qweight[:, :, None], shifts[None, None, :])  # columnwise 解 int32
+  36: reverse_order_tensor[:, AWQ_REVERSE_ORDER]
+  98: scales = scales.repeat_interleave(group_size, dim=0)
+  100: iweight = (iweight - izeros) * scales
+  note: qweight 为 int32、每 8 个 4bit 按列打包且有 order 重排；qzeros 是整数 4bit 零点（exllama 口径会 +1）
+
+## activamoe/kernels.py
+  group_int4_quantize: (in,out) 沿 in 每 group_size 行分组
+  packed: uint8，两 nibble 一字节，沿 flatten 顺序
+  group_int4_dequantize: w_hat = (q - zero) * scale
+
+## 两份公开 config.json 快照逐字段（照录，非 curl 原始文件）
+### A Qwen/Qwen3-30B-A3B@2a8783f
+{
+  "architectures": [
+    "Qwen3MoeForCausalLM"
+  ],
+  "attention_bias": false,
+  "attention_dropout": 0.0,
+  "bos_token_id": 151643,
+  "decoder_sparse_step": 1,
+  "eos_token_id": 151645,
+  "head_dim": 128,
+  "hidden_act": "silu",
+  "hidden_size": 2048,
+  "initializer_range": 0.02,
+  "intermediate_size": 8192,
+  "max_position_embeddings": 40960,
+  "max_window_layers": 48,
+  "mlp_only_layers": [],
+  "model_type": "qwen3_moe",
+  "moe_intermediate_size": 768,
+  "norm_topk_prob": true,
+  "num_attention_heads": 32,
+  "num_experts": 128,
+  "num_experts_per_tok": 8,
+  "num_hidden_layers": 48,
+  "num_key_value_heads": 4,
+  "output_router_logits": false,
+  "rms_norm_eps": 1e-06,
+  "rope_scaling": null,
+  "rope_theta": 1000000.0,
+  "router_aux_loss_coef": 0.001,
+  "sliding_window": null,
+  "tie_word_embeddings": false,
+  "torch_dtype": "bfloat16",
+  "transformers_version": "4.51.0",
+  "use_cache": true,
+  "use_sliding_window": false,
+  "vocab_size": 151936
+}
+
+### B ArchiveStudio/Qwen3-30B-A3B
+{
+  "architectures": [
+    "Qwen3MoeForCausalLM"
+  ],
+  "attention_bias": false,
+  "attention_dropout": 0.0,
+  "bos_token_id": 151643,
+  "decoder_sparse_step": 1,
+  "eos_token_id": 151645,
+  "head_dim": 128,
+  "hidden_act": "silu",
+  "hidden_size": 2048,
+  "initializer_range": 0.02,
+  "intermediate_size": 6144,
+  "max_position_embeddings": 40960,
+  "max_window_layers": 48,
+  "mlp_only_layers": [],
+  "model_type": "qwen3_moe",
+  "moe_intermediate_size": 768,
+  "norm_topk_prob": true,
+  "num_attention_heads": 32,
+  "num_experts": 128,
+  "num_experts_per_tok": 8,
+  "num_hidden_layers": 48,
+  "num_key_value_heads": 4,
+  "output_router_logits": false,
+  "rms_norm_eps": 1e-06,
+  "rope_scaling": null,
+  "rope_theta": 1000000.0,
+  "router_aux_loss_coef": 0.001,
+  "sliding_window": null,
+  "tie_word_embeddings": false,
+  "torch_dtype": "bfloat16",
+  "transformers_version": "4.51.0",
+  "use_cache": true,
+  "use_sliding_window": false,
+  "vocab_size": 151936
+}
+
+## Qwen3MoeConfig 类默认值（curl 到的源码）
+{
+  "vocab_size": 151936,
+  "hidden_size": 2048,
+  "intermediate_size": 6144,
+  "num_hidden_layers": 24,
+  "num_attention_heads": 32,
+  "num_key_value_heads": 4,
+  "hidden_act": "silu",
+  "max_position_embeddings": 32768,
+  "initializer_range": 0.02,
+  "rms_norm_eps": 1e-06,
+  "use_cache": true,
+  "tie_word_embeddings": false,
+  "rope_parameters": null,
+  "attention_bias": false,
+  "use_sliding_window": false,
+  "sliding_window": 4096,
+  "attention_dropout": 0.0,
+  "decoder_sparse_step": 1,
+  "moe_intermediate_size": 768,
+  "num_experts_per_tok": 8,
+  "num_experts": 128,
+  "norm_topk_prob": false,
+  "output_router_logits": false,
+  "router_aux_loss_coef": 0.001,
+  "mlp_only_layers": null
+}

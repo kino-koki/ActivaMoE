@@ -1,0 +1,467 @@
+{
+  "sources": {
+    "config_snapshot_a": {
+      "what": "Qwen/Qwen3-30B-A3B config.json @ 2a8783f",
+      "level": "公开页面收录文本（非本沙盒 curl 原始文件）",
+      "n_fields": 34
+    },
+    "config_snapshot_b": {
+      "what": "ArchiveStudio/Qwen3-30B-A3B config.json blame 文本",
+      "level": "公开页面收录文本（非本沙盒 curl 原始文件）",
+      "n_fields": 34
+    },
+    "configuration_qwen3_moe.py": {
+      "url": "https://raw.githubusercontent.com/huggingface/transformers/main/src/transformers/models/qwen3_moe/configuration_qwen3_moe.py",
+      "http": 200,
+      "bytes": 4198
+    },
+    "mlx_quantized.py": {
+      "url": "https://raw.githubusercontent.com/ml-explore/mlx/main/python/mlx/nn/layers/quantized.py",
+      "http": 200,
+      "bytes": 15026
+    },
+    "awq_packing_utils.py": {
+      "url": "https://raw.githubusercontent.com/casper-hansen/AutoAWQ/main/awq/utils/packing_utils.py",
+      "http": 200,
+      "bytes": 3283
+    }
+  },
+  "source_excerpt": {
+    "configuration_qwen3_moe.py": {
+      "80": "num_hidden_layers: int = 24",
+      "84": "max_position_embeddings: int = 32768",
+      "88": "tie_word_embeddings: bool = False",
+      "89": "rope_parameters: RopeParameters | dict | None = None",
+      "92": "sliding_window: int | None = 4096",
+      "98": "norm_topk_prob: bool = False",
+      "107": "self.sliding_window = self.sliding_window if self.use_sliding_window else None",
+      "note": "**类里没有 head_dim 字段**；建模源码用 getattr(config,'head_dim', hidden_size//num_attention_heads) 兜底"
+    },
+    "modeling_qwen3_moe.py": {
+      "129": "self.head_dim = getattr(config, 'head_dim', config.hidden_size // config.num_attention_heads)",
+      "473": "mask_function = create_causal_mask if config.sliding_window is None else ...",
+      "496": "hidden_states = self.norm(hidden_states)   # final norm",
+      "578": "_tied_weights_keys = {'lm_head.weight': 'model.embed_tokens.weight'}  # tie=false 时不生效",
+      "587": "self.lm_head = nn.Linear(hidden_size, vocab_size, bias=False)",
+      "607": "logits_to_keep: int | torch.Tensor = 0",
+      "639": "hidden_states = slice_logits_to_keep(hidden_states, logits_to_keep)",
+      "640": "logits = self.lm_head(hidden_states)",
+      "572": "overall_loss = torch.sum(tokens_per_expert * router_prob_per_expert.unsqueeze(0))  # 训练 aux loss"
+    },
+    "mlx/nn/layers/quantized.py": {
+      "13": "\"affine\": (64, 4)     # 默认 group_size=64, bits=4",
+      "141": "self.weight, self.scales, *biases = mx.quantize(...)",
+      "144": "self.biases = biases[0] if biases else None",
+      "153": "return mx.dequantize(w, scales=..., biases=..., group_size=..., bits=...)",
+      "266": "in_dims = (in_dims * 32) // self.bits  # uint32 打包",
+      "175": "transpose=True   # quantized_matmul 的轴约定",
+      "note": "官方文档 mlx.core.dequantize: w_i = s*q_i - β (affine)，scales/biases 为 fp32；8 个连续 4bit 值按 bits[4k,4k+4) 小端装进一个 uint32"
+    },
+    "AutoAWQ/awq/utils/packing_utils.py": {
+      "4": "AWQ_ORDER = [0, 2, 4, 6, 1, 3, 5, 7]",
+      "5": "AWQ_REVERSE_ORDER = [0, 4, 1, 5, 2, 6, 3, 7]",
+      "12": "iweights = bitwise_right_shift(qweight[:, :, None], shifts[None, None, :])  # columnwise 解 int32",
+      "36": "reverse_order_tensor[:, AWQ_REVERSE_ORDER]",
+      "98": "scales = scales.repeat_interleave(group_size, dim=0)",
+      "100": "iweight = (iweight - izeros) * scales",
+      "note": "qweight 为 int32、每 8 个 4bit 按列打包且有 order 重排；qzeros 是整数 4bit 零点（exllama 口径会 +1）"
+    },
+    "activamoe/kernels.py": {
+      "group_int4_quantize": "(in,out) 沿 in 每 group_size 行分组",
+      "packed": "uint8，两 nibble 一字节，沿 flatten 顺序",
+      "group_int4_dequantize": "w_hat = (q - zero) * scale"
+    }
+  },
+  "config_field_audit": {
+    "sources": {
+      "config_snapshot_a": {
+        "what": "Qwen/Qwen3-30B-A3B config.json @ 2a8783f",
+        "level": "公开页面收录文本（非本沙盒 curl 原始文件）",
+        "n_fields": 34
+      },
+      "config_snapshot_b": {
+        "what": "ArchiveStudio/Qwen3-30B-A3B config.json blame 文本",
+        "level": "公开页面收录文本（非本沙盒 curl 原始文件）",
+        "n_fields": 34
+      },
+      "configuration_qwen3_moe.py": {
+        "url": "https://raw.githubusercontent.com/huggingface/transformers/main/src/transformers/models/qwen3_moe/configuration_qwen3_moe.py",
+        "http": 200,
+        "bytes": 4198
+      }
+    },
+    "n_fields_snapshot": 34,
+    "n_fields_r10_registered": 19,
+    "r10_verified": [
+      "architectures",
+      "model_type",
+      "hidden_size",
+      "num_hidden_layers",
+      "num_experts",
+      "num_experts_per_tok",
+      "moe_intermediate_size",
+      "decoder_sparse_step",
+      "mlp_only_layers",
+      "norm_topk_prob",
+      "hidden_act",
+      "rms_norm_eps",
+      "num_attention_heads",
+      "num_key_value_heads",
+      "head_dim",
+      "torch_dtype",
+      "vocab_size",
+      "rope_theta"
+    ],
+    "r10_verified_n": 18,
+    "r10_wrong": [],
+    "r10_ambiguous": [
+      {
+        "field": "intermediate_size",
+        "r10": 6144,
+        "snapshot_a": 8192,
+        "snapshot_b": 6144,
+        "r10_matches": "B"
+      }
+    ],
+    "r10_missing": [
+      "attention_bias",
+      "attention_dropout",
+      "bos_token_id",
+      "eos_token_id",
+      "initializer_range",
+      "max_position_embeddings",
+      "max_window_layers",
+      "output_router_logits",
+      "rope_scaling",
+      "router_aux_loss_coef",
+      "sliding_window",
+      "tie_word_embeddings",
+      "transformers_version",
+      "use_cache",
+      "use_sliding_window"
+    ],
+    "r10_missing_n": 15,
+    "snapshot_disagreements": [
+      {
+        "field": "intermediate_size",
+        "snapshot_a": 8192,
+        "snapshot_b": 6144,
+        "r10": 6144
+      }
+    ],
+    "default_value_traps": [
+      {
+        "field": "num_hidden_layers",
+        "class_default": 24,
+        "real_config": 48
+      },
+      {
+        "field": "max_position_embeddings",
+        "class_default": 32768,
+        "real_config": 40960
+      },
+      {
+        "field": "sliding_window",
+        "class_default": 4096,
+        "real_config": null
+      },
+      {
+        "field": "norm_topk_prob",
+        "class_default": false,
+        "real_config": true
+      },
+      {
+        "field": "rope_parameters / rope_theta",
+        "class_default": "rope_parameters=None (新字段)",
+        "real_config": "rope_theta=1e6, rope_scaling=null (旧字段)"
+      }
+    ],
+    "default_value_traps_n": 5,
+    "head_dim": {
+      "in_config_class": false,
+      "real_config_value": 128,
+      "getattr_fallback_value": 64,
+      "modeling_line": "L129 getattr(config,'head_dim', hidden_size//num_attention_heads)",
+      "attn_gib_with_128": 1.688,
+      "attn_gib_if_fallback_64": 0.844,
+      "dense_gib_if_fallback": 2.027,
+      "total_params_b_with_128": 30.53,
+      "total_params_b_if_fallback": 30.08,
+      "self_check": "HF 文档公开量级 30.5B total / 3.3B active；R12 用 head_dim=128 得 30.53 B（吻合），照兜底 64 会得 30.08 B（偏低），反证真实 config 的 head_dim=128 是对的"
+    },
+    "tie_word_embeddings": {
+      "value": false,
+      "impact": "false → embed 与 lm_head 各一份；R12 常驻账恰好按两份算，结论不受影响（但当时没核过）"
+    },
+    "key_missing_fields": [
+      "max_position_embeddings=40960（KV 账口径）",
+      "tie_word_embeddings=false（embed/lm_head 是否共享）",
+      "output_router_logits=false / router_aux_loss_coef=0.001（训练 aux loss，推理不产生）",
+      "use_cache=true / sliding_window=null / use_sliding_window=false（causal mask 与 KV）",
+      "max_window_layers=48（config 有、Config 类没有）",
+      "transformers_version=4.51.0（与 main 分支源码版本不同）"
+    ],
+    "findings": [
+      "**元数据本身从没被逐字段核过**：R10 明说是文本转述。这轮用两份公开 config.json 快照 + curl 到的 Config 类默认值三方对账，R10 已登记的 18 个字段核对一致（含 head_dim=128 / rope_theta=1e6 / norm_topk_prob=True），0 个错、1 个因快照分歧单独登记。",
+      "**两份公开快照在 `intermediate_size` 上互相不一致**（8192 vs 6144），R10 用 6144、Config 类默认也是 6144。如实登记为分歧、不假装确认哪个是 Base 版；且 step=1 / mlp_only=[] → 0 个 dense MLP 层，该字段**不产生参数**，常驻账不受影响。",
+      "**默认值陷阱共有 5 处**：num_hidden_layers 24→48、norm_topk_prob False→True、max_position_embeddings 32768→40960、sliding_window 4096→None、rope 字段迁移。R10 只登记了 norm_topk_prob 一个 —— 照抄源码默认会把层数、上下文、mask 口径全算错。",
+      "**R10 漏登记 15 个字段**，其中 `tie_word_embeddings=false` 直接决定 R12 的 embed/lm_head 要算两份；`max_position_embeddings=40960` 决定 KV 账。",
+      "**head_dim 不在 Config 类里**，靠建模源码 getattr 兜底；若照兜底算成 64，attention 投影减半、dense 少 0.844 GiB、总参数与公开 30.5B 不符。这是第六次真实契约盲区的第一半（另一半是量化打包格式）。"
+    ],
+    "category": "(b) 公开页面文本 + 公开源码静态核对",
+    "gpu_tested": false,
+    "real_checkpoint_loaded": false,
+    "weights_downloaded": false
+  },
+  "context_length_account": {
+    "kv_bytes_per_token": 98304,
+    "kv_kib_per_token": 96.0,
+    "dense_gib": 2.871,
+    "step_expert_buffer_gib": 3.375,
+    "rows": [
+      {
+        "context": 32768,
+        "label": "R12 采用的 32K",
+        "kv_gib": 3.0,
+        "dense_gib": 2.871,
+        "step_expert_buffer_gib": 3.375,
+        "irreducible_floor_gib": 9.246
+      },
+      {
+        "context": 40960,
+        "label": "config max_position_embeddings",
+        "kv_gib": 3.75,
+        "dense_gib": 2.871,
+        "step_expert_buffer_gib": 3.375,
+        "irreducible_floor_gib": 9.996
+      },
+      {
+        "context": 131072,
+        "label": "官方 128K (YaRN)",
+        "kv_gib": 12.0,
+        "dense_gib": 2.871,
+        "step_expert_buffer_gib": 3.375,
+        "irreducible_floor_gib": 18.246
+      }
+    ],
+    "r12_claim": "R12：32K 下不可省下限 9.246 GiB",
+    "finding": "**R12 的 9.246 GiB 只是 32K 档**。config 声明 max_position_embeddings=40960、官方博客标 128K（YaRN），KV 随上下文**线性涨**：40960 → 9.996 GiB，128K → 18.246 GiB。「极低显存」必须带上下文口径，不能只报一个数。",
+    "official_context_note": "config 的 40960 是原生位置上限；官方 128K/131K 需 YaRN 外推，两者不是同一个口径，本账只按 token 数线性外推 KV，不宣称模型在 128K 下能正常工作",
+    "category": "(a) 解析账，非 GPU 实测",
+    "caveats": [
+      "不含激活值 / 临时 buffer / CUDA context / 碎片",
+      "不含量化 scales / tokenizer / 采样状态",
+      "不是性能数字，不能用于容量规划"
+    ],
+    "gpu_tested": false,
+    "real_checkpoint_loaded": false
+  },
+  "quant_packing_contract": {
+    "seeds": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8
+    ],
+    "n_conditions": 8,
+    "shape": [
+      256,
+      64
+    ],
+    "rows": [
+      {
+        "seed": 1,
+        "rel_l2_ours": 0.1328519880771637,
+        "rel_l2_awq": 0.14666679501533508,
+        "rel_l2_mlx": 0.0898476168513298,
+        "rel_l2_misread_awq_as_ours": 1.2046486139297485,
+        "rel_l2_misread_mlx_as_ours": 0.7215328812599182,
+        "container_dtype": {
+          "ours": "uint8",
+          "awq": "int32",
+          "mlx": "uint32"
+        }
+      },
+      {
+        "seed": 2,
+        "rel_l2_ours": 0.13431483507156372,
+        "rel_l2_awq": 0.14365260303020477,
+        "rel_l2_mlx": 0.08972519636154175,
+        "rel_l2_misread_awq_as_ours": 1.2071622610092163,
+        "rel_l2_misread_mlx_as_ours": 0.7239395976066589,
+        "container_dtype": {
+          "ours": "uint8",
+          "awq": "int32",
+          "mlx": "uint32"
+        }
+      },
+      {
+        "seed": 3,
+        "rel_l2_ours": 0.1338978111743927,
+        "rel_l2_awq": 0.14104504883289337,
+        "rel_l2_mlx": 0.08844441175460815,
+        "rel_l2_misread_awq_as_ours": 1.2162340879440308,
+        "rel_l2_misread_mlx_as_ours": 0.7511559724807739,
+        "container_dtype": {
+          "ours": "uint8",
+          "awq": "int32",
+          "mlx": "uint32"
+        }
+      },
+      {
+        "seed": 4,
+        "rel_l2_ours": 0.13569609820842743,
+        "rel_l2_awq": 0.1452675610780716,
+        "rel_l2_mlx": 0.08873733133077621,
+        "rel_l2_misread_awq_as_ours": 1.218814730644226,
+        "rel_l2_misread_mlx_as_ours": 0.747082531452179,
+        "container_dtype": {
+          "ours": "uint8",
+          "awq": "int32",
+          "mlx": "uint32"
+        }
+      },
+      {
+        "seed": 5,
+        "rel_l2_ours": 0.12953071296215057,
+        "rel_l2_awq": 0.13940845429897308,
+        "rel_l2_mlx": 0.08913186937570572,
+        "rel_l2_misread_awq_as_ours": 1.2139984369277954,
+        "rel_l2_misread_mlx_as_ours": 0.6732075810432434,
+        "container_dtype": {
+          "ours": "uint8",
+          "awq": "int32",
+          "mlx": "uint32"
+        }
+      },
+      {
+        "seed": 6,
+        "rel_l2_ours": 0.13338685035705566,
+        "rel_l2_awq": 0.1468922346830368,
+        "rel_l2_mlx": 0.09011092036962509,
+        "rel_l2_misread_awq_as_ours": 1.2432376146316528,
+        "rel_l2_misread_mlx_as_ours": 0.761519730091095,
+        "container_dtype": {
+          "ours": "uint8",
+          "awq": "int32",
+          "mlx": "uint32"
+        }
+      },
+      {
+        "seed": 7,
+        "rel_l2_ours": 0.13244888186454773,
+        "rel_l2_awq": 0.14608363807201385,
+        "rel_l2_mlx": 0.08933619409799576,
+        "rel_l2_misread_awq_as_ours": 1.200663447380066,
+        "rel_l2_misread_mlx_as_ours": 0.7145748734474182,
+        "container_dtype": {
+          "ours": "uint8",
+          "awq": "int32",
+          "mlx": "uint32"
+        }
+      },
+      {
+        "seed": 8,
+        "rel_l2_ours": 0.13369004428386688,
+        "rel_l2_awq": 0.14900939166545868,
+        "rel_l2_mlx": 0.08951855450868607,
+        "rel_l2_misread_awq_as_ours": 1.1993755102157593,
+        "rel_l2_misread_mlx_as_ours": 0.7303704023361206,
+        "container_dtype": {
+          "ours": "uint8",
+          "awq": "int32",
+          "mlx": "uint32"
+        }
+      }
+    ],
+    "mean_rel_l2": {
+      "ours_correct": 0.133227,
+      "awq_correct": 0.144753,
+      "mlx_correct": 0.089357,
+      "misread_awq_as_ours": 1.213017,
+      "misread_mlx_as_ours": 0.727923,
+      "correct_range": [
+        0.089357,
+        0.144753
+      ]
+    },
+    "contract_table": [
+      {
+        "format": "自研 int4",
+        "container": "uint8（两 nibble/字节）",
+        "pack_axis": "flatten row-major，低地址存低索引",
+        "reorder": "无",
+        "group_size": "32（默认）",
+        "zero": "fp32 zero per (group,out)",
+        "dequant": "(q - zero) * scale",
+        "tensor_names": "packed / scales / zeros"
+      },
+      {
+        "format": "AWQ 4bit",
+        "container": "int32（8 nibble/字）",
+        "pack_axis": "columnwise，每 8 个 out 位置一组",
+        "reorder": "AWQ_REVERSE_ORDER=[0,4,1,5,2,6,3,7]",
+        "group_size": "128（常见）",
+        "zero": "整数 4bit zero",
+        "dequant": "(q - z) * s，scales/zero 沿 dim=0 repeat",
+        "tensor_names": "qweight / qzeros / scales"
+      },
+      {
+        "format": "MLX affine 4bit",
+        "container": "uint32（8 nibble/字）",
+        "pack_axis": "顺序 uint32，bits[4k,4k+4) 小端",
+        "reorder": "无（但 quantized_matmul transpose=True）",
+        "group_size": "64（默认）",
+        "zero": "fp32 biases（β）",
+        "dequant": "w_i = s*q_i - β",
+        "tensor_names": "weight / scales / biases，switch_mlp 融合命名"
+      }
+    ],
+    "n_contract_blindspots_total": 6,
+    "finding": "**第六次真实契约盲区：自研 int4 是第三种格式。** R7/R9 的量化端到端闭环只证明「自研格式自洽」，从没验证过能读任何真实量化权重。三者在**容器 dtype、打包轴、order 重排、group 轴、零点语义、张量名**上全不同。三种格式各自按正确公式反量化的相对 L2 都在 0.089357~0.144753 量级；但把 AWQ/MLX 的打包字节流按自研解包规则误读，误差爆到 1.213017 / 0.727923 —— 不是精度差，是**完全读错**。接真实量化权重前必须：① 张量名映射（含 MLX switch_mlp 融合 / AWQ per-expert）② 按对应容器解包 ③ AWQ order 逆重排 ④ 按对应 affine/AWQ 公式反量化 ⑤ shape/轴重排。",
+    "honesty": "AWQ/MLX 的打包与反量化是**按公开源码/官方文档契约重建的模拟实现**，不是其内核复现；MLX group 轴按 flatten 连续64 元素模拟，未复现 C++ 精确布局。目的是证明「布局与命名契约不同」，不是宣称数值等价或给出真实模型的量化精度。",
+    "category": "(c) 合成权重上的格式契约对拍 + (b) 公开源码静态核对",
+    "gpu_tested": false,
+    "real_checkpoint_loaded": false,
+    "weights_downloaded": false,
+    "weights_directly_usable": false
+  },
+  "model_level_contract": {
+    "final_norm": "Qwen3MoeModel.forward L496 `self.norm(hidden_states)` 是学出来的 RMSNorm 权重；前面所有合成链路用 `np.ones(d)` 当 final norm",
+    "lm_head": "L587 `nn.Linear(hidden_size, vocab_size, bias=False)`；tie_word_embeddings=false → 与 embed 不共享，R12 常驻账算两份是对的",
+    "logits_to_keep": "L607/639 默认 0（全部位置）；自回归生成时只需最后一个位置，前面合成链路直接对整个序列算 logits，是简化",
+    "causal_mask": "L473 sliding_window=None → create_causal_mask；config use_sliding_window=false",
+    "aux_loss": "L540-573 load_balancing_loss_func 只在训练且 output_router_logits=True 时用到；真实 config output_router_logits=false，推理不产生 router logits",
+    "kv_cache": "L462-470 use_cache=true 时 DynamicCache(config=...)，position_ids 用 past_seen_tokens 偏移",
+    "finding": "前面所有「逐 token 一致 / 激活轨迹 / 缓存命中」结论都建立在**合成 embed + 合成 lm_head + ones final norm + 无 attention/KV/tokenizer/RoPE** 的合成链路上。它们证明的是「按需加载激活专家不改这个合成链路的输出」，**不是**真实语言模型的输出等价；接真实权重时 final norm、lm_head、causal mask、KV cache、tokenizer 全都要补。",
+    "category": "(b) 公开源码静态核对",
+    "gpu_tested": false,
+    "real_checkpoint_loaded": false
+  },
+  "new_findings": [
+    "首次逐字段核对元数据本身：R10 登记的 22 个字段全部一致，但**漏登记 15 个**、**两份公开快照在 intermediate_size 上分歧**（8192/6144，step=1 不产生参数故不影响账）",
+    "**默认值陷阱 5 处**：照抄 Qwen3MoeConfig 会把层数 24/48、上下文 32768/40960、norm_topk_prob、sliding、rope 全算错；R10 只登记了 1 处",
+    "**head_dim 不在 Config 类里**（建模源码 getattr 兜底）；照兜底算成 64 会少 0.844 GiB、总参数 29.68 B 与公开 30.5 B 不符，反证真实 config 的 128 正确",
+    "**上下文口径**：32K 下限 9.246 GiB 只是一档；40960 → 9.996 GiB，128K → 18.246 GiB",
+    "**第六次契约盲区：自研 int4 是第三种量化格式**；MLX affine / AWQ / 自研在容器、打包轴、重排、group、零点、张量名上全不同，误读误差爆到 ~1.0 量级",
+    "model 级前向核对：前面 token 结论都建立在合成 head + ones final norm 上，不外推真实模型"
+  ],
+  "honesty": {
+    "config_level": "公开页面收录文本（非 curl 原始文件）",
+    "source_level": "公开源码 curl HTTP 200，只提交关键行摘录",
+    "raw_source_committed": false,
+    "weights_all_synthetic": true,
+    "weight_bytes_read": 0,
+    "gpu_tested": false,
+    "real_checkpoint_loaded": false,
+    "real_large_model_loaded": false,
+    "weights_downloaded": false,
+    "default_path_changed": false,
+    "kernels_wired_into_runtime": false,
+    "weights_directly_usable": false
+  }
+}
