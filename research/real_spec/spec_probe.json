@@ -105,6 +105,15 @@
         "hit_names": []
       },
       {
+        "convention": "mlx_switch_mlp",
+        "kind": "R10新增·MLX变体",
+        "expert_hits": 0,
+        "router_hits": 1,
+        "hit_names": [
+          "model.layers.0.mlp.gate.weight"
+        ]
+      },
+      {
         "convention": "activamoe_tiny",
         "kind": "旧·分立命名",
         "expert_hits": 0,

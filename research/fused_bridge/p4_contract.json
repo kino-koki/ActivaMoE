@@ -128,6 +128,8 @@
     "weights_data_bytes_read": 0,
     "gpu_tested": false,
     "real_checkpoint_loaded": false,
+    "has_index_json": false,
+    "layout": "single_file",
     "synthetic_marker": true,
     "is_real_checkpoint": false,
     "status": "synthetic_demo_only"

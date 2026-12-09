@@ -24,6 +24,15 @@ from .offsets import (parse_safetensors_header, build_expert_offset_table,
 from .naming import (CONVENTIONS, SEMANTIC_GAP, detect_convention,
                      parse_named_offsets, parse_fused_offsets,
                      compatibility_report, naming_report, read_header)
+from .sharded import (FORMAT as SHARDED_FORMAT, INDEX_NAME,
+                      build_sharded_fused_checkpoint,
+                      parse_sharded_offsets, ShardedFusedRunner,
+                      single_file_assumption_audit, layout_scan,
+                      sharded_bridge_probe)
+from .real_meta import (REAL_MODEL_META, REAL_INDEX_META,
+                        REAL_HF_FUSED_NAMES, REAL_MLX_NAMES,
+                        real_meta_naming_audit, real_scale_account,
+                        real_meta_report)
 from .robustness import (binom_tail_two_sided, summarize_direction,
                          cache_claim_sweep, drift_claim_sweep,
                          sparse_claim_scan, CLAIM_LEDGER,

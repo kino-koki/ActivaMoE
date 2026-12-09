@@ -56,6 +56,20 @@ CONVENTIONS = {
         "role": {"wi": "gate", "wo": "down"},
         "router": re.compile(r"router\.classifier\.weight$"),
     },
+    # 第十轮：真实 MLX 量化仓库 index.json 里的**第三种**命名变体。
+    # 见 research/real_meta_report.json / citation:2,4。注意它不是
+    # per-expert 独立条目，而是每层一个打包张量 + .scales/.biases。
+    "mlx_switch_mlp": {
+        "desc": "Qwen3-30B-A3B-MLX 量化版：mlp.switch_mlp.{gate,up,down}_proj",
+        "expert": re.compile(
+            r"^model\.layers\.(\d+)\.mlp\.switch_mlp\."
+            r"(gate_proj|up_proj|down_proj)\.(weight|scales|biases)$"),
+        "router": re.compile(
+            r"^model\.layers\.(\d+)\.mlp\.gate\."
+            r"(weight|scales|biases)$"),
+        "layout": "per-layer-packed",
+        "real_source": "公开 model.safetensors.index.json 文本转述",
+    },
     "activamoe_tiny": {
         "desc": "本仓库自训练 tiny MoE（GELU 两矩阵 + bias）",
         "expert": re.compile(r"^L(\d+)\.E(\d+)\.(W1|W2|b1|b2)$"),

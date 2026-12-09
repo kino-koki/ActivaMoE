@@ -1,0 +1,72 @@
+{
+  "round": 10,
+  "focus": "多分片契约修复 + 真实公开元数据驱动的结构审计",
+  "no_new_mechanism": true,
+  "bug_fixed": {
+    "name": "inspect_checkpoint 单文件假设静默漏报",
+    "legacy_logic": "逐文件 parse_fused_offsets → 取 entries 最大者",
+    "failure_modes": {
+      "full_underreport": 4,
+      "coincidentally_correct": 1,
+      "partial_underreport": 7
+    },
+    "n_old_wrong": 11,
+    "n_partial_underreport": 7,
+    "fix": "按 index.json 的 weight_map 跨文件聚合成二维偏移表",
+    "after_fix_moe_layers": 3
+  },
+  "bridge": {
+    "n_conditions": 9,
+    "all_token_identical": true,
+    "all_ledger_clean": true,
+    "n_pread_per_expert": 2,
+    "cross_shard_pct_range": [
+      0.0,
+      100.0
+    ],
+    "size_account_matches": true
+  },
+  "real_meta": {
+    "model": "Qwen/Qwen3-30B-A3B-Base",
+    "source_level": "公开网页文本转述，非本沙盒下载的原始文件",
+    "evidence_refs": [
+      "citation:1",
+      "citation:2",
+      "citation:3",
+      "citation:4",
+      "citation:5"
+    ],
+    "n_naming_blindspots_total": 3,
+    "r7_six_mlx_expert_hits": 0,
+    "r10_mlx_expert_hits": 5,
+    "n_real_index_variants": 3,
+    "granularity_ratio_mlx4_vs_awq": 41.54,
+    "raw_files_downloaded": false
+  },
+  "scale": {
+    "per_expert_mib": 9.0,
+    "step_experts": 384,
+    "step_gib": 3.375,
+    "all_experts_gib": 54.0,
+    "active_over_total_pct": 6.25,
+    "cache_threshold_gib": 3.375,
+    "n_moe_layers": 48,
+    "naive_overestimate": 0,
+    "category": "(a) 解析结构账，非 GPU 实测"
+  },
+  "new_findings": [
+    "12 种分片布局里 11 种旧路径给错，其中 7 种是「非零但错误的层数」部分漏报 —— 比全漏报更危险",
+    "审计判据自身也踩坑：只判 old==0 会把部分漏报误判为通过；且修好接口后必须显式复现历史逻辑，不能调用新实现来代表旧行为",
+    "真实 MLX 量化仓库用 mlp.switch_mlp.* 命名，R7 六套约定对其专家张量命中 0 —— 第三次命名盲区",
+    "真实 Qwen3-30B-A3B-Base config 为 step=1 / mlp_only=[]，48 层全 MoE、朴素推断高估 0，实证印证第九轮限定",
+    "真实规模单步激活 3.375 GiB，成对缓存起效阈值恰等于它 —— 对「极低显存」是硬约束，缩尺 18432 B 不可外推"
+  ],
+  "gpu_tested": false,
+  "real_large_model_loaded": false,
+  "real_checkpoint_loaded": false,
+  "weights_downloaded": false,
+  "default_path_changed": false,
+  "kernels_wired_into_runtime": false,
+  "weights_directly_usable": false,
+  "category": "(c) 合成离线账 + 公开元数据文本 + (a) 解析账"
+}

@@ -126,6 +126,21 @@
       "detail": ""
     },
     {
+      "name": "phase10_summary.json 口径字段齐全",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "shard_bridge/shard_bridge_report.json 口径字段齐全",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "real_meta_report.json 口径字段齐全",
+      "ok": true,
+      "detail": ""
+    },
+    {
       "name": "预取实验标记为非性能结论",
       "ok": true,
       "detail": ""
@@ -381,6 +396,51 @@
       "detail": ""
     },
     {
+      "name": "第十轮标记未 GPU / 未下载权重 / 未改默认路径",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "多分片静默漏报被复现且接口已修复",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "12 布局如实记录 11 错 / 7 种部分漏报",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "跨 seed 多分片链路逐 token 一致且记账干净",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "真实公开元数据标为文本转述、禁止跨格式横比",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "第三次命名盲区：R7 六套对 MLX 专家名命中 0",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "真实规模账：3.375 GiB / 6.25% / 高估 0 已记录",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "施工图已写明第十轮分片修复与真实规模硬约束",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "可读账本已追加第十轮 4 条结论",
+      "ok": true,
+      "detail": ""
+    },
+    {
       "name": "运行时与离线策略同源（全部命中数相等）",
       "ok": true,
       "detail": "5/5"
@@ -411,8 +471,8 @@
       "detail": ""
     }
   ],
-  "passed": 82,
-  "total": 82,
+  "passed": 94,
+  "total": 94,
   "parity": [
     {
       "policy": "lru",

@@ -14,7 +14,7 @@
 | P2 | 加载器抽象在 CPU 上通过一致性测试 | ✅ 已完成 | 偏移表重建：分片逐字节相同、三后端 3/3 |
 | P3 | 命名适配 + 语义 gap 清单 | ✅ 本轮完成 | `research/name_probe/naming_report.json` 4/4 |
 | P4 | 真实权重 + 可用 GPU + 同口径基线系统 | ❌ **未满足** | 需要外部资源 |
-| P5 | 专家前向改为 SwiGLU / 真实量化反量化 / RoPE | ⚠️ **部分推进**：4 个内核 + 合成链路 + 源码契约核对 + 融合闭环 + **跨 seed 鲁棒性复验**；**真实权重端到端仍未满足** | `run_phase5/6/7/8/9.py`，见下各节 |
+| P5 | 专家前向改为 SwiGLU / 真实量化反量化 / RoPE | ⚠️ **部分推进**：4 个内核 + 合成链路 + 源码契约 + 融合闭环 + 鲁棒性复验 + **多分片契约修复**；**真实权重端到端仍未满足** | `run_phase5/6/7/8/9/10.py`，见下各节 |
 
 **P4 / P5 是硬门槛**。在它们到位前，任何「GPU 加速比」都是编造。
 尤其注意 `naming.py` 的结论：**能解析出 `(层,专家)` 偏移表 ≠ 能加载
@@ -205,8 +205,8 @@ checkpoint**；真实权重下载仍 403；无 attention / KV / tokenizer /
 `runtime._step` 完全隔离；`weights_directly_usable` 仍是 **False**。
 
 **P5 现在准确说法**：内核写对了 + 分立/融合两条合成链路都闭环 +
-真实建模源码契约核对 + P4 已接口化 + 历轮结论已做跨 seed 鲁棒性复验；
-**真实权重端到端没做**。
+真实建模源码契约核对 + P4 已接口化 + 历轮结论跨 seed 复验 +
+多分片正确性 bug 已修；**真实权重端到端没做**。
 
 ### 第九轮：历轮结论的鲁棒性复验（不新增机制）
 
@@ -254,6 +254,81 @@ overturned_by。**引用任一历史数字前先查 status 与 scope**，
 **边界**：全部是合成权重离线账 + 纯结构解析；没有 GPU 实测、没有下载
 或加载真实大模型权重、默认推理路径未改、`weights_directly_usable`
 仍是 **False**。这一轮没有新增机制，只回答「之前那些结论还能信多少」。
+
+### 第十轮：多分片契约修复 + 真实公开元数据审计
+
+前九轮所有偏移表与 pread 链路都隐含**单文件假设**。但真实 30B+ 的
+HF checkpoint 几乎一定是多分片：`model.safetensors.index.json` 的
+`weight_map` 把张量名映射到 `model-0000N-of-000NN.safetensors`，
+`metadata.total_size` 是所有张量数据区之和，加载器据此**只打开对应
+的那一个分片** [citation:2][citation:4]。真实 30B-A3B 的量化仓库就
+有 4~5 个分片 [citation:2][citation:5]。
+
+**1. 修掉一个正确性 bug：静默漏报。** 旧 `inspect_checkpoint` 对每个
+shard 单独 `parse_fused_offsets` 再取 `entries` 最大者。当同层的
+`gate_up_proj` 与 `down_proj` 分落不同文件时，每个文件都凑不成一对
+→ **报 0 个 MoE 层且不抛错**。更麻烦的是「层分散到多个 shard、同层
+两片恰好同片」时，它只报最大单文件的层数，给出**非零但错误**的值。
+
+12 种分片布局扫描（3 模式 × 2/3/4/6 片）：**11 种给错**，分布是
+`full_underreport 4 / partial_underreport 7 / coincidentally_correct 1`。
+7 种部分漏报最危险——看起来像个正常的 MoE 层数，不会触发任何告警。
+
+审计函数自己也踩了两个坑并已修正：① 只判「old==0」会把部分漏报
+（报 1/2 而非 3）误判为通过，改为 `old_count != new_count` 并分三类；
+② 修好 `inspect_checkpoint` 后不能再调用它来代表「旧行为」，否则
+变成自己验自己 —— 改为**显式复现历史逐文件逻辑**。
+
+修复：`activamoe/sharded.py` 按 `weight_map` 跨文件聚合，产出
+`(shard_file, start, end)` **二维偏移表**；`ShardedFusedRunner` 对每个
+shard 各开一个 fd 按名 pread；`inspect_checkpoint` 检测到 index.json
+时走该路径。3 seed × 3 分片模式 = 9 组链路**逐 token 与内存参考一致**、
+漏读 0 / 意外读 0 / 未激活字节零触碰、`total_size` 对账一致、
+完整性错误 0；跨片专家占比 0~100%，每专家仍 2 次 pread。
+
+**2. 真实公开元数据照出第三次命名盲区。** 真实
+`Qwen3-30B-A3B-Base` 的 config 为 `L=48 / E=128 / k=8 / d=2048 /
+ff=768 / decoder_sparse_step=1 / mlp_only_layers=[] / BF16`
+[citation:1][citation:3]。而真实 MLX 量化版 index.json 里专家命名是
+`mlp.switch_mlp.{gate,up,down}_proj.{weight,scales,biases}`
+[citation:2][citation:4] —— **R7 六套约定对其专家张量命中 0**
+（仅共用的 router 名命中），本轮新增 `mlx_switch_mlp` 约定命中 5 个
+专家张量 + 2 个 router/附属。量化版附带的 `.scales` / `.biases` 说明
+偏移表必须区分权重与量化元数据，不能一律当权重反量化。这是继
+R7 融合张量、R8 真实语义之后的**第三次命名契约盲区**。
+
+不同量化格式的张量粒度差异极大：MLX-4bit 的 `weight_map` 约 1351 条、
+AWQ-4bit 约 56115 条（**41.54×**）[citation:4][citation:5]；
+`total_size` 也因位宽 / 打包 / scales 而不同，**一律不可横比**。
+这里只用于证明「真实 index.json 确实多分片、且粒度随量化格式变」。
+
+**3. 第一次用真实目标模型规模算账（纯解析，非实测）**：
+
+| 量 | 值 |
+|---|---:|
+| 每专家（3 矩阵，BF16） | 9.0 MiB |
+| 单步激活 `L*k` | 384 专家 = **3.375 GiB** |
+| 全量专家权重 | 54.0 GiB |
+| 理想驻留比 `k/E` | **6.25%** |
+| 成对缓存起效阈值（= 单步激活字节） | **3.375 GiB** |
+| MoE 层数 / 朴素推断高估 | 48 / **0** |
+
+两条会改变操作的结论：① 第八/九轮在缩尺模型上看到的 18432 B
+**完全不能外推** —— 真实规模下要让成对缓存不被单步流量挤空，槽位
+预算至少要 3.375 GiB，这对「极低显存占用」是**硬约束 / 反例**；
+② 真实 config 的 `decoder_sparse_step=1 / mlp_only_layers=[]` 使
+48 层全是 MoE、朴素推断高估 0，**实证印证第九轮「高估结论需限定」**。
+另外 `norm_topk_prob=True`（源码默认是 False），router 后处理口径
+不能照抄建模源码默认 [citation:1]。
+
+该账**只算专家三矩阵**，不含 attention / dense MLP / embed / lm_head /
+KV cache / 量化元数据；不是性能数字，不能用于容量规划或选型。
+
+**边界一步没挪**：真实元数据来自**公开网页文本转述**，不是本沙盒下载
+的原始文件（huggingface.co 直连仍 403，`weight_bytes_read=0`）；
+所有链路权重仍是合成 BF16；**完全未 GPU 实测、未下载或加载真实大模型
+权重**、默认推理路径未改、`weights_directly_usable` 仍 **False**。
+`claim_ledger.md` 已追加 C14–C17，其中 2 条标为已推翻。
 
 ## 1. 最小硬件 / 软件配置（建议，不是已拥有）
 

@@ -1453,5 +1453,96 @@
     "weights_downloaded": false,
     "production_ready": false,
     "p5_status": "内核 + 两条合成链路闭环 + 源码契约 + P4 接口化 + 跨 seed 鲁棒性复验；真实权重端到端仍没做"
+  },
+  "round18_sharded_real_meta": {
+    "trigger": "继续完善：多分片契约修复 + 真实公开元数据审计（不新增机制）",
+    "version_unchanged": "0.1α (0.1a0)",
+    "default_path_behavior_unchanged": true,
+    "new_modules": [
+      "activamoe/sharded.py",
+      "activamoe/real_meta.py",
+      "research/run_phase10.py",
+      "research/real_meta_report.json",
+      "research/shard_bridge/shard_bridge_report.json"
+    ],
+    "bug": {
+      "name": "inspect_checkpoint 单文件假设静默漏报 MoE 层数",
+      "legacy_logic": "逐文件 parse_fused_offsets → 取 entries 最大者",
+      "scan": "3 split_mode × n_shards(2,3,4,6) = 12 配置",
+      "n_old_wrong": 11,
+      "failure_modes": {
+        "full_underreport": 4,
+        "partial_underreport": 7,
+        "coincidentally_correct": 1
+      },
+      "worst": "7 种给出「非零但错误的层数」，不触发告警、最难发现",
+      "fix": "按 index.json 的 weight_map 跨文件聚合成 (shard,start,end) 二维偏移表；ShardedFusedRunner 每 shard 一个 fd；inspect_checkpoint 检测 index.json 走新路径",
+      "audit_criteria_fix": [
+        "只判 old==0 会把部分漏报误判为通过",
+        "修好接口后不能调用新实现代表旧行为，改为显式复现历史逻辑"
+      ]
+    },
+    "bridge": {
+      "conditions": "3 seed × 3 split_mode = 9",
+      "all_token_identical": true,
+      "all_ledger_clean": true,
+      "n_pread_per_expert": 2,
+      "cross_shard_pct_range": [
+        0.0,
+        100.0
+      ],
+      "size_account_matches": true,
+      "n_integrity_errors": 0
+    },
+    "real_meta": {
+      "source_level": "公开网页文本转述（权威页面检索），非本沙盒下载的原始文件",
+      "huggingface_direct": "403",
+      "weight_bytes_read": 0,
+      "evidence": "citation:1,2,3,4,5",
+      "model": "Qwen/Qwen3-30B-A3B-Base",
+      "config": "L=48 E=128 k=8 d=2048 ff=768 step=1 mlp_only=[] BF16 norm_topk_prob=True",
+      "index_variants": 3,
+      "mlx_naming": "mlp.switch_mlp.{gate,up,down}_proj.{weight,scales,biases}",
+      "r7_six_mlx_expert_hits": 0,
+      "r10_mlx_expert_hits": 5,
+      "n_naming_blindspots_total": 3,
+      "granularity_ratio_mlx4_vs_awq": 41.54,
+      "cross_format_comparison_forbidden": true
+    },
+    "scale_account": {
+      "category": "(a) 解析结构账，非 GPU 实测",
+      "per_expert_mib": 9.0,
+      "step_experts": 384,
+      "step_gib": 3.375,
+      "all_experts_gib": 54.0,
+      "active_over_total_pct": 6.25,
+      "cache_threshold_gib": 3.375,
+      "n_moe_layers": 48,
+      "naive_overestimate": 0,
+      "hard_constraint": "真实规模下成对缓存起效阈值 = 单步激活字节 = 3.375 GiB；缩尺 18432 B 不可外推；对「极低显存」是硬约束/反例",
+      "excludes": "attention / dense MLP / embed / lm_head / KV / 量化元数据",
+      "not_for_capacity_planning": true
+    },
+    "claim_ledger_appended": [
+      "C14 多分片识别已推翻",
+      "C15 命名覆盖已推翻(第三次)",
+      "C16 高估结论需限定→已实证",
+      "C17 极低显存与成对缓存硬约束"
+    ],
+    "selfcheck": {
+      "verify_all": "94/94",
+      "product": "70/70",
+      "framework": "52/52",
+      "single": "48/48",
+      "quant_three_backends": "48/48 each",
+      "pool_2w": "24/24",
+      "pool_3w": "24/24"
+    },
+    "gpu_tested": false,
+    "real_large_model_loaded": false,
+    "real_checkpoint_loaded": false,
+    "weights_downloaded": false,
+    "production_ready": false,
+    "p5_status": "内核+两条合成链路+源码契约+P4接口化+鲁棒性复验+多分片正确性修复；真实权重端到端仍没做"
   }
 }

@@ -1,0 +1,522 @@
+{
+  "format": "activamoe-sharded-fused/v1",
+  "audit": {
+    "n_shards": 3,
+    "legacy_logic": "逐文件 parse_fused_offsets → 取 entries 最大者",
+    "old_moe_layer_count": 0,
+    "new_moe_layer_count": 3,
+    "old_is_wrong": true,
+    "old_silent_underreport": true,
+    "failure_mode": "full_underreport",
+    "per_file_legacy_parse": [
+      {
+        "shard": "model-00001-of-00003.safetensors",
+        "n_moe_layers": 0,
+        "n_expert_entries": 0
+      },
+      {
+        "shard": "model-00002-of-00003.safetensors",
+        "n_moe_layers": 0,
+        "n_expert_entries": 0
+      },
+      {
+        "shard": "model-00003-of-00003.safetensors",
+        "n_moe_layers": 0,
+        "n_expert_entries": 0
+      }
+    ],
+    "new_sharded_parse": {
+      "n_moe_layers": 3,
+      "n_expert_entries": 24,
+      "n_cross_shard_experts": 24,
+      "cross_shard_pct": 100.0,
+      "size_account_matches": true,
+      "n_integrity_errors": 0
+    },
+    "finding": "旧单文件路径对**每个** shard 单独解析再挑『entries 最多的那个文件』，因此有三种失败模式，且**都是静默的**（不抛错）：① gu/dn 全跨片 → 每个文件都凑不成对 → 报 0 层（全漏报）；② 层分散到多个 shard、同层两片恰好同片 → 只报最大单文件的层数，得到**非零但错误**的值（部分漏报，最危险，看起来合理）；③ 恰好所有层落在一个 shard → 碰巧报对。审计判据必须用 old_count != new_count，只判『是否为 0』会把 ② 误判成『没问题』—— 本轮自己也踩了这个判据坑并修正。",
+    "audit_criteria_fix": "**审计判据自身也被修正**：第一版用「old==0」判漏报，把部分漏报（报 1/2 而非 3）误判为通过；且修复 inspect_checkpoint 后旧逻辑会被新实现覆盖，已改为显式复现历史逻辑",
+    "category": "(c) 合成多分片目录上的结构审计",
+    "gpu_tested": false,
+    "real_checkpoint_loaded": false
+  },
+  "inspect_after_fix": {
+    "layout": "sharded",
+    "fused_offsets": {
+      "layout": "sharded",
+      "n_shards": 3,
+      "n_moe_layers": 3,
+      "moe_layers": [
+        0,
+        2,
+        4
+      ],
+      "n_expert_entries": 24,
+      "n_pread_per_expert": 2,
+      "n_cross_shard_experts": 24,
+      "cross_shard_pct": 100.0,
+      "size_account_matches": true,
+      "n_integrity_errors": 0
+    }
+  },
+  "bridge": {
+    "seeds": [
+      1,
+      2,
+      3
+    ],
+    "modes": [
+      "round_robin",
+      "paired",
+      "hf_like"
+    ],
+    "n_shards": 3,
+    "n_conditions": 9,
+    "rows": [
+      {
+        "mode": "round_robin",
+        "seed": 1,
+        "n_shards": 3,
+        "n_moe_layers": 3,
+        "n_expert_entries": 24,
+        "cross_shard_pct": 100.0,
+        "size_account_matches": true,
+        "n_integrity_errors": 0,
+        "token_identical_vs_memory": true,
+        "first_layer0_activation_identical": true,
+        "pread_calls": 48,
+        "pread_bytes": 73728,
+        "files_touched": 3,
+        "cross_shard_reads": 24,
+        "missing_reads": 0,
+        "unexpected_reads": 0,
+        "inactive_byte_overlap": 0
+      },
+      {
+        "mode": "round_robin",
+        "seed": 2,
+        "n_shards": 3,
+        "n_moe_layers": 3,
+        "n_expert_entries": 24,
+        "cross_shard_pct": 100.0,
+        "size_account_matches": true,
+        "n_integrity_errors": 0,
+        "token_identical_vs_memory": true,
+        "first_layer0_activation_identical": true,
+        "pread_calls": 48,
+        "pread_bytes": 73728,
+        "files_touched": 3,
+        "cross_shard_reads": 24,
+        "missing_reads": 0,
+        "unexpected_reads": 0,
+        "inactive_byte_overlap": 0
+      },
+      {
+        "mode": "round_robin",
+        "seed": 3,
+        "n_shards": 3,
+        "n_moe_layers": 3,
+        "n_expert_entries": 24,
+        "cross_shard_pct": 100.0,
+        "size_account_matches": true,
+        "n_integrity_errors": 0,
+        "token_identical_vs_memory": true,
+        "first_layer0_activation_identical": true,
+        "pread_calls": 48,
+        "pread_bytes": 73728,
+        "files_touched": 3,
+        "cross_shard_reads": 24,
+        "missing_reads": 0,
+        "unexpected_reads": 0,
+        "inactive_byte_overlap": 0
+      },
+      {
+        "mode": "paired",
+        "seed": 1,
+        "n_shards": 3,
+        "n_moe_layers": 3,
+        "n_expert_entries": 24,
+        "cross_shard_pct": 0.0,
+        "size_account_matches": true,
+        "n_integrity_errors": 0,
+        "token_identical_vs_memory": true,
+        "first_layer0_activation_identical": true,
+        "pread_calls": 48,
+        "pread_bytes": 73728,
+        "files_touched": 3,
+        "cross_shard_reads": 0,
+        "missing_reads": 0,
+        "unexpected_reads": 0,
+        "inactive_byte_overlap": 0
+      },
+      {
+        "mode": "paired",
+        "seed": 2,
+        "n_shards": 3,
+        "n_moe_layers": 3,
+        "n_expert_entries": 24,
+        "cross_shard_pct": 0.0,
+        "size_account_matches": true,
+        "n_integrity_errors": 0,
+        "token_identical_vs_memory": true,
+        "first_layer0_activation_identical": true,
+        "pread_calls": 48,
+        "pread_bytes": 73728,
+        "files_touched": 3,
+        "cross_shard_reads": 0,
+        "missing_reads": 0,
+        "unexpected_reads": 0,
+        "inactive_byte_overlap": 0
+      },
+      {
+        "mode": "paired",
+        "seed": 3,
+        "n_shards": 3,
+        "n_moe_layers": 3,
+        "n_expert_entries": 24,
+        "cross_shard_pct": 0.0,
+        "size_account_matches": true,
+        "n_integrity_errors": 0,
+        "token_identical_vs_memory": true,
+        "first_layer0_activation_identical": true,
+        "pread_calls": 48,
+        "pread_bytes": 73728,
+        "files_touched": 3,
+        "cross_shard_reads": 0,
+        "missing_reads": 0,
+        "unexpected_reads": 0,
+        "inactive_byte_overlap": 0
+      },
+      {
+        "mode": "hf_like",
+        "seed": 1,
+        "n_shards": 3,
+        "n_moe_layers": 3,
+        "n_expert_entries": 24,
+        "cross_shard_pct": 33.33,
+        "size_account_matches": true,
+        "n_integrity_errors": 0,
+        "token_identical_vs_memory": true,
+        "first_layer0_activation_identical": true,
+        "pread_calls": 48,
+        "pread_bytes": 73728,
+        "files_touched": 2,
+        "cross_shard_reads": 8,
+        "missing_reads": 0,
+        "unexpected_reads": 0,
+        "inactive_byte_overlap": 0
+      },
+      {
+        "mode": "hf_like",
+        "seed": 2,
+        "n_shards": 3,
+        "n_moe_layers": 3,
+        "n_expert_entries": 24,
+        "cross_shard_pct": 33.33,
+        "size_account_matches": true,
+        "n_integrity_errors": 0,
+        "token_identical_vs_memory": true,
+        "first_layer0_activation_identical": true,
+        "pread_calls": 48,
+        "pread_bytes": 73728,
+        "files_touched": 2,
+        "cross_shard_reads": 8,
+        "missing_reads": 0,
+        "unexpected_reads": 0,
+        "inactive_byte_overlap": 0
+      },
+      {
+        "mode": "hf_like",
+        "seed": 3,
+        "n_shards": 3,
+        "n_moe_layers": 3,
+        "n_expert_entries": 24,
+        "cross_shard_pct": 33.33,
+        "size_account_matches": true,
+        "n_integrity_errors": 0,
+        "token_identical_vs_memory": true,
+        "first_layer0_activation_identical": true,
+        "pread_calls": 48,
+        "pread_bytes": 73728,
+        "files_touched": 2,
+        "cross_shard_reads": 8,
+        "missing_reads": 0,
+        "unexpected_reads": 0,
+        "inactive_byte_overlap": 0
+      }
+    ],
+    "audits": [
+      {
+        "n_shards": 3,
+        "legacy_logic": "逐文件 parse_fused_offsets → 取 entries 最大者",
+        "old_moe_layer_count": 0,
+        "new_moe_layer_count": 3,
+        "old_is_wrong": true,
+        "old_silent_underreport": true,
+        "failure_mode": "full_underreport",
+        "per_file_legacy_parse": [
+          {
+            "shard": "model-00001-of-00003.safetensors",
+            "n_moe_layers": 0,
+            "n_expert_entries": 0
+          },
+          {
+            "shard": "model-00002-of-00003.safetensors",
+            "n_moe_layers": 0,
+            "n_expert_entries": 0
+          },
+          {
+            "shard": "model-00003-of-00003.safetensors",
+            "n_moe_layers": 0,
+            "n_expert_entries": 0
+          }
+        ],
+        "new_sharded_parse": {
+          "n_moe_layers": 3,
+          "n_expert_entries": 24,
+          "n_cross_shard_experts": 24,
+          "cross_shard_pct": 100.0,
+          "size_account_matches": true,
+          "n_integrity_errors": 0
+        },
+        "finding": "旧单文件路径对**每个** shard 单独解析再挑『entries 最多的那个文件』，因此有三种失败模式，且**都是静默的**（不抛错）：① gu/dn 全跨片 → 每个文件都凑不成对 → 报 0 层（全漏报）；② 层分散到多个 shard、同层两片恰好同片 → 只报最大单文件的层数，得到**非零但错误**的值（部分漏报，最危险，看起来合理）；③ 恰好所有层落在一个 shard → 碰巧报对。审计判据必须用 old_count != new_count，只判『是否为 0』会把 ② 误判成『没问题』—— 本轮自己也踩了这个判据坑并修正。",
+        "audit_criteria_fix": "**审计判据自身也被修正**：第一版用「old==0」判漏报，把部分漏报（报 1/2 而非 3）误判为通过；且修复 inspect_checkpoint 后旧逻辑会被新实现覆盖，已改为显式复现历史逻辑",
+        "category": "(c) 合成多分片目录上的结构审计",
+        "gpu_tested": false,
+        "real_checkpoint_loaded": false
+      },
+      {
+        "n_shards": 3,
+        "legacy_logic": "逐文件 parse_fused_offsets → 取 entries 最大者",
+        "old_moe_layer_count": 1,
+        "new_moe_layer_count": 3,
+        "old_is_wrong": true,
+        "old_silent_underreport": true,
+        "failure_mode": "partial_underreport",
+        "per_file_legacy_parse": [
+          {
+            "shard": "model-00001-of-00003.safetensors",
+            "n_moe_layers": 1,
+            "n_expert_entries": 8
+          },
+          {
+            "shard": "model-00002-of-00003.safetensors",
+            "n_moe_layers": 1,
+            "n_expert_entries": 8
+          },
+          {
+            "shard": "model-00003-of-00003.safetensors",
+            "n_moe_layers": 1,
+            "n_expert_entries": 8
+          }
+        ],
+        "new_sharded_parse": {
+          "n_moe_layers": 3,
+          "n_expert_entries": 24,
+          "n_cross_shard_experts": 0,
+          "cross_shard_pct": 0.0,
+          "size_account_matches": true,
+          "n_integrity_errors": 0
+        },
+        "finding": "旧单文件路径对**每个** shard 单独解析再挑『entries 最多的那个文件』，因此有三种失败模式，且**都是静默的**（不抛错）：① gu/dn 全跨片 → 每个文件都凑不成对 → 报 0 层（全漏报）；② 层分散到多个 shard、同层两片恰好同片 → 只报最大单文件的层数，得到**非零但错误**的值（部分漏报，最危险，看起来合理）；③ 恰好所有层落在一个 shard → 碰巧报对。审计判据必须用 old_count != new_count，只判『是否为 0』会把 ② 误判成『没问题』—— 本轮自己也踩了这个判据坑并修正。",
+        "audit_criteria_fix": "**审计判据自身也被修正**：第一版用「old==0」判漏报，把部分漏报（报 1/2 而非 3）误判为通过；且修复 inspect_checkpoint 后旧逻辑会被新实现覆盖，已改为显式复现历史逻辑",
+        "category": "(c) 合成多分片目录上的结构审计",
+        "gpu_tested": false,
+        "real_checkpoint_loaded": false
+      },
+      {
+        "n_shards": 3,
+        "legacy_logic": "逐文件 parse_fused_offsets → 取 entries 最大者",
+        "old_moe_layer_count": 1,
+        "new_moe_layer_count": 3,
+        "old_is_wrong": true,
+        "old_silent_underreport": true,
+        "failure_mode": "partial_underreport",
+        "per_file_legacy_parse": [
+          {
+            "shard": "model-00001-of-00003.safetensors",
+            "n_moe_layers": 1,
+            "n_expert_entries": 8
+          },
+          {
+            "shard": "model-00002-of-00003.safetensors",
+            "n_moe_layers": 1,
+            "n_expert_entries": 8
+          },
+          {
+            "shard": "model-00003-of-00003.safetensors",
+            "n_moe_layers": 0,
+            "n_expert_entries": 0
+          }
+        ],
+        "new_sharded_parse": {
+          "n_moe_layers": 3,
+          "n_expert_entries": 24,
+          "n_cross_shard_experts": 8,
+          "cross_shard_pct": 33.33,
+          "size_account_matches": true,
+          "n_integrity_errors": 0
+        },
+        "finding": "旧单文件路径对**每个** shard 单独解析再挑『entries 最多的那个文件』，因此有三种失败模式，且**都是静默的**（不抛错）：① gu/dn 全跨片 → 每个文件都凑不成对 → 报 0 层（全漏报）；② 层分散到多个 shard、同层两片恰好同片 → 只报最大单文件的层数，得到**非零但错误**的值（部分漏报，最危险，看起来合理）；③ 恰好所有层落在一个 shard → 碰巧报对。审计判据必须用 old_count != new_count，只判『是否为 0』会把 ② 误判成『没问题』—— 本轮自己也踩了这个判据坑并修正。",
+        "audit_criteria_fix": "**审计判据自身也被修正**：第一版用「old==0」判漏报，把部分漏报（报 1/2 而非 3）误判为通过；且修复 inspect_checkpoint 后旧逻辑会被新实现覆盖，已改为显式复现历史逻辑",
+        "category": "(c) 合成多分片目录上的结构审计",
+        "gpu_tested": false,
+        "real_checkpoint_loaded": false
+      }
+    ],
+    "all_token_identical": true,
+    "all_ledger_clean": true,
+    "all_old_path_wrong": true,
+    "old_failure_modes": [
+      "full_underreport",
+      "partial_underreport",
+      "partial_underreport"
+    ],
+    "finding": "旧 P4 接口对每个 shard 单独解析再取最大者，**布局依赖地静默出错**：gu/dn 全跨片时报 0 层（全漏报），层分散时报『最大单文件层数』这个**非零但错误**的值（部分漏报，最难发现），只有恰好全落一个 shard 才碰巧对。新的二维偏移表按index.json 的 weight_map 跨文件聚合后，MoE 层数/专家条目恢复正确；跨 seed × 模式链路逐 token 与内存参考一致、记账全干净、total_size 对账一致、完整性错误 0。真实 30B+ checkpoint 几乎必然多分片，所以这是接真实权重前必须先修的**正确性问题**，不是可选优化。",
+    "audit_criteria_fix": "第一版审计用『old==0』判漏报，把部分漏报（报 1/2 而非 3）误判为通过；已改为 old_count != new_count 并分三类失败模式",
+    "gpu_tested": false,
+    "real_checkpoint_loaded": false,
+    "weights_downloaded": false,
+    "category": "(c) 合成多分片 BF16 权重上的链路与结构审计"
+  },
+  "layout_scan": {
+    "n_configs": 12,
+    "modes": [
+      "round_robin",
+      "paired",
+      "hf_like"
+    ],
+    "n_shards_list": [
+      2,
+      3,
+      4,
+      6
+    ],
+    "failure_mode_distribution": {
+      "full_underreport": 4,
+      "coincidentally_correct": 1,
+      "partial_underreport": 7
+    },
+    "n_old_wrong": 11,
+    "n_partial_underreport": 7,
+    "rows": [
+      {
+        "mode": "round_robin",
+        "n_shards": 2,
+        "old_layers": 0,
+        "true_layers": 3,
+        "cross_shard_pct": 100.0,
+        "failure_mode": "full_underreport",
+        "old_is_wrong": true
+      },
+      {
+        "mode": "round_robin",
+        "n_shards": 3,
+        "old_layers": 0,
+        "true_layers": 3,
+        "cross_shard_pct": 100.0,
+        "failure_mode": "full_underreport",
+        "old_is_wrong": true
+      },
+      {
+        "mode": "round_robin",
+        "n_shards": 4,
+        "old_layers": 0,
+        "true_layers": 3,
+        "cross_shard_pct": 100.0,
+        "failure_mode": "full_underreport",
+        "old_is_wrong": true
+      },
+      {
+        "mode": "round_robin",
+        "n_shards": 6,
+        "old_layers": 0,
+        "true_layers": 3,
+        "cross_shard_pct": 100.0,
+        "failure_mode": "full_underreport",
+        "old_is_wrong": true
+      },
+      {
+        "mode": "paired",
+        "n_shards": 2,
+        "old_layers": 3,
+        "true_layers": 3,
+        "cross_shard_pct": 0.0,
+        "failure_mode": "coincidentally_correct",
+        "old_is_wrong": false
+      },
+      {
+        "mode": "paired",
+        "n_shards": 3,
+        "old_layers": 1,
+        "true_layers": 3,
+        "cross_shard_pct": 0.0,
+        "failure_mode": "partial_underreport",
+        "old_is_wrong": true
+      },
+      {
+        "mode": "paired",
+        "n_shards": 4,
+        "old_layers": 2,
+        "true_layers": 3,
+        "cross_shard_pct": 0.0,
+        "failure_mode": "partial_underreport",
+        "old_is_wrong": true
+      },
+      {
+        "mode": "paired",
+        "n_shards": 6,
+        "old_layers": 1,
+        "true_layers": 3,
+        "cross_shard_pct": 0.0,
+        "failure_mode": "partial_underreport",
+        "old_is_wrong": true
+      },
+      {
+        "mode": "hf_like",
+        "n_shards": 2,
+        "old_layers": 2,
+        "true_layers": 3,
+        "cross_shard_pct": 0.0,
+        "failure_mode": "partial_underreport",
+        "old_is_wrong": true
+      },
+      {
+        "mode": "hf_like",
+        "n_shards": 3,
+        "old_layers": 1,
+        "true_layers": 3,
+        "cross_shard_pct": 33.33,
+        "failure_mode": "partial_underreport",
+        "old_is_wrong": true
+      },
+      {
+        "mode": "hf_like",
+        "n_shards": 4,
+        "old_layers": 1,
+        "true_layers": 3,
+        "cross_shard_pct": 0.0,
+        "failure_mode": "partial_underreport",
+        "old_is_wrong": true
+      },
+      {
+        "mode": "hf_like",
+        "n_shards": 6,
+        "old_layers": 1,
+        "true_layers": 3,
+        "cross_shard_pct": 33.33,
+        "failure_mode": "partial_underreport",
+        "old_is_wrong": true
+      }
+    ],
+    "finding": "12 种布局里 11 种旧路径给错，其中 **7 种是『非零但错误的层数』** —— 这类部分漏报最危险，因为它看起来像个正常的 MoE 层数，不会触发任何告警。全漏报（报 0）反而更容易被发现。",
+    "gpu_tested": false,
+    "real_checkpoint_loaded": false,
+    "category": "(c) 合成多分片布局扫描"
+  },
+  "gpu_tested": false,
+  "real_checkpoint_loaded": false,
+  "weights_downloaded": false,
+  "default_path_changed": false,
+  "weights_directly_usable": false,
+  "category": "(c) 合成多分片 BF16 权重上的链路与结构审计"
+}

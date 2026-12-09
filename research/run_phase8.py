@@ -82,6 +82,24 @@ def main():
     print(f"  字节相等 {lay['bytes_equal']} | pread 比 "
           f"{lay['pread_ratio']}×")
 
+    # 持久化 gap v7 的第八轮细化注记（run_phase7 重跑会重写该文件，
+    # 所以必须由本脚本负责写回，不能只在手工步骤里写一次）
+    gp = os.path.join(RES, "gap_revision_v7.json")
+    g = json.load(open(gp, encoding="utf-8"))
+    g["phase8_refinement"] = {
+        "note": "第八轮把融合格式链路闭环，G7 从「仅约定 CPU 可验」细化"
+                "为「约定 + 合成链路 CPU 可验」；仍属 "
+                "kernel_or_convention_only_cpu，仍需真实 checkpoint 验证。"
+                "三态 1/4/6 不变。",
+        "three_state_unchanged": True,
+        "real_checkpoint_loaded": False,
+        "gpu_tested": False,
+        "round10_note": "第十轮新增多分片契约与第三种真实命名变体，"
+                        "G7 仍属同类、仍需真实权重验证；1/4/6 不变",
+    }
+    json.dump(g, open(gp, "w", encoding="utf-8"),
+              ensure_ascii=False, indent=2)
+
     report = {"format": FORMAT, "layouts": list(LAYOUTS),
               "semantics": sem, "cache": cache, "layout": lay,
               "gpu_tested": False,

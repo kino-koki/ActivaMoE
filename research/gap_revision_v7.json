@@ -54,6 +54,7 @@
     "note": "第八轮把融合格式链路闭环，G7 从「仅约定 CPU 可验」细化为「约定 + 合成链路 CPU 可验」；仍属 kernel_or_convention_only_cpu，仍需真实 checkpoint 验证。三态 1/4/6 不变。",
     "three_state_unchanged": true,
     "real_checkpoint_loaded": false,
-    "gpu_tested": false
+    "gpu_tested": false,
+    "round10_note": "第十轮新增多分片契约与第三种真实命名变体，G7 仍属同类、仍需真实权重验证；1/4/6 不变"
   }
 }

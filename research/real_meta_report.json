@@ -1,0 +1,296 @@
+{
+  "real_model_meta": {
+    "model": "Qwen/Qwen3-30B-A3B-Base",
+    "source_level": "公开模型仓库 config.json 的**文本转述**（权威页面检索），非本沙盒下载的原始文件；huggingface.co 直连仍 403",
+    "evidence_refs": [
+      "citation:1",
+      "citation:3"
+    ],
+    "fields": {
+      "architectures": [
+        "Qwen3MoeForCausalLM"
+      ],
+      "model_type": "qwen3_moe",
+      "hidden_size": 2048,
+      "num_hidden_layers": 48,
+      "num_experts": 128,
+      "num_experts_per_tok": 8,
+      "moe_intermediate_size": 768,
+      "intermediate_size": 6144,
+      "decoder_sparse_step": 1,
+      "mlp_only_layers": [],
+      "norm_topk_prob": true,
+      "hidden_act": "silu",
+      "rms_norm_eps": 1e-06,
+      "num_attention_heads": 32,
+      "num_key_value_heads": 4,
+      "head_dim": 128,
+      "torch_dtype": "bfloat16",
+      "vocab_size": 151936,
+      "rope_theta": 1000000.0
+    },
+    "why_it_matters": [
+      "decoder_sparse_step=1 且 mlp_only_layers=[] —— **实证印证第九轮结论**：真实目标模型下朴素 max(layer)+1 推断 MoE 层数高估为 0，48 层全部是 MoE 层；第七轮『高估 7 层』只适用于稀疏步长>1 的变体",
+      "norm_topk_prob=True —— 第七轮从源码读到的默认值是 False，真实目标模型是 True；router 后处理口径不能照抄源码默认",
+      "torch_dtype=bfloat16 —— 与第八/十轮合成 BF16 链路同 dtype，但权重内容仍是合成的"
+    ]
+  },
+  "real_index_meta": {
+    "source_level": "公开模型仓库 model.safetensors.index.json 的文本转述 / 仓库文件解析文章；**不是本沙盒下载的权重或索引原始文件**",
+    "evidence_refs": [
+      "citation:2",
+      "citation:4",
+      "citation:5"
+    ],
+    "structure": {
+      "fields": [
+        "metadata.total_size",
+        "weight_map"
+      ],
+      "weight_map_semantics": "键 = 张量名，值 = 分片文件名；加载器据此**只打开对应的那一个分片**，而不是扫描全部文件",
+      "total_size_semantics": "全部张量数据区字节合计，可核对分片大小之和"
+    },
+    "observed_variants": [
+      {
+        "repo": "Qwen3-30B-A3B-MLX-6bit",
+        "n_shards": 5,
+        "total_size_bytes": 23853477888,
+        "n_weight_map_entries": null,
+        "expert_naming": "model.layers.L.mlp.switch_mlp.{gate_proj,up_proj,down_proj}.{weight,scales,biases}",
+        "granularity": "每层 3 个融合/打包张量（非 per-expert 独立条目）",
+        "evidence": "citation:2"
+      },
+      {
+        "repo": "Qwen3-30B-A3B-MLX-4bit",
+        "n_shards": 4,
+        "total_size_bytes": 17174622208,
+        "n_weight_map_entries": 1351,
+        "granularity": "MLX 把每层专家权重合并进 mlp.switch_mlp 的 gate_proj/up_proj/down_proj 统一存储；索引里**没有**128 个专家的独立条目",
+        "evidence": "citation:4"
+      },
+      {
+        "repo": "Qwen3-30B-A3B-AWQ",
+        "n_shards": 4,
+        "total_size_bytes": null,
+        "n_weight_map_entries": 56115,
+        "granularity": "条目数远大于 MLX 版，推测是 per-expert / per-tensor 更细分立存储（**未看到具体张量名，标为推测，不假装确认**）",
+        "evidence": "citation:5"
+      }
+    ],
+    "cross_format_warning": "MLX 6bit / MLX 4bit / AWQ 4bit 的 total_size 与条目数彼此**不可横比**（量化位宽、是否打包、是否含 scales/biases 都不同）；更不能与本项目 BF16 解析账直接比较。这里只用于说明「真实index.json 确实是多分片、且张量粒度随量化格式变化」。",
+    "granularity_ratio_mlx4_vs_awq": 41.54
+  },
+  "naming_audit": {
+    "hf_fused_names": [
+      "model.layers.0.mlp.experts.gate_up_proj",
+      "model.layers.0.mlp.experts.down_proj",
+      "model.layers.0.mlp.gate.weight"
+    ],
+    "mlx_names": [
+      "model.layers.0.mlp.switch_mlp.gate_proj.weight",
+      "model.layers.0.mlp.switch_mlp.up_proj.weight",
+      "model.layers.0.mlp.switch_mlp.down_proj.weight",
+      "model.layers.0.mlp.switch_mlp.gate_proj.scales",
+      "model.layers.0.mlp.switch_mlp.down_proj.biases",
+      "model.layers.0.mlp.gate.weight",
+      "model.layers.0.mlp.gate.biases"
+    ],
+    "rows_hf": [
+      {
+        "convention": "mixtral_hf",
+        "group": "R7六套",
+        "expert_hits": 0,
+        "router_hits": 0,
+        "hit_names": []
+      },
+      {
+        "convention": "qwen3moe_hf",
+        "group": "R7六套",
+        "expert_hits": 0,
+        "router_hits": 1,
+        "hit_names": [
+          "model.layers.0.mlp.gate.weight"
+        ]
+      },
+      {
+        "convention": "switch_t5",
+        "group": "R7六套",
+        "expert_hits": 0,
+        "router_hits": 0,
+        "hit_names": []
+      },
+      {
+        "convention": "mlx_switch_mlp",
+        "group": "R10新增·MLX",
+        "expert_hits": 0,
+        "router_hits": 1,
+        "hit_names": [
+          "model.layers.0.mlp.gate.weight"
+        ]
+      },
+      {
+        "convention": "activamoe_tiny",
+        "group": "R7六套",
+        "expert_hits": 0,
+        "router_hits": 0,
+        "hit_names": []
+      },
+      {
+        "convention": "qwen3moe_fused",
+        "group": "R7六套",
+        "expert_hits": 2,
+        "router_hits": 1,
+        "hit_names": [
+          "model.layers.0.mlp.experts.gate_up_proj",
+          "model.layers.0.mlp.experts.down_proj",
+          "model.layers.0.mlp.gate.weight"
+        ]
+      },
+      {
+        "convention": "mixtral_fused",
+        "group": "R7六套",
+        "expert_hits": 2,
+        "router_hits": 1,
+        "hit_names": [
+          "model.layers.0.mlp.experts.gate_up_proj",
+          "model.layers.0.mlp.experts.down_proj",
+          "model.layers.0.mlp.gate.weight"
+        ]
+      }
+    ],
+    "rows_mlx": [
+      {
+        "convention": "mixtral_hf",
+        "group": "R7六套",
+        "expert_hits": 0,
+        "router_hits": 0,
+        "hit_names": []
+      },
+      {
+        "convention": "qwen3moe_hf",
+        "group": "R7六套",
+        "expert_hits": 0,
+        "router_hits": 1,
+        "hit_names": [
+          "model.layers.0.mlp.gate.weight"
+        ]
+      },
+      {
+        "convention": "switch_t5",
+        "group": "R7六套",
+        "expert_hits": 0,
+        "router_hits": 0,
+        "hit_names": []
+      },
+      {
+        "convention": "mlx_switch_mlp",
+        "group": "R10新增·MLX",
+        "expert_hits": 5,
+        "router_hits": 2,
+        "hit_names": [
+          "model.layers.0.mlp.switch_mlp.gate_proj.weight",
+          "model.layers.0.mlp.switch_mlp.up_proj.weight",
+          "model.layers.0.mlp.switch_mlp.down_proj.weight",
+          "model.layers.0.mlp.switch_mlp.gate_proj.scales",
+          "model.layers.0.mlp.switch_mlp.down_proj.biases",
+          "model.layers.0.mlp.gate.weight",
+          "model.layers.0.mlp.gate.biases"
+        ]
+      },
+      {
+        "convention": "activamoe_tiny",
+        "group": "R7六套",
+        "expert_hits": 0,
+        "router_hits": 0,
+        "hit_names": []
+      },
+      {
+        "convention": "qwen3moe_fused",
+        "group": "R7六套",
+        "expert_hits": 0,
+        "router_hits": 1,
+        "hit_names": [
+          "model.layers.0.mlp.gate.weight"
+        ]
+      },
+      {
+        "convention": "mixtral_fused",
+        "group": "R7六套",
+        "expert_hits": 0,
+        "router_hits": 1,
+        "hit_names": [
+          "model.layers.0.mlp.gate.weight"
+        ]
+      }
+    ],
+    "r7_six_hf_expert_hits": 4,
+    "r7_six_mlx_expert_hits": 0,
+    "r7_six_mlx_router_hits": 3,
+    "r10_mlx_expert_hits": 5,
+    "r10_mlx_router_hits": 2,
+    "finding": "真实 MLX 量化仓库的 index.json 里专家命名是 ``mlp.switch_mlp.{gate,up,down}_proj``，既不是 HF 原版的 ``mlp.experts.gate_up_proj/down_proj``，也不是历史分立 ``experts.{e}.w1/w2/w3``。R7 六套约定对 MLX **专家张量命中 0**（router 名 ``mlp.gate.*`` 恰好共用，命中 3）；R10 新增 ``mlx_switch_mlp`` 约定命中 5 个专家张量 + 2 个 router/附属。且量化版附带 ``.scales`` / ``.biases``，偏移表必须区分权重与量化元数据，不能一律当权重反量化。这是**第三次**命名契约被真实材料照出盲区（R7 融合、R8 语义、R10 MLX）。",
+    "n_naming_blindspots_total": 3,
+    "source_level": "公开 index.json 文本转述，非本沙盒下载的原始文件",
+    "gpu_tested": false,
+    "weights_downloaded": false
+  },
+  "scale_account": {
+    "model": "Qwen/Qwen3-30B-A3B-Base",
+    "inputs": {
+      "L": 48,
+      "E": 128,
+      "k": 8,
+      "d": 2048,
+      "ff": 768,
+      "dtype": "BF16",
+      "itemsize": 2
+    },
+    "per_expert_bytes": 9437184,
+    "per_expert_mib": 9.0,
+    "step_experts": 384,
+    "step_bytes": 3623878656,
+    "step_gib": 3.375,
+    "all_experts_bytes": 57982058496,
+    "all_experts_gib": 54.0,
+    "active_over_total_ratio": 0.0625,
+    "active_over_total_pct": 6.25,
+    "sparse_layers": {
+      "n_moe_layers": 48,
+      "naive_max_layer_plus_one": 48,
+      "overestimate": 0
+    },
+    "cache_pair_effect_threshold_bytes": 3623878656,
+    "cache_pair_effect_threshold_gib": 3.375,
+    "findings": [
+      "真实目标模型每专家 9.0 MiB，单步激活 384 个专家 = **3.38 GiB**；全量专家权重 54.0 GiB（仅三矩阵，不含 attn/dense/embed/KV/量化元数据）。",
+      "第八/九轮的『成对缓存起效阈值 = 单步激活字节』在真实规模下是 **3.38 GiB** —— 想让成对缓存不被单步流量挤空，槽位预算至少要这个量级。这对『极低显存占用』是一条**硬约束/反例**，前面用缩尺模型看到的 18432 B 完全不能外推。",
+      "理想驻留比 k/E = **6.25%**（只算专家权重、假设零缓存且无重复激活）；但实际必须加上上面那个 3.38 GiB 的槽位/缓冲，且前几轮实测『省驻留不省总 I/O』仍然成立。",
+      "真实 config 的 decoder_sparse_step=1 / mlp_only_layers=[] → 48 层全是 MoE，朴素推断高估 0 层：**实证印证第九轮『高估结论需限定』**。"
+    ],
+    "category": "(a) 用真实 config 字段做的解析结构账，非 GPU 实测",
+    "caveats": [
+      "只算专家三矩阵；真实驻留还要加 attention / dense MLP / embed / lm_head / KV cache / 量化 scales",
+      "假设 BF16、无量化打包；与 citation:2/4/5 的 MLX/AWQ 量化版 total_size **不可横比**",
+      "不含激活轨迹复用率；真实 router 相邻 token 重叠此前实测约 30%",
+      "不是性能数字，不能用于容量规划或选型"
+    ],
+    "gpu_tested": false,
+    "real_checkpoint_loaded": false,
+    "weights_downloaded": false,
+    "weights_directly_usable": false
+  },
+  "honesty": {
+    "metadata_source": "公开网页文本转述 / 权威页面检索",
+    "raw_files_downloaded": false,
+    "huggingface_direct": "403 policy_default_denied",
+    "weight_bytes_read": 0,
+    "gpu_tested": false,
+    "real_checkpoint_loaded": false,
+    "real_large_model_loaded": false,
+    "weights_downloaded": false,
+    "default_path_changed": false,
+    "weights_directly_usable": false,
+    "cross_format_comparison_forbidden": true,
+    "what_this_is": "用真实公开 config/index 文本做结构审计与解析账，不是真实权重加载、不是 GPU 实测"
+  }
+}

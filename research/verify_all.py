@@ -151,6 +151,37 @@ def check_disclaimers(checks):
             "sparse.step1_no_exclusion_overestimate",
             "claim_ledger.status_counts",
             "claim_ledger.selfcheck_rule"],
+        "phase10_summary.json": [
+            "bug_fixed.n_old_wrong",
+            "bug_fixed.n_partial_underreport",
+            "bug_fixed.after_fix_moe_layers",
+            "bridge.all_token_identical",
+            "bridge.all_ledger_clean",
+            "real_meta.r7_six_mlx_expert_hits",
+            "real_meta.r10_mlx_expert_hits",
+            "real_meta.raw_files_downloaded",
+            "scale.step_gib",
+            "scale.cache_threshold_gib",
+            "scale.naive_overestimate",
+            "gpu_tested", "real_checkpoint_loaded",
+            "weights_downloaded", "default_path_changed",
+            "weights_directly_usable"],
+        "shard_bridge/shard_bridge_report.json": [
+            "audit.old_moe_layer_count",
+            "audit.new_moe_layer_count",
+            "audit.failure_mode",
+            "inspect_after_fix.fused_offsets.n_moe_layers",
+            "layout_scan.failure_mode_distribution",
+            "layout_scan.n_partial_underreport"],
+        "real_meta_report.json": [
+            "real_model_meta.fields.num_experts",
+            "real_model_meta.fields.decoder_sparse_step",
+            "real_index_meta.granularity_ratio_mlx4_vs_awq",
+            "scale_account.step_gib",
+            "scale_account.active_over_total_pct",
+            "honesty.raw_files_downloaded",
+            "honesty.gpu_tested",
+            "honesty.cross_format_comparison_forbidden"],
     }
     for fn, paths in expect.items():
         p = os.path.join(OUT, fn)
@@ -500,6 +531,87 @@ def check_disclaimers(checks):
                         and "内生" in gm3
                         and "claim_ledger" in gm3))
 
+    # ---- 第十轮：多分片 + 真实元数据 ----
+    s10 = json.load(open(os.path.join(OUT, "phase10_summary.json"),
+                         encoding="utf-8"))
+    checks.append(check("第十轮标记未 GPU / 未下载权重 / 未改默认路径",
+                        s10.get("gpu_tested") is False
+                        and s10.get("real_checkpoint_loaded") is False
+                        and s10.get("weights_downloaded") is False
+                        and s10.get("default_path_changed") is False
+                        and s10.get("weights_directly_usable") is False
+                        and s10.get("real_meta", {})
+                        .get("raw_files_downloaded") is False))
+    sb = json.load(open(os.path.join(OUT, "shard_bridge",
+                                     "shard_bridge_report.json"),
+                        encoding="utf-8"))
+    checks.append(check("多分片静默漏报被复现且接口已修复",
+                        sb.get("audit", {})
+                        .get("old_moe_layer_count") == 0
+                        and sb.get("audit", {})
+                        .get("new_moe_layer_count") == 3
+                        and sb.get("inspect_after_fix", {})
+                        .get("fused_offsets", {})
+                        .get("n_moe_layers") == 3
+                        and sb.get("inspect_after_fix", {})
+                        .get("fused_offsets", {})
+                        .get("layout") == "sharded"))
+    ls = sb.get("layout_scan", {})
+    checks.append(check("12 布局如实记录 11 错 / 7 种部分漏报",
+                        ls.get("n_old_wrong") == 11
+                        and ls.get("n_partial_underreport") == 7
+                        and sum(ls.get("failure_mode_distribution", {})
+                                .values()) == 12
+                        and "审计判据" in sb.get("audit", {})
+                        .get("audit_criteria_fix", "")))
+    checks.append(check("跨 seed 多分片链路逐 token 一致且记账干净",
+                        sb.get("bridge", {})
+                        .get("all_token_identical") is True
+                        and sb.get("bridge", {})
+                        .get("all_ledger_clean") is True
+                        and sb.get("bridge", {})
+                        .get("n_conditions") == 9
+                        and sb.get("bridge", {})
+                        .get("all_old_path_wrong") is True))
+    rm = json.load(open(os.path.join(OUT, "real_meta_report.json"),
+                        encoding="utf-8"))
+    checks.append(check("真实公开元数据标为文本转述、禁止跨格式横比",
+                        rm.get("honesty", {})
+                        .get("cross_format_comparison_forbidden") is True
+                        and rm.get("honesty", {})
+                        .get("weight_bytes_read") == 0
+                        and "文本转述" in rm.get("real_model_meta", {})
+                        .get("source_level", "")))
+    checks.append(check("第三次命名盲区：R7 六套对 MLX 专家名命中 0",
+                        rm.get("naming_audit", {})
+                        .get("r7_six_mlx_expert_hits") == 0
+                        and rm.get("naming_audit", {})
+                        .get("r10_mlx_expert_hits") >= 5
+                        and s10.get("real_meta", {})
+                        .get("n_naming_blindspots_total") == 3))
+    sc = rm.get("scale_account", {})
+    checks.append(check("真实规模账：3.375 GiB / 6.25% / 高估 0 已记录",
+                        sc.get("step_gib") == 3.375
+                        and sc.get("all_experts_gib") == 54.0
+                        and sc.get("active_over_total_pct") == 6.25
+                        and sc.get("cache_pair_effect_threshold_gib")
+                        == 3.375
+                        and sc.get("sparse_layers", {})
+                        .get("overestimate") == 0
+                        and sc.get("category", "").startswith("(a)")))
+    gm4 = open(os.path.join(OUT, "GPU_MIGRATION.md"),
+               encoding="utf-8").read()
+    checks.append(check("施工图已写明第十轮分片修复与真实规模硬约束",
+                        "第十轮" in gm4
+                        and "部分漏报" in gm4
+                        and "3.375 GiB" in gm4
+                        and "switch_mlp" in gm4
+                        and "不可横比" in gm4))
+    checks.append(check("可读账本已追加第十轮 4 条结论",
+                        "第十轮追加" in open(os.path.join(
+                            OUT, "claim_ledger.md"),
+                            encoding="utf-8").read()))
+
 
 def check_policy_parity(checks):
     """运行时 store 与离线模拟是否真的同源。"""
@@ -626,7 +738,8 @@ python research/run_phase6.py       # 第六轮：合成 Qwen3-MoE 计算图链�
 python research/run_phase7.py       # 第七轮：与真实 HF 建模源码核对契约
 python research/run_phase8.py       # 第八轮：融合格式链路闭环 + P4 接口化
 python research/run_phase9.py       # 第九轮：跨 seed 鲁棒性复验 + 结论修订账本
-python research/verify_all.py       # 收口：口径 + 同源 + 往返 + 接入层 + 内核 + 链路 + 契约 + 融合 + 鲁棒性
+python research/run_phase10.py      # 第十轮：多分片契约修复 + 真实公开元数据审计
+python research/verify_all.py       # 收口：口径 + 同源 + 往返 + 接入层 + 内核 + 链路 + 契约 + 融合 + 鲁棒性 + 分片
 ```
 
 ## 第三、四轮
@@ -639,6 +752,7 @@ python research/verify_all.py       # 收口：口径 + 同源 + 往返 + 接入
 | 七（源码核对） | 取 `transformers` 真实建模源码，把 4 套命名约定对其 state_dict 跑一遍；补融合约定与按专家切片 | **旧约定 expert 命中 0**（此前 4/4 只是自造假头部自验）；融合格式每专家 **2 次 pread**；MoE 层数被朴素推断高估 7 层；**G7 下调**，三态 2/3/5 → **1/4/6** |
 | 八（融合闭环） | `parse_fused_offsets` → 2 次 pread → BF16 → SwiGLU → greedy；真实 (out,in)/RMSNorm 语义；缓存粒度预算扫描；P4 接口化 | 15 组逐 token 一致、记账全干净；**缓存「必须成对」预期被数据推翻**（阈值 18432B）；布局字节相同 pread 2×；P4 6 项仍 5 项未满足 |
 | 九（鲁棒性） | 8 seed × 3 拓扑复验缓存结论；12 seed 复验激活漂移；48 配置解析稀疏层；13 条结论修订账本 | 缓存两结论 **24/24 稳定**（但预算网格**内生性**已声明）；抓到第六轮**判据口径错误**（layer0 12/12、整步 8/12）；一致率跨 seed **0~100%**；默认 step=1 时高估 0；账本 6 站得住 / 3 降级 / 3 推翻 / 1 需限定 |
+| 十（分片） | 真实多分片 `index.json` 契约；修 `inspect_checkpoint` 静默漏报；真实公开 config/index 文本审计；真实规模解析账 | **12 布局里 11 种旧路径给错、7 种「非零但错误」部分漏报**；第三次命名盲区（MLX `switch_mlp`）；真实 30B-A3B 单步 **3.375 GiB**、驻留比 **6.25%**、缓存阈值同为 3.375 GiB；48 层全 MoE、高估 0 |
 | 四（接入层） | 4 套主流 MoE 命名适配、外部 trace 导入与敏感性、全仓声明审计、**GPU 迁移施工图** | **名字能解析 ≠ 权重能直接用**（7 项 gap，CPU 仅可验 2 项）；上一轮「策略收益有限」是**负载依赖**结论；4 份旧报告补齐 0.1α 口径头 |
 
 第四轮产物：`name_probe/naming_report.json`、
@@ -673,7 +787,9 @@ P4（真实权重 + GPU + 同口径基线）与 P5（SwiGLU / 真实反量化 / 
 | `fused_bridge/fused_bridge_report.json` | 语义 / 缓存扫描 / 布局对照 | 0 误差 / 阈值 18432B / 字节相同 pread 2× |
 | `fused_bridge/p4_contract.json` | P4 六项要求 + 只读头部结构预检 | 5 项未满足；权重数据区 0 字节；`synthetic_demo_only` |
 | `robustness/robustness_report.json` | 24 组缓存 + 12 seed 漂移 + 48 配置解析 | 100%/100%；layer0 12/12、整步 8/12；step=1 高估 0 |
-| `claim_ledger.md` | 13 条历史结论的可信度一页表 | 引用历史数字前必查 `status` 与 `scope` |
+| `shard_bridge/shard_bridge_report.json` | 多分片链路 / 审计 / 12 布局扫描 | 9 组逐 token 一致、记账全干净；11/12 旧路径错 |
+| `real_meta_report.json` | 真实公开 config/index 文本登记 + 规模账 | **非本沙盒下载的原始文件**；跨量化格式**不可横比** |
+| `claim_ledger.md` | 13 条历史结论 + 第十轮追加 4 条 | 引用历史数字前必查 `status` 与 `scope` |
 | `GPU_MIGRATION.md` | E1–E9 可执行施工图 | **全部尚未执行**；P5 = 内核 + 两条合成链路 + 源码契约 + 融合闭环 + 鲁棒性复验，真实权重端到端没做 |
 | `verify_all.json` | 本页自检结果 | 见下 |
 
@@ -710,6 +826,10 @@ P4（真实权重 + GPU + 同口径基线）与 P5（SwiGLU / 真实反量化 / 
   比例构造，阈值落在 1.0× 部分**内生于网格**，不是完全独立验证；
   第六轮「首步激活必然一致」硬判据已**修正为第 0 层**；
   `claim_ledger.md` 标出 3 条已推翻、3 条已降级结论，引用前必查；
+- 第十轮的真实元数据是**公开网页文本转述**，不是本沙盒下载的原始文件
+  （huggingface.co 直连仍 403）；MLX 6bit / 4bit / AWQ 4bit 的
+  `total_size` 与条目数**不可横比**；规模账是 (a) 解析账、非 GPU 实测，
+  不含 attention / dense / embed / KV / 量化元数据；
 - 报告第十一章列出的 9 类结论，全部必须等真实 GPU + 真实权重
   （见 `GPU_MIGRATION.md` 的 E1–E9 与 P4/P5 门槛）。
 

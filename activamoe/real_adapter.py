@@ -20,6 +20,7 @@ import json
 import os
 
 from .naming import parse_fused_offsets
+from .sharded import INDEX_NAME, parse_sharded_offsets
 
 # ---------------------------------------------------------------- P4 清单
 P4_REQUIREMENTS = [
@@ -111,6 +112,10 @@ def inspect_checkpoint(model_dir: str) -> dict:
         out["status"] = "not_available"
         return out
 
+    idx_path = os.path.join(model_dir, INDEX_NAME)
+    out["has_index_json"] = os.path.isfile(idx_path)
+    out["layout"] = "sharded" if out["has_index_json"] else "single_file"
+
     cfg_path = os.path.join(model_dir, "config.json")
     if os.path.isfile(cfg_path):
         try:
@@ -172,6 +177,29 @@ def inspect_checkpoint(model_dir: str) -> dict:
         }
     out["synthetic_marker"] = synthetic
     out["is_real_checkpoint"] = bool(shards) and not synthetic
+
+    # 第十轮修复：有 index.json 时按 weight_map 跨文件聚合，不再逐文件
+    # 取最大者（那会静默漏报或给出非零但错误的层数）。
+    if out["has_index_json"]:
+        try:
+            tab = parse_sharded_offsets(model_dir)
+            out["fused_offsets"] = {
+                "layout": "sharded",
+                "n_shards": tab["n_shards"],
+                "n_moe_layers": tab["n_moe_layers"],
+                "moe_layers": tab["moe_layers"],
+                "n_expert_entries": tab["n_expert_entries"],
+                "n_pread_per_expert": tab["n_pread_per_expert"],
+                "n_cross_shard_experts": tab["n_cross_shard_experts"],
+                "cross_shard_pct": tab["cross_shard_pct"],
+                "size_account_matches": tab["size_account_matches"],
+                "n_integrity_errors": tab["n_integrity_errors"],
+            }
+            out["sharded_parse_status"] = tab["status"]
+        except Exception as e:
+            out["errors"].append(
+                f"index.json 解析失败: {type(e).__name__}")
+
     out["status"] = ("synthetic_demo_only" if synthetic else
                      "structure_checked_real_weights_still_unverified"
                      if out["is_real_checkpoint"] else "not_available")

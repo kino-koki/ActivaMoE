@@ -223,7 +223,8 @@ python research/run_phase6.py       # 第六轮：合成 Qwen3-MoE 计算图链�
 python research/run_phase7.py       # 第七轮：与真实 HF 建模源码核对契约
 python research/run_phase8.py       # 第八轮：融合格式链路闭环 + P4 接口化
 python research/run_phase9.py       # 第九轮：跨 seed 鲁棒性复验 + 结论修订账本
-python research/verify_all.py       # 82 项口径 + 同源 + 往返 + 接入层 + 内核 + 链路 + 契约 + 融合 + 鲁棒性自检
+python research/run_phase10.py      # 第十轮：多分片契约修复 + 真实公开元数据审计
+python research/verify_all.py       # 94 项口径 + 同源 + 往返 + 接入层 + 内核 + 链路 + 契约 + 融合 + 鲁棒性 + 分片自检
 ```
 
 一页索引见 `research/repro_index.md`；**跨硬件门槛的施工图**见
@@ -244,7 +245,9 @@ KV / tokenizer；`inspect_checkpoint` 只读头部、权重数据区 0 字节，
 P4 六项里五项仍未满足。第九轮全部是合成权重离线账；缓存预算档按
 step_bytes 比例构造、阈值结论**部分内生于网格**；第六轮「首步激活必然
 一致」硬判据已修正为第 0 层。**引用任一历史数字前先查
-`research/claim_ledger.md`**。详见 `research/借鉴引入.md`。
+`research/claim_ledger.md`**。第十轮真实元数据来自**公开网页文本转述**
+（非本沙盒下载的原始文件），不同量化格式的数字**不可横比**；
+规模账是解析值、非 GPU 实测。详见 `research/借鉴引入.md`。
 
 ## 5b. 压测与产品自检
 

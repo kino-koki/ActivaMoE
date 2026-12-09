@@ -27,7 +27,8 @@ MODULES = ["__init__.py", "runtime.py", "converter.py", "server.py",
            "bench_scheduler.py", "trace.py", "policies.py",
            "research_exp.py", "offsets.py", "naming.py", "trace_io.py",
            "kernels.py", "graph.py", "spec_check.py",
-           "fused.py", "real_adapter.py", "robustness.py"]
+           "fused.py", "real_adapter.py", "robustness.py",
+           "sharded.py", "real_meta.py"]
 
 METADATA = f"""Metadata-Version: 2.1
 Name: {NAME}

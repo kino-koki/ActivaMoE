@@ -166,14 +166,21 @@ def check_against_real_spec() -> dict:
         "model.layers.3.mlp.gate_proj.weight",   # 非 MoE 层的 dense MLP
         "model.layers.0.input_layernorm.weight",
     ]
+    # 第十轮后 CONVENTIONS 里多了 mlx_switch_mlp（真实 MLX 变体）。
+    # 为保持第七轮结论口径精确，legacy 只指 R7 时的 4 套分立约定。
+    R7_LEGACY = {"mixtral_hf", "qwen3moe_hf", "switch_t5",
+                 "activamoe_tiny"}
     rows = []
     for name, c in list(CONVENTIONS.items()):
         hits = [r for r in real_names if c["expert"].match(r)]
         rh = ([r for r in real_names
                if c.get("router") and c["router"].match(r)]
               if c.get("router") else [])
+        kind = ("R10新增·MLX变体" if name == "mlx_switch_mlp"
+                else "旧·分立命名" if name in R7_LEGACY
+                else "其他")
         rows.append({"convention": name,
-                     "kind": "旧·分立命名",
+                     "kind": kind,
                      "expert_hits": len(hits),
                      "router_hits": len(rh),
                      "hit_names": hits + rh})
