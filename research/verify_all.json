@@ -141,6 +141,16 @@
       "detail": ""
     },
     {
+      "name": "phase11_summary.json 口径字段齐全",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "real_semantics/real_semantics_report.json 口径字段齐全",
+      "ok": true,
+      "detail": ""
+    },
+    {
       "name": "预取实验标记为非性能结论",
       "ok": true,
       "detail": ""
@@ -441,6 +451,51 @@
       "detail": ""
     },
     {
+      "name": "第十一轮标记未 GPU / 未下载权重 / 未改默认路径",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "真实源码只留摘录、关键行齐全",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "k=2 掩盖累加顺序差异、真实 k=8 才显现",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "自回归按真实 k/E 比例且方向反转如实记录",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "BF16 回退改变激活轨迹但 token 全一致已如实记录",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "E+1=共享专家结论被推翻、第四次盲区已登记",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "真实形状 header-only 压测零权重字节读写且算对",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "施工图已写明第十一轮语义对齐与 E+1 纠正",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "可读账本已追加第十一轮 C18–C21",
+      "ok": true,
+      "detail": ""
+    },
+    {
       "name": "运行时与离线策略同源（全部命中数相等）",
       "ok": true,
       "detail": "5/5"
@@ -471,8 +526,8 @@
       "detail": ""
     }
   ],
-  "passed": 94,
-  "total": 94,
+  "passed": 105,
+  "total": 105,
   "parity": [
     {
       "policy": "lru",

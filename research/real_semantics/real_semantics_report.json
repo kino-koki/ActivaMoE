@@ -1,0 +1,726 @@
+{
+  "source_excerpt": {
+    "url": "https://raw.githubusercontent.com/huggingface/transformers/main/src/transformers/models/qwen3_moe/modeling_qwen3_moe.py",
+    "http": 200,
+    "bytes": 30363,
+    "key_lines": {
+      "219": "gate_up_proj = nn.Parameter(torch.empty(num_experts, 2*intermediate_dim, hidden_dim))",
+      "220": "down_proj = nn.Parameter(torch.empty(num_experts, hidden_dim, intermediate_dim))",
+      "231": "expert_mask = one_hot(top_k_index, num_classes=self.num_experts + 1)",
+      "235": "for expert_idx in expert_hit:",
+      "237": "if expert_idx == self.num_experts:",
+      "238": "    continue                      # padding 类，不是共享专家",
+      "241": "gate, up = F.linear(current_state, gate_up_proj[expert_idx]).chunk(2, dim=-1)",
+      "242": "current_hidden_states = act_fn(gate) * up",
+      "243": "current_hidden_states = F.linear(current_hidden_states, down_proj[expert_idx])",
+      "244": "current_hidden_states = current_hidden_states * top_k_weights[token_idx, top_k_pos, None]",
+      "245": "final_hidden_states.index_add_(0, token_idx, ...)",
+      "255": "self.norm_topk_prob = config.norm_topk_prob",
+      "257": "self.weight = nn.Parameter(torch.zeros(num_experts, hidden_dim))          # router bias=False",
+      "261": "router_logits = F.linear(hidden_states, self.weight)",
+      "262": "router_probs = softmax(router_logits, dtype=torch.float, dim=-1)",
+      "263": "router_top_value, router_indices = topk(router_probs, top_k, dim=-1)",
+      "264": "if self.norm_topk_prob:",
+      "265": "    router_top_value /= router_top_value.sum(-1, keepdim=True)",
+      "266": "router_top_value = router_top_value.to(router_logits.dtype)",
+      "273": "self.experts = Qwen3MoeExperts(config)",
+      "275": "self.gate = Qwen3MoeTopKRouter(config)",
+      "276": "# 注意：没有 self.shared_expert"
+    }
+  },
+  "semantics_alignment": {
+    "seeds": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12
+    ],
+    "n_conditions": 12,
+    "shape": {
+      "E": 8,
+      "k": 2,
+      "d": 16,
+      "ff": 32
+    },
+    "rows": [
+      {
+        "seed": 1,
+        "topk_identical": true,
+        "topk_identical_nofnorm": true,
+        "w_ours_vs_hf_true_maxerr": 0.0,
+        "w_true_vs_false_maxerr": 0.3305490016937256,
+        "w_true_vs_bf16cast_maxerr": 0.000368654727935791,
+        "y_ours_vs_hf_maxerr": 0.0,
+        "y_order_only_maxerr": 0.0,
+        "y_mulpoint_only_maxerr": 0.0,
+        "y_norm_false_maxerr": 0.08869755268096924,
+        "y_bf16cast_maxerr": 9.18172299861908e-05,
+        "argmax_ours": 13,
+        "argmax_hf": 13,
+        "argmax_norm_false": 13,
+        "argmax_bf16cast": 13
+      },
+      {
+        "seed": 2,
+        "topk_identical": true,
+        "topk_identical_nofnorm": true,
+        "w_ours_vs_hf_true_maxerr": 0.0,
+        "w_true_vs_false_maxerr": 0.27053236961364746,
+        "w_true_vs_bf16cast_maxerr": 0.001676321029663086,
+        "y_ours_vs_hf_maxerr": 0.0,
+        "y_order_only_maxerr": 0.0,
+        "y_mulpoint_only_maxerr": 0.0,
+        "y_norm_false_maxerr": 0.28918522596359253,
+        "y_bf16cast_maxerr": 0.0006479024887084961,
+        "argmax_ours": 15,
+        "argmax_hf": 15,
+        "argmax_norm_false": 15,
+        "argmax_bf16cast": 15
+      },
+      {
+        "seed": 3,
+        "topk_identical": true,
+        "topk_identical_nofnorm": true,
+        "w_ours_vs_hf_true_maxerr": 0.0,
+        "w_true_vs_false_maxerr": 0.22341090440750122,
+        "w_true_vs_bf16cast_maxerr": 0.0019339919090270996,
+        "y_ours_vs_hf_maxerr": 0.0,
+        "y_order_only_maxerr": 0.0,
+        "y_mulpoint_only_maxerr": 0.0,
+        "y_norm_false_maxerr": 0.2499406635761261,
+        "y_bf16cast_maxerr": 0.0016984343528747559,
+        "argmax_ours": 1,
+        "argmax_hf": 1,
+        "argmax_norm_false": 1,
+        "argmax_bf16cast": 1
+      },
+      {
+        "seed": 4,
+        "topk_identical": true,
+        "topk_identical_nofnorm": true,
+        "w_ours_vs_hf_true_maxerr": 0.0,
+        "w_true_vs_false_maxerr": 0.36170855164527893,
+        "w_true_vs_bf16cast_maxerr": 0.001346290111541748,
+        "y_ours_vs_hf_maxerr": 0.0,
+        "y_order_only_maxerr": 0.0,
+        "y_mulpoint_only_maxerr": 0.0,
+        "y_norm_false_maxerr": 0.4307919442653656,
+        "y_bf16cast_maxerr": 0.001044631004333496,
+        "argmax_ours": 11,
+        "argmax_hf": 11,
+        "argmax_norm_false": 11,
+        "argmax_bf16cast": 11
+      },
+      {
+        "seed": 5,
+        "topk_identical": true,
+        "topk_identical_nofnorm": true,
+        "w_ours_vs_hf_true_maxerr": 0.0,
+        "w_true_vs_false_maxerr": 0.35094258189201355,
+        "w_true_vs_bf16cast_maxerr": 0.001650393009185791,
+        "y_ours_vs_hf_maxerr": 0.0,
+        "y_order_only_maxerr": 0.0,
+        "y_mulpoint_only_maxerr": 0.0,
+        "y_norm_false_maxerr": 0.3271947503089905,
+        "y_bf16cast_maxerr": 0.0009698569774627686,
+        "argmax_ours": 4,
+        "argmax_hf": 4,
+        "argmax_norm_false": 4,
+        "argmax_bf16cast": 4
+      },
+      {
+        "seed": 6,
+        "topk_identical": true,
+        "topk_identical_nofnorm": true,
+        "w_ours_vs_hf_true_maxerr": 0.0,
+        "w_true_vs_false_maxerr": 0.3358939588069916,
+        "w_true_vs_bf16cast_maxerr": 0.0013619065284729004,
+        "y_ours_vs_hf_maxerr": 0.0,
+        "y_order_only_maxerr": 0.0,
+        "y_mulpoint_only_maxerr": 0.0,
+        "y_norm_false_maxerr": 0.486865758895874,
+        "y_bf16cast_maxerr": 0.001930832862854004,
+        "argmax_ours": 2,
+        "argmax_hf": 2,
+        "argmax_norm_false": 2,
+        "argmax_bf16cast": 2
+      },
+      {
+        "seed": 7,
+        "topk_identical": true,
+        "topk_identical_nofnorm": true,
+        "w_ours_vs_hf_true_maxerr": 0.0,
+        "w_true_vs_false_maxerr": 0.3883272409439087,
+        "w_true_vs_bf16cast_maxerr": 0.0010230541229248047,
+        "y_ours_vs_hf_maxerr": 0.0,
+        "y_order_only_maxerr": 0.0,
+        "y_mulpoint_only_maxerr": 0.0,
+        "y_norm_false_maxerr": 0.11951904743909836,
+        "y_bf16cast_maxerr": 0.0003719329833984375,
+        "argmax_ours": 5,
+        "argmax_hf": 5,
+        "argmax_norm_false": 5,
+        "argmax_bf16cast": 5
+      },
+      {
+        "seed": 8,
+        "topk_identical": true,
+        "topk_identical_nofnorm": true,
+        "w_ours_vs_hf_true_maxerr": 0.0,
+        "w_true_vs_false_maxerr": 0.32365483045578003,
+        "w_true_vs_bf16cast_maxerr": 0.0019378066062927246,
+        "y_ours_vs_hf_maxerr": 0.0,
+        "y_order_only_maxerr": 0.0,
+        "y_mulpoint_only_maxerr": 0.0,
+        "y_norm_false_maxerr": 0.19205507636070251,
+        "y_bf16cast_maxerr": 0.0015437602996826172,
+        "argmax_ours": 4,
+        "argmax_hf": 4,
+        "argmax_norm_false": 4,
+        "argmax_bf16cast": 4
+      },
+      {
+        "seed": 9,
+        "topk_identical": true,
+        "topk_identical_nofnorm": true,
+        "w_ours_vs_hf_true_maxerr": 0.0,
+        "w_true_vs_false_maxerr": 0.33813565969467163,
+        "w_true_vs_bf16cast_maxerr": 0.0012519359588623047,
+        "y_ours_vs_hf_maxerr": 0.0,
+        "y_order_only_maxerr": 0.0,
+        "y_mulpoint_only_maxerr": 0.0,
+        "y_norm_false_maxerr": 0.42429232597351074,
+        "y_bf16cast_maxerr": 0.0014029145240783691,
+        "argmax_ours": 15,
+        "argmax_hf": 15,
+        "argmax_norm_false": 15,
+        "argmax_bf16cast": 15
+      },
+      {
+        "seed": 10,
+        "topk_identical": true,
+        "topk_identical_nofnorm": true,
+        "w_ours_vs_hf_true_maxerr": 0.0,
+        "w_true_vs_false_maxerr": 0.34476643800735474,
+        "w_true_vs_bf16cast_maxerr": 0.0015184283256530762,
+        "y_ours_vs_hf_maxerr": 0.0,
+        "y_order_only_maxerr": 0.0,
+        "y_mulpoint_only_maxerr": 0.0,
+        "y_norm_false_maxerr": 0.11763403564691544,
+        "y_bf16cast_maxerr": 0.00042520463466644287,
+        "argmax_ours": 10,
+        "argmax_hf": 10,
+        "argmax_norm_false": 10,
+        "argmax_bf16cast": 10
+      },
+      {
+        "seed": 11,
+        "topk_identical": true,
+        "topk_identical_nofnorm": true,
+        "w_ours_vs_hf_true_maxerr": 0.0,
+        "w_true_vs_false_maxerr": 0.3494804799556732,
+        "w_true_vs_bf16cast_maxerr": 0.0016348958015441895,
+        "y_ours_vs_hf_maxerr": 0.0,
+        "y_order_only_maxerr": 0.0,
+        "y_mulpoint_only_maxerr": 0.0,
+        "y_norm_false_maxerr": 0.15146858990192413,
+        "y_bf16cast_maxerr": 0.0007011741399765015,
+        "argmax_ours": 3,
+        "argmax_hf": 3,
+        "argmax_norm_false": 3,
+        "argmax_bf16cast": 3
+      },
+      {
+        "seed": 12,
+        "topk_identical": true,
+        "topk_identical_nofnorm": true,
+        "w_ours_vs_hf_true_maxerr": 0.0,
+        "w_true_vs_false_maxerr": 0.38533955812454224,
+        "w_true_vs_bf16cast_maxerr": 5.048513412475586e-05,
+        "y_ours_vs_hf_maxerr": 0.0,
+        "y_order_only_maxerr": 0.0,
+        "y_mulpoint_only_maxerr": 0.0,
+        "y_norm_false_maxerr": 0.3345639109611511,
+        "y_bf16cast_maxerr": 5.5789947509765625e-05,
+        "argmax_ours": 3,
+        "argmax_hf": 3,
+        "argmax_norm_false": 3,
+        "argmax_bf16cast": 3
+      }
+    ],
+    "topk_identical_pct": 100.0,
+    "argmax_ours_eq_hf_pct": 100.0,
+    "argmax_hf_eq_normfalse_pct": 100.0,
+    "argmax_hf_eq_bf16cast_pct": 100.0,
+    "mean_y_ours_vs_hf": 0.0,
+    "max_y_order_only": 0.0,
+    "max_y_mulpoint_only": 0.0,
+    "max_y_norm_false": 0.486865758895874,
+    "max_y_bf16cast": 0.001930832862854004,
+    "findings": [
+      "R8 只实现了 norm_topk_prob=True 且一路 float32 的分支；真实是开关 + `.to(router_logits.dtype)` 回退。目标模型 config 恰好 True，所以目标口径对齐，但实现不通用。",
+      "累加顺序（expert index 升序 vs top-k 降序）与乘权重点只造成微小浮点差，量级见 max_y_order_only / max_y_mulpoint_only；不是逻辑错误，但**不是逐 bit 等价**。",
+      "关掉 norm_topk_prob 会明显改变输出（max_y_norm_false），BF16 回退也会改（max_y_bf16cast）—— 这两项在真实半精度前向里必须按 config 处理，不能默认忽略。"
+    ],
+    "category": "(c) 合成 BF16 权重上的语义对拍",
+    "gpu_tested": false,
+    "real_checkpoint_loaded": false
+  },
+  "order_error_by_k": {
+    "rows": [
+      {
+        "k": 2,
+        "n_seeds": 12,
+        "max_err": 0.0,
+        "mean_err": 0.0,
+        "n_nonzero": 0
+      },
+      {
+        "k": 4,
+        "n_seeds": 12,
+        "max_err": 1.1920928955078125e-07,
+        "mean_err": 8.444e-08,
+        "n_nonzero": 11
+      },
+      {
+        "k": 8,
+        "n_seeds": 12,
+        "max_err": 2.384185791015625e-07,
+        "mean_err": 9.6237e-08,
+        "n_nonzero": 12
+      }
+    ],
+    "finding": "**k=2 完全掩盖累加顺序差异**（12/12 为 0，因为两项浮点加法可交换）；k=4 起出现、k=8（真实目标模型）12/12 非零，量级 ~1e-7。前面用 k=2 得到的「逐 bit 等价」是缩尺口径造成的假象，不是通用结论。",
+    "real_k": 8,
+    "category": "(c) 合成 BF16 权重上的浮点序观测",
+    "gpu_tested": false
+  },
+  "autoregressive_alignment": {
+    "configs": [
+      [
+        2,
+        8,
+        3,
+        6
+      ],
+      [
+        8,
+        128,
+        3,
+        6
+      ],
+      [
+        8,
+        128,
+        6,
+        8
+      ]
+    ],
+    "seeds": [
+      1,
+      2,
+      3
+    ],
+    "config_schema": "(k, E, layers, steps)",
+    "real_target_k_over_E_pct": 6.25,
+    "criteria_fix": "**口径错误已被修正**：第一版固定 E=16，k=8 时 k/E=50%，与真实目标 6.25% 不同；未归一化 top-k 权重和的量级因此完全不同，结论方向会反过来。本版 configs 显式给 E，按真实比例复测",
+    "n_conditions": 9,
+    "rows": [
+      {
+        "k": 2,
+        "E": 8,
+        "k_over_E_pct": 25.0,
+        "layers": 3,
+        "steps": 6,
+        "seed": 1,
+        "tok_ours_eq_hf": 6,
+        "tok_hf_eq_nofnorm": 6,
+        "tok_hf_eq_bf16cast": 6,
+        "first_activation_drift_step": {
+          "ours": null,
+          "nofnorm": 4,
+          "bf16cast": null
+        }
+      },
+      {
+        "k": 2,
+        "E": 8,
+        "k_over_E_pct": 25.0,
+        "layers": 3,
+        "steps": 6,
+        "seed": 2,
+        "tok_ours_eq_hf": 6,
+        "tok_hf_eq_nofnorm": 5,
+        "tok_hf_eq_bf16cast": 6,
+        "first_activation_drift_step": {
+          "ours": null,
+          "nofnorm": 4,
+          "bf16cast": null
+        }
+      },
+      {
+        "k": 2,
+        "E": 8,
+        "k_over_E_pct": 25.0,
+        "layers": 3,
+        "steps": 6,
+        "seed": 3,
+        "tok_ours_eq_hf": 6,
+        "tok_hf_eq_nofnorm": 6,
+        "tok_hf_eq_bf16cast": 6,
+        "first_activation_drift_step": {
+          "ours": null,
+          "nofnorm": null,
+          "bf16cast": null
+        }
+      },
+      {
+        "k": 8,
+        "E": 128,
+        "k_over_E_pct": 6.25,
+        "layers": 3,
+        "steps": 6,
+        "seed": 1,
+        "tok_ours_eq_hf": 6,
+        "tok_hf_eq_nofnorm": 0,
+        "tok_hf_eq_bf16cast": 6,
+        "first_activation_drift_step": {
+          "ours": null,
+          "nofnorm": 0,
+          "bf16cast": null
+        }
+      },
+      {
+        "k": 8,
+        "E": 128,
+        "k_over_E_pct": 6.25,
+        "layers": 3,
+        "steps": 6,
+        "seed": 2,
+        "tok_ours_eq_hf": 6,
+        "tok_hf_eq_nofnorm": 4,
+        "tok_hf_eq_bf16cast": 6,
+        "first_activation_drift_step": {
+          "ours": null,
+          "nofnorm": 0,
+          "bf16cast": null
+        }
+      },
+      {
+        "k": 8,
+        "E": 128,
+        "k_over_E_pct": 6.25,
+        "layers": 3,
+        "steps": 6,
+        "seed": 3,
+        "tok_ours_eq_hf": 6,
+        "tok_hf_eq_nofnorm": 3,
+        "tok_hf_eq_bf16cast": 6,
+        "first_activation_drift_step": {
+          "ours": null,
+          "nofnorm": 0,
+          "bf16cast": 1
+        }
+      },
+      {
+        "k": 8,
+        "E": 128,
+        "k_over_E_pct": 6.25,
+        "layers": 6,
+        "steps": 8,
+        "seed": 1,
+        "tok_ours_eq_hf": 8,
+        "tok_hf_eq_nofnorm": 1,
+        "tok_hf_eq_bf16cast": 8,
+        "first_activation_drift_step": {
+          "ours": null,
+          "nofnorm": 0,
+          "bf16cast": 1
+        }
+      },
+      {
+        "k": 8,
+        "E": 128,
+        "k_over_E_pct": 6.25,
+        "layers": 6,
+        "steps": 8,
+        "seed": 2,
+        "tok_ours_eq_hf": 8,
+        "tok_hf_eq_nofnorm": 0,
+        "tok_hf_eq_bf16cast": 8,
+        "first_activation_drift_step": {
+          "ours": null,
+          "nofnorm": 0,
+          "bf16cast": 0
+        }
+      },
+      {
+        "k": 8,
+        "E": 128,
+        "k_over_E_pct": 6.25,
+        "layers": 6,
+        "steps": 8,
+        "seed": 3,
+        "tok_ours_eq_hf": 8,
+        "tok_hf_eq_nofnorm": 2,
+        "tok_hf_eq_bf16cast": 8,
+        "first_activation_drift_step": {
+          "ours": null,
+          "nofnorm": 0,
+          "bf16cast": 0
+        }
+      }
+    ],
+    "ours_token_identical_all": true,
+    "nofnorm_token_agree_mean_pct": 48.61,
+    "nofnorm_token_agree_real_k_pct": 25.69,
+    "nofnorm_token_agree_small_k_pct": 94.44,
+    "nofnorm_first_drift_step_0_real_k": 6,
+    "bf16cast_token_identical_all": true,
+    "bf16cast_activation_drift_count": 4,
+    "findings": [
+      "累加顺序 / 乘权重点的 ~1e-7 浮点差在多层自回归下**没有造成 token 分岔**（ours==hf 9/9 条件全成立）—— 不是逐 bit 等价，但目标口径下 token 级等价。",
+      "**关掉 norm_topk_prob 会造成真实分岔，且被缩尺比例掩盖**：按真实 k/E=6.25% 时激活集合 6/6 组从**第 0 步**就翻转、token 一致率仅 25.69%；而缩尺 k/E=25% 时是 94.44%。原因是未归一化 top-k 权重和随 k/E 变小 → 残差缩放更剧烈 → 下一层 router 更快翻转。单步 argmax 100% 一致只是「整体缩放不改 argmax」的假象，必须多层才看得出来。",
+      "**BF16 回退会改变激活轨迹但未必立刻改 token**：9 组里 4 组第 0/1 步激活集合已漂移，但 token 全部一致。前面几轮所有基于 fp32 路由权重的「激活轨迹 / 缓存局部性」结论，在真实BF16 前向里都要加 dtype 口径限定。"
+    ],
+    "category": "(c) 合成 BF16 权重上的多层离线观测",
+    "gpu_tested": false,
+    "real_checkpoint_loaded": false
+  },
+  "shared_expert_claim_correction": {
+    "old_claim": "R7：共享专家编码为 one_hot(num_classes=E+1) 的额外路由类，不是独立张量名；R6 为此实现了 shared 分支并算了省驻留上限",
+    "verdict": "overturned",
+    "evidence": {
+      "L231": "one_hot(top_k_index, num_classes=self.num_experts + 1)",
+      "L237-238": "if expert_idx == self.num_experts: continue",
+      "L273-276": "Qwen3MoeSparseMoeBlock.__init__ 只有 self.experts 和 self.gate，**没有 shared_expert**",
+      "config": "真实 Qwen3-30B-A3B-Base config 无 shared_expert_intermediate_size 字段"
+    },
+    "correct_reading": "`E+1` 的第 E 类在 expert_hit 里被 continue 跳过，是配合 `@use_experts_implementation` 的 **mask padding 占位类**（top_k_index 被 pad 到固定长度时用 E 表示无效位），**不是共享专家**。真实 Qwen3-MoE 这条线根本没有共享专家；共享专家是 Qwen2-MoE / DeepSeek-MoE 等其它架构的特性。",
+    "impact": [
+      "R6 的 shared 分支**不适用于真实 Qwen3-30B-A3B**，其『省驻留上限从 1-k/E 降到 1-(k+1)/(E+1)』的结构账不能用在目标模型上",
+      "R6/G4 gap 三态里 shared 相关的『结构账已验、真实路由未验』应改为『结构账本身对目标模型不适用』",
+      "这是**第四次**真实契约盲区（R7 融合张量 / R8 线性语义 / R10 MLX 命名 / R11 E+1 误读）"
+    ],
+    "config_fields_checked": {
+      "has_shared_expert_intermediate_size": false,
+      "num_experts": 128,
+      "num_experts_per_tok": 8
+    },
+    "n_contract_blindspots_total": 4,
+    "category": "(b) 公开源码静态核对",
+    "gpu_tested": false,
+    "real_checkpoint_loaded": false
+  },
+  "real_shape_offset_probe": {
+    "model": "Qwen/Qwen3-30B-A3B-Base",
+    "shape": {
+      "L": 48,
+      "E": 128,
+      "k": 8,
+      "d": 2048,
+      "ff": 768,
+      "dtype": "BF16"
+    },
+    "n_shards": 16,
+    "cross_shard_layout": false,
+    "n_tensors_in_index": 194,
+    "n_expert_entries_expected": 6144,
+    "n_expert_entries_parsed": 6144,
+    "n_moe_layers_parsed": 48,
+    "gu_bytes_per_layer": 805306368,
+    "dn_bytes_per_layer": 402653184,
+    "per_expert_bytes": 9437184,
+    "per_expert_mib": 9.0,
+    "expert_only_bytes": 57982058496,
+    "expert_only_gib": 54.0,
+    "dense_bytes": 1270022144,
+    "dense_gib": 1.183,
+    "total_size_bytes": 59252080640,
+    "total_size_gib": 55.183,
+    "total_size_scope": "含 router / RMSNorm / embed / lm_head；第十轮 54.0 GiB 只算专家三矩阵，两个口径不矛盾",
+    "total_size_from_index": 59252080640,
+    "total_size_from_headers": 59252080640,
+    "size_account_matches": true,
+    "n_integrity_errors": 0,
+    "n_cross_shard_experts": 0,
+    "cross_shard_pct": 0.0,
+    "actual_files_bytes": 23471,
+    "header_bytes_total": 23471,
+    "weight_data_bytes_written": 0,
+    "weight_data_bytes_read": 0,
+    "note": "物理文件只有 header（22.9 KiB），逻辑 total_size 是 55.2 GiB；parse 只读 header，所以零权重字节读写也能验证偏移表在真实形状下算得对。",
+    "spot_checks": [
+      {
+        "layer": 0,
+        "expert": 0,
+        "gate_up_file": "model-00001-of-00016.safetensors",
+        "down_file": "model-00001-of-00016.safetensors",
+        "gate_up_bytes": 6291456,
+        "down_bytes": 3145728,
+        "sum_bytes": 9437184,
+        "cross_shard": false
+      },
+      {
+        "layer": 0,
+        "expert": 127,
+        "gate_up_file": "model-00001-of-00016.safetensors",
+        "down_file": "model-00001-of-00016.safetensors",
+        "gate_up_bytes": 6291456,
+        "down_bytes": 3145728,
+        "sum_bytes": 9437184,
+        "cross_shard": false
+      },
+      {
+        "layer": 23,
+        "expert": 64,
+        "gate_up_file": "model-00015-of-00016.safetensors",
+        "down_file": "model-00015-of-00016.safetensors",
+        "gate_up_bytes": 6291456,
+        "down_bytes": 3145728,
+        "sum_bytes": 9437184,
+        "cross_shard": false
+      },
+      {
+        "layer": 47,
+        "expert": 127,
+        "gate_up_file": "model-00015-of-00016.safetensors",
+        "down_file": "model-00015-of-00016.safetensors",
+        "gate_up_bytes": 6291456,
+        "down_bytes": 3145728,
+        "sum_bytes": 9437184,
+        "cross_shard": false
+      }
+    ],
+    "findings": [
+      "真实形状下二维偏移表产出 6144 个专家条目、48 个 MoE 层，完整性错误 0，total_size 对账 一致。",
+      "每专家 9.0 MiB、逻辑总量 55.2 GiB，与第十轮解析账完全一致；这次是**偏移表实算**，不是纯公式。",
+      "header-only 构造说明：接真实权重前可以先用公开 config + 公开 index 名字做纯结构预检，**不需要下载任何权重字节**。"
+    ],
+    "category": "(c) 合成 header-only 目录上的结构压测（零权重读写）",
+    "gpu_tested": false,
+    "real_checkpoint_loaded": false,
+    "weights_downloaded": false,
+    "weights_directly_usable": false
+  },
+  "real_shape_offset_probe_cross_shard": {
+    "model": "Qwen/Qwen3-30B-A3B-Base",
+    "shape": {
+      "L": 48,
+      "E": 128,
+      "k": 8,
+      "d": 2048,
+      "ff": 768,
+      "dtype": "BF16"
+    },
+    "n_shards": 16,
+    "cross_shard_layout": true,
+    "n_tensors_in_index": 194,
+    "n_expert_entries_expected": 6144,
+    "n_expert_entries_parsed": 6144,
+    "n_moe_layers_parsed": 48,
+    "gu_bytes_per_layer": 805306368,
+    "dn_bytes_per_layer": 402653184,
+    "per_expert_bytes": 9437184,
+    "per_expert_mib": 9.0,
+    "expert_only_bytes": 57982058496,
+    "expert_only_gib": 54.0,
+    "dense_bytes": 1270022144,
+    "dense_gib": 1.183,
+    "total_size_bytes": 59252080640,
+    "total_size_gib": 55.183,
+    "total_size_scope": "含 router / RMSNorm / embed / lm_head；第十轮 54.0 GiB 只算专家三矩阵，两个口径不矛盾",
+    "total_size_from_index": 59252080640,
+    "total_size_from_headers": 59252080640,
+    "size_account_matches": true,
+    "n_integrity_errors": 0,
+    "n_cross_shard_experts": 6144,
+    "cross_shard_pct": 100.0,
+    "actual_files_bytes": 23471,
+    "header_bytes_total": 23471,
+    "weight_data_bytes_written": 0,
+    "weight_data_bytes_read": 0,
+    "note": "物理文件只有 header（22.9 KiB），逻辑 total_size 是 55.2 GiB；parse 只读 header，所以零权重字节读写也能验证偏移表在真实形状下算得对。",
+    "spot_checks": [
+      {
+        "layer": 0,
+        "expert": 0,
+        "gate_up_file": "model-00001-of-00016.safetensors",
+        "down_file": "model-00009-of-00016.safetensors",
+        "gate_up_bytes": 6291456,
+        "down_bytes": 3145728,
+        "sum_bytes": 9437184,
+        "cross_shard": true
+      },
+      {
+        "layer": 0,
+        "expert": 127,
+        "gate_up_file": "model-00001-of-00016.safetensors",
+        "down_file": "model-00009-of-00016.safetensors",
+        "gate_up_bytes": 6291456,
+        "down_bytes": 3145728,
+        "sum_bytes": 9437184,
+        "cross_shard": true
+      },
+      {
+        "layer": 23,
+        "expert": 64,
+        "gate_up_file": "model-00015-of-00016.safetensors",
+        "down_file": "model-00007-of-00016.safetensors",
+        "gate_up_bytes": 6291456,
+        "down_bytes": 3145728,
+        "sum_bytes": 9437184,
+        "cross_shard": true
+      },
+      {
+        "layer": 47,
+        "expert": 127,
+        "gate_up_file": "model-00015-of-00016.safetensors",
+        "down_file": "model-00007-of-00016.safetensors",
+        "gate_up_bytes": 6291456,
+        "down_bytes": 3145728,
+        "sum_bytes": 9437184,
+        "cross_shard": true
+      }
+    ],
+    "findings": [
+      "真实形状下二维偏移表产出 6144 个专家条目、48 个 MoE 层，完整性错误 0，total_size 对账 一致。",
+      "每专家 9.0 MiB、逻辑总量 55.2 GiB，与第十轮解析账完全一致；这次是**偏移表实算**，不是纯公式。",
+      "header-only 构造说明：接真实权重前可以先用公开 config + 公开 index 名字做纯结构预检，**不需要下载任何权重字节**。"
+    ],
+    "category": "(c) 合成 header-only 目录上的结构压测（零权重读写）",
+    "gpu_tested": false,
+    "real_checkpoint_loaded": false,
+    "weights_downloaded": false,
+    "weights_directly_usable": false
+  },
+  "new_findings": [
+    "**R7 把 E+1 解释成共享专家是错的**：真实 Qwen3-MoE 无 shared_expert，第 E 类是 mask padding 占位类（L237-238 continue）。R6 的 shared 分支不适用于真实目标模型 —— 第四次真实契约盲区",
+    "**k=2 缩尺掩盖累加顺序差异**：k=2 时 0/12 非零（两项加法可交换），k=8（真实目标模型）12/12 非零、量级 ~1e-7；但多层自回归下该差异**没有造成 token 分岔**",
+    "**单步 argmax 100% 一致是假象**：关掉 norm_topk_prob 在真实 k/E=6.25% 下 6/6 组激活集合第 0 步就翻转、token 一致率仅 25.69%；缩尺 k/E=25% 时却是 94.44% —— **结论方向随比例反转**，必须按真实比例且多层自回归才看得出来",
+    "**BF16 回退会改激活轨迹但未必改 token**：部分条件下第 0/1 步激活集合已漂移、token 全一致 → 前面所有基于 fp32 路由权重的激活轨迹/缓存局部性结论都要加 dtype 口径限定",
+    "R8 只对齐了 norm_topk_prob=True 且一路 float32 的分支；真实是开关 + `.to(router_logits.dtype)` BF16 回退",
+    "真实形状 header-only 压测：6144 条目 / 专家 54.0 GiB / 含 dense 55.183 GiB / 零权重字节读写；同片与故意跨片两种布局都算对、total_size 对账一致、完整性错误 0"
+  ],
+  "honesty": {
+    "source": "curl GitHub raw transformers main，HTTP 200",
+    "weights_all_synthetic": true,
+    "weight_bytes_read": 0,
+    "gpu_tested": false,
+    "real_checkpoint_loaded": false,
+    "real_large_model_loaded": false,
+    "weights_downloaded": false,
+    "default_path_changed": false,
+    "kernels_wired_into_runtime": false,
+    "weights_directly_usable": false,
+    "no_attention_kv_tokenizer_rope": true
+  }
+}

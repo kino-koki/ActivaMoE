@@ -1544,5 +1544,103 @@
     "weights_downloaded": false,
     "production_ready": false,
     "p5_status": "内核+两条合成链路+源码契约+P4接口化+鲁棒性复验+多分片正确性修复；真实权重端到端仍没做"
+  },
+  "round19_real_semantics": {
+    "trigger": "继续完善：真实计算图语义逐项对齐 + 真实形状偏移表压力测试",
+    "version_unchanged": "0.1α (0.1a0)",
+    "default_path_behavior_unchanged": true,
+    "new_modules": [
+      "activamoe/real_semantics.py",
+      "research/run_phase11.py",
+      "research/real_semantics/real_semantics_report.json",
+      "research/real_semantics/source_excerpt.txt"
+    ],
+    "no_new_mechanism": true,
+    "source": {
+      "url": "transformers main modeling_qwen3_moe.py",
+      "http": 200,
+      "bytes": 30363,
+      "n_key_lines": 22,
+      "raw_source_committed": false,
+      "excerpt_only": true
+    },
+    "claim_correction": {
+      "old": "R7: one_hot(num_classes=E+1) 的额外类是共享专家",
+      "verdict": "overturned",
+      "correct": "第 E 类是 mask padding 占位类（L237-238 continue）；真实 Qwen3MoeSparseMoeBlock 无 shared_expert；真实 config 无 shared_expert_intermediate_size",
+      "impact": "R6 shared 分支与其省驻留上限结构账不适用于真实 Qwen3-30B-A3B",
+      "n_contract_blindspots_total": 4
+    },
+    "semantic_gaps": {
+      "accumulation_order": "真实 expert index 升序 + index_add_ vs R8 top-k 降序",
+      "multiply_point": "真实先算输出再乘权重 vs R8 先乘后累加",
+      "norm_topk_prob": "真实是开关 + .to(router_logits.dtype) BF16 回退；R8 永远归一化且一路 fp32（只对齐 True 分支）",
+      "already_aligned": [
+        "F.linear=h@W.T",
+        "softmax(dtype=torch.float) 对 probs topk",
+        "RMSNorm",
+        "gate/up 输出维拼接",
+        "hidden_act=silu",
+        "bias=False"
+      ]
+    },
+    "order_error_by_k": {
+      "k2": "0/12 非零（两项加法可交换，缩尺假象）",
+      "k4": "11/12",
+      "k8_real": "12/12 非零 ~2.4e-7"
+    },
+    "autoregressive": {
+      "configs": "(k,E,layers,steps) = (2,8,3,6),(8,128,3,6),(8,128,6,8)",
+      "real_k_over_E_pct": 6.25,
+      "n_conditions": 9,
+      "criteria_fix": "第一版固定 E=16 → k=8 时 k/E=50%，与真实 6.25% 不同，未归一化权重和量级不同，结论方向会反转；已改为显式给 E",
+      "ours_token_identical_all": true,
+      "nofnorm_real_pct": 25.69,
+      "nofnorm_small_pct": 94.44,
+      "direction_reverses_with_ratio": true,
+      "nofnorm_first_drift_step0_real": "6/6",
+      "bf16cast_token_identical_all": true,
+      "bf16cast_activation_drift_count": "4/9",
+      "impact": "前面基于 fp32 路由权重的激活轨迹/缓存局部性/预取结论需加 dtype 口径限定"
+    },
+    "real_shape_header_only": {
+      "n_shards": 16,
+      "n_tensors": 194,
+      "n_expert_entries": "6144/6144",
+      "n_moe_layers": 48,
+      "per_expert_mib": 9.0,
+      "expert_only_gib": 54.0,
+      "dense_gib": 1.183,
+      "total_size_gib": 55.183,
+      "physical_files_kib": 22.9,
+      "weight_bytes_read": 0,
+      "weight_bytes_written": 0,
+      "size_account_matches": true,
+      "n_integrity_errors": 0,
+      "cross_shard_pct_same": 0.0,
+      "cross_shard_pct_forced": 100.0,
+      "meaning": "接真实权重前可用公开 config + index 名字做纯结构预检，无需下载任何权重字节"
+    },
+    "claim_ledger_appended": [
+      "C18 E+1=共享专家 已推翻",
+      "C19 逐bit等价 降级",
+      "C20 关归一化影响不大 已推翻",
+      "C21 轨迹结论可外推 需限定"
+    ],
+    "selfcheck": {
+      "verify_all": "105/105",
+      "product": "70/70",
+      "framework": "52/52",
+      "single": "48/48",
+      "quant_three_backends": "48/48 each",
+      "pool_2w": "24/24",
+      "pool_3w": "24/24"
+    },
+    "gpu_tested": false,
+    "real_large_model_loaded": false,
+    "real_checkpoint_loaded": false,
+    "weights_downloaded": false,
+    "production_ready": false,
+    "p5_status": "内核+两条合成链路+源码契约+P4接口化+鲁棒性复验+多分片修复+真实计算图语义逐项对齐；真实权重端到端仍没做"
   }
 }

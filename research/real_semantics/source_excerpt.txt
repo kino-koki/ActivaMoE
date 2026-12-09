@@ -1,0 +1,25 @@
+# 真实源码关键行摘录（https://raw.githubusercontent.com/huggingface/transformers/main/src/transformers/models/qwen3_moe/modeling_qwen3_moe.py）
+HTTP 200 / 30363 B；仅摘录，不提交源码副本
+
+L219: gate_up_proj = nn.Parameter(torch.empty(num_experts, 2*intermediate_dim, hidden_dim))
+L220: down_proj = nn.Parameter(torch.empty(num_experts, hidden_dim, intermediate_dim))
+L231: expert_mask = one_hot(top_k_index, num_classes=self.num_experts + 1)
+L235: for expert_idx in expert_hit:
+L237: if expert_idx == self.num_experts:
+L238:     continue                      # padding 类，不是共享专家
+L241: gate, up = F.linear(current_state, gate_up_proj[expert_idx]).chunk(2, dim=-1)
+L242: current_hidden_states = act_fn(gate) * up
+L243: current_hidden_states = F.linear(current_hidden_states, down_proj[expert_idx])
+L244: current_hidden_states = current_hidden_states * top_k_weights[token_idx, top_k_pos, None]
+L245: final_hidden_states.index_add_(0, token_idx, ...)
+L255: self.norm_topk_prob = config.norm_topk_prob
+L257: self.weight = nn.Parameter(torch.zeros(num_experts, hidden_dim))          # router bias=False
+L261: router_logits = F.linear(hidden_states, self.weight)
+L262: router_probs = softmax(router_logits, dtype=torch.float, dim=-1)
+L263: router_top_value, router_indices = topk(router_probs, top_k, dim=-1)
+L264: if self.norm_topk_prob:
+L265:     router_top_value /= router_top_value.sum(-1, keepdim=True)
+L266: router_top_value = router_top_value.to(router_logits.dtype)
+L273: self.experts = Qwen3MoeExperts(config)
+L275: self.gate = Qwen3MoeTopKRouter(config)
+L276: # 注意：没有 self.shared_expert

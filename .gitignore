@@ -28,3 +28,8 @@ research/fused_bridge/*.safetensors
 research/shard_bridge/**/*.safetensors
 research/shard_spec/*.safetensors
 research/shard_spec/fake_sharded/
+# curl 到的第三方源码副本不提交，只留 source_excerpt.txt
+research/real_semantics/*.py
+!research/real_semantics/source_excerpt.txt
+# header-only 合成目录可由 run_phase11.py 重建
+research/real_semantics/real_shape_*/

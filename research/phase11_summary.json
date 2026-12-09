@@ -1,0 +1,100 @@
+{
+  "round": 11,
+  "focus": "真实计算图语义逐项对齐 + 真实形状偏移表压力测试",
+  "no_new_mechanism": true,
+  "source": {
+    "url": "https://raw.githubusercontent.com/huggingface/transformers/main/src/transformers/models/qwen3_moe/modeling_qwen3_moe.py",
+    "http": 200,
+    "bytes": 30363,
+    "n_key_lines": 22,
+    "raw_source_committed": false,
+    "excerpt_only": true
+  },
+  "semantics": {
+    "n_seeds": 12,
+    "topk_identical_pct": 100.0,
+    "argmax_single_step_all_identical": true,
+    "single_step_is_misleading": true,
+    "max_y_norm_false": 0.486865758895874,
+    "max_y_bf16cast": 0.001930832862854004
+  },
+  "order_by_k": {
+    "rows": [
+      {
+        "k": 2,
+        "n_seeds": 12,
+        "max_err": 0.0,
+        "mean_err": 0.0,
+        "n_nonzero": 0
+      },
+      {
+        "k": 4,
+        "n_seeds": 12,
+        "max_err": 1.1920928955078125e-07,
+        "mean_err": 8.444e-08,
+        "n_nonzero": 11
+      },
+      {
+        "k": 8,
+        "n_seeds": 12,
+        "max_err": 2.384185791015625e-07,
+        "mean_err": 9.6237e-08,
+        "n_nonzero": 12
+      }
+    ],
+    "real_k": 8,
+    "k2_all_zero": true,
+    "real_k_all_nonzero": true
+  },
+  "autoregressive": {
+    "n_conditions": 9,
+    "config_schema": "(k, E, layers, steps)",
+    "real_k_over_E_pct": 6.25,
+    "criteria_fix": "**口径错误已被修正**：第一版固定 E=16，k=8 时 k/E=50%，与真实目标 6.25% 不同；未归一化 top-k 权重和的量级因此完全不同，结论方向会反过来。本版 configs 显式给 E，按真实比例复测",
+    "ours_token_identical_all": true,
+    "nofnorm_real_pct": 25.69,
+    "nofnorm_small_pct": 94.44,
+    "direction_reverses_with_ratio": true,
+    "nofnorm_first_drift_step0_real": 6,
+    "bf16cast_token_identical_all": true,
+    "bf16cast_activation_drift_count": 4
+  },
+  "claim_correction": {
+    "verdict": "overturned",
+    "n_contract_blindspots_total": 4,
+    "correct_reading": "`E+1` 的第 E 类在 expert_hit 里被 continue 跳过，是配合 `@use_experts_implementation` 的 **mask padding 占位类**（top_k_index 被 pad 到固定长度时用 E 表示无效位），**不是共享专家**。真实 Qwen3-MoE 这条线根本没有共享专家；共享专家是 Qwen2-MoE / DeepSeek-MoE 等其它架构的特性。",
+    "shared_branch_applies_to_real_target": false
+  },
+  "real_shape": {
+    "n_expert_entries": 6144,
+    "n_moe_layers": 48,
+    "per_expert_mib": 9.0,
+    "expert_only_gib": 54.0,
+    "dense_gib": 1.183,
+    "total_size_gib": 55.183,
+    "size_account_matches": true,
+    "n_integrity_errors": 0,
+    "cross_shard_pct_same": 0.0,
+    "cross_shard_pct_forced": 100.0,
+    "weight_bytes_read": 0,
+    "weight_bytes_written": 0,
+    "physical_files_kib": 22.9,
+    "category": "(c) header-only 结构压测"
+  },
+  "new_findings": [
+    "**R7 把 E+1 解释成共享专家是错的**：真实 Qwen3-MoE 无 shared_expert，第 E 类是 mask padding 占位类（L237-238 continue）。R6 的 shared 分支不适用于真实目标模型 —— 第四次真实契约盲区",
+    "**k=2 缩尺掩盖累加顺序差异**：k=2 时 0/12 非零（两项加法可交换），k=8（真实目标模型）12/12 非零、量级 ~1e-7；但多层自回归下该差异**没有造成 token 分岔**",
+    "**单步 argmax 100% 一致是假象**：关掉 norm_topk_prob 在真实 k/E=6.25% 下 6/6 组激活集合第 0 步就翻转、token 一致率仅 25.69%；缩尺 k/E=25% 时却是 94.44% —— **结论方向随比例反转**，必须按真实比例且多层自回归才看得出来",
+    "**BF16 回退会改激活轨迹但未必改 token**：部分条件下第 0/1 步激活集合已漂移、token 全一致 → 前面所有基于 fp32 路由权重的激活轨迹/缓存局部性结论都要加 dtype 口径限定",
+    "R8 只对齐了 norm_topk_prob=True 且一路 float32 的分支；真实是开关 + `.to(router_logits.dtype)` BF16 回退",
+    "真实形状 header-only 压测：6144 条目 / 专家 54.0 GiB / 含 dense 55.183 GiB / 零权重字节读写；同片与故意跨片两种布局都算对、total_size 对账一致、完整性错误 0"
+  ],
+  "gpu_tested": false,
+  "real_large_model_loaded": false,
+  "real_checkpoint_loaded": false,
+  "weights_downloaded": false,
+  "default_path_changed": false,
+  "kernels_wired_into_runtime": false,
+  "weights_directly_usable": false,
+  "category": "(c) 合成权重离线观测 + (b) 公开源码静态核对"
+}

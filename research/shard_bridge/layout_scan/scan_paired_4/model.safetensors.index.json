@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "total_size": 76640
+  },
+  "weight_map": {
+    "model.layers.0.mlp.experts.gate_up_proj": "model-00001-of-00004.safetensors",
+    "model.layers.0.mlp.experts.down_proj": "model-00001-of-00004.safetensors",
+    "model.layers.4.mlp.experts.gate_up_proj": "model-00001-of-00004.safetensors",
+    "model.layers.4.mlp.experts.down_proj": "model-00001-of-00004.safetensors",
+    "model.layers.0.mlp.gate.weight": "model-00002-of-00004.safetensors",
+    "model.layers.0.input_layernorm.weight": "model-00002-of-00004.safetensors",
+    "model.layers.4.mlp.gate.weight": "model-00002-of-00004.safetensors",
+    "model.layers.4.input_layernorm.weight": "model-00002-of-00004.safetensors",
+    "model.layers.2.mlp.experts.gate_up_proj": "model-00003-of-00004.safetensors",
+    "model.layers.2.mlp.experts.down_proj": "model-00003-of-00004.safetensors",
+    "model.embed_tokens.weight": "model-00003-of-00004.safetensors",
+    "model.lm_head.weight": "model-00003-of-00004.safetensors",
+    "model.layers.2.mlp.gate.weight": "model-00004-of-00004.safetensors",
+    "model.layers.2.input_layernorm.weight": "model-00004-of-00004.safetensors"
+  }
+}
