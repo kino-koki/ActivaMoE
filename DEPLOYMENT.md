@@ -1623,3 +1623,56 @@ lm_head 独立、causal mask、DynamicCache。前面所有 token / 轨迹 /
 **结论**：真实 config、上下文、量化格式、model 级边界，CPU 侧能
 静态核对的都核对完了。真实权重端到端仍没做；在那之前保持 0.1α
 试验口径，不写「可用」「超越」。
+
+---
+
+# 第二十一轮（0.1α 收口）：结构完整 decoder 参考链路 + 量化 5 步转换器
+
+> 版本仍 **0.1α**（`0.1a0`）。**默认推理路径未改、没有 GPU 实测、
+> 没有下载或加载任何真实大模型权重、无 tokenizer**。一键复现
+> `python research/run_phase14.py`；施工图见
+> [research/GPU_MIGRATION.md](research/GPU_MIGRATION.md)。
+
+**首次跑通结构完整的合成参考链路**：`Qwen3MoeSpec` 落地 R13 核对
+过的 **34 字段**（`head_dim` 显式 128、**拒绝** `getattr` 兜底 64、
+5 处默认值陷阱护栏、tie=false）；`FullDecoder` 按真实
+L331-350 / L496 / L587 / L639 接进 input_ln → q/k/v/o_proj +
+per-head qk_norm + split-half RoPE + GQA + causal mask + KV cache
+增量 → residual → post_ln → 真实 router + 激活专家 → residual →
+**学出来的** final norm → **独立** lm_head → logits_to_keep。
+
+**独立参考防同错**：`pure_python_decode_step` 逐元素纯 Python、
+不调用任何 numpy 内核、不复用 `hf_rope`/`rmsnorm`/`softmax_topk`/
+`fused_swiglu_ffn`，与向量化路径 maxerr **1.43e-6 ~ 3.10e-6**。
+R5 的「两个同错实现互验」被方法论挡住。
+
+**核心主张在完整结构下仍成立**：只算 top-k 专家 vs 全量 E 个专家
+maxerr **0.00e+00**、KV cache 增量 vs 每步重算 prefix maxerr
+**7.15e-7 ~ 1.91e-6**，3/3 seed 逐 token 全一致。但结构简化影响
+被量化：`ones` final norm **83.33%**、tied head **0.0%**、
+**R5 交错式 RoPE 33.33%** —— R12 的内核 bug 在完整链路里确实改输出。
+I/O 账口径改定：每步 **17 类 dense 组件全参与且常驻**，expert 只读
+k/E；R10 的 6.25% 只是 expert 权重占比。
+
+**量化 5 步转换器可执行**：`awq_to_internal` / `internal_to_awq` /
+`mlx_to_internal`。**AWQ group 对齐 128→128 可 byte-level 无损**
+（相对 L2 0.143822 与原始同值、round-trip 同值）；跨 group 128→32
+升到 **0.200838**；MLX 因 1D flatten group vs 自研 2D 按列分组
+**轴不同必有损**（**0.16519**）；漏 AWQ order 逆重排爆到
+**1.234716**。
+
+**CPU 侧静态核对到此收口**：真实 config 三方对账、建模源码语义逐行
+核对、结构完整合成参考链路、量化格式契约与转换器都已完成。剩余
+三项 —— 真实权重下载（直连 403）、真实 tokenizer、真实 GPU 实测 ——
+都不是本沙盒能静态补齐的。
+
+**边界**：权重全部合成小尺寸、fp32 主算；无 tokenizer / 无真实
+checkpoint / 无 GPU；这是结构参考实现**不是真实语言模型**，token
+序列不是质量证据；AWQ/MLX 打包是重建模拟、非内核复现；
+`weights_directly_usable` 仍 **False**。
+
+回归：复现自检 **138/138**、产品 70/70、主框架 52/52、单进程 48/48、
+量化三后端各 48/48、池 2w/3w 各 24/24。
+
+**结论**：再往下不是「继续核对」，而是换工具 —— 真实权重、
+tokenizer、GPU。在那之前保持 0.1α 试验口径，不写「可用」「超越」。

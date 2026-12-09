@@ -24,6 +24,12 @@ from .offsets import (parse_safetensors_header, build_expert_offset_table,
 from .naming import (CONVENTIONS, SEMANTIC_GAP, detect_convention,
                      parse_named_offsets, parse_fused_offsets,
                      compatibility_report, naming_report, read_header)
+from .full_decoder import (Qwen3MoeSpec, small_spec, FullDecoder,
+                           pure_python_decode_step,
+                           structural_closure_probe,
+                           awq_to_internal, internal_to_awq,
+                           mlx_to_internal, quant_converter_probe,
+                           full_decoder_report)
 from .meta_contract import (SOURCES as META_CONTRACT_SOURCES,
                             CONFIG_SNAPSHOT_A, CONFIG_SNAPSHOT_B,
                             CONFIG_CLASS_DEFAULTS, SOURCE_EXCERPT as

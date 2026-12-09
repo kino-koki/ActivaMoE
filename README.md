@@ -88,6 +88,19 @@
 > 张量名上全不同，误读相对 L2 爆到 **1.21 / 0.73** —— 量化闭环
 > **不能直读真实量化权重**。所有 token 结论都建立在合成 head +
 > ones final norm 上。
+> 第十四轮（**收口轮**）首次跑通**结构完整的合成参考链路**：
+> `Qwen3MoeSpec`（34 字段、`head_dim` 显式 128 并拒绝兜底 64）+
+> `FullDecoder`（attention / GQA / per-head qk_norm / split-half
+> RoPE / causal mask / KV cache / 学出来的 final norm / 独立
+> lm_head 全在）。**核心主张在完整结构下仍成立**：激活专家 vs
+> 全量 maxerr **0**、cache vs 重算 **~1e-6**、3/3 逐 token 一致；
+> 纯 Python 独立参考 maxerr **~1e-6**，挡住「同错互验」。
+> 但 **R12 的 RoPE bug 在完整链路里确实改输出**（交错式 token
+> 一致率 **33.33%**），tied head **0%**。量化 5 步转换器可执行：
+> **AWQ group 对齐 128→128 无损**（0.143822）、MLX 轴不同
+> **必有损**（0.16519）、漏 order 逆重排 **1.234716**。
+> **CPU 侧静态核对到此收口**：再往下需要真实权重（直连 403）、
+> 真实 tokenizer、真实 GPU，不是继续堆核对能解决的。
 > **CPU 侧已收口**，剩余仅 P4/P5 硬件与真实权重端到端对接门槛。
 
 ## 解决什么问题

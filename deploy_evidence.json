@@ -1864,5 +1864,126 @@
     "weights_downloaded": false,
     "production_ready": false,
     "p5_status": "内核（RoPE 已证伪）+ 合成链路 + 源码契约 + P4接口化 + 鲁棒性复验 + 多分片修复 + 真实计算图语义 + Attention/RoPE 契约 + HF 语义闭环 + 元数据核对 + 量化打包契约证伪；真实权重端到端仍没做"
+  },
+  "round22_full_decoder_closing": {
+    "trigger": "继续完善：结构完整 decoder 参考链路 + 量化 5 步转换器（收口轮）",
+    "version_unchanged": "0.1α (0.1a0)",
+    "default_path_behavior_unchanged": true,
+    "closing_round": true,
+    "new_modules": [
+      "activamoe/full_decoder.py",
+      "research/run_phase14.py",
+      "research/full_decoder/full_decoder_report.json"
+    ],
+    "no_new_mechanism": true,
+    "spec": {
+      "n_fields": 34,
+      "head_dim_explicit": 128,
+      "head_dim_fallback_rejected": 64,
+      "trap_checks_n": 5,
+      "tie_word_embeddings": false,
+      "num_key_value_groups": 8,
+      "n_moe_layers": 48,
+      "n_dense_mlp_layers": 0
+    },
+    "structural_closure": {
+      "components": [
+        "input_ln",
+        "q/k/v/o_proj",
+        "per-head qk_norm",
+        "split-half RoPE",
+        "GQA repeat_kv",
+        "causal mask",
+        "scaling",
+        "softmax",
+        "KV cache 增量",
+        "post_ln",
+        "真实 router",
+        "激活专家 SwiGLU",
+        "2×residual",
+        "learned final norm",
+        "independent lm_head",
+        "logits_to_keep"
+      ],
+      "small_spec": {
+        "d": 32,
+        "H": 4,
+        "Hkv": 1,
+        "hd": 8,
+        "L": 2,
+        "E": 8,
+        "k": 2,
+        "ff": 16,
+        "V": 24
+      },
+      "independent_pure_python": {
+        "method": "逐元素纯 Python，不调用 numpy 内核、不复用 hf_rope/rmsnorm/softmax_topk/fused_swiglu_ffn",
+        "maxerr_range": [
+          1.43e-06,
+          3.1e-06
+        ],
+        "meaning": "从方法论挡住 R5 的两个同错实现互验"
+      },
+      "active_vs_all_experts_maxerr": 0.0,
+      "cache_vs_recompute_maxerr_range": [
+        7.15e-07,
+        1.91e-06
+      ],
+      "all_tokens_identical": "3/3 seed 两组对照全一致",
+      "simplification_impact": {
+        "ones_final_norm_token_agree_pct": 83.33,
+        "tied_head_token_agree_pct": 0.0,
+        "legacy_interleaved_rope_token_agree_pct": 33.33,
+        "meaning": "R12 的 RoPE 内核 bug 在完整链路里确实改输出"
+      },
+      "io_account": "17 类 dense 组件每步全参与且常驻；expert 只读 k×L=4（比 E×L=16 少 75%）；R10 的 6.25% 只是 expert 权重占比"
+    },
+    "quant_converter": {
+      "functions": [
+        "awq_to_internal",
+        "internal_to_awq",
+        "mlx_to_internal"
+      ],
+      "n_conditions": 6,
+      "awq_original_rel_l2": 0.143822,
+      "awq_to_internal_same_group_rel_l2": 0.143822,
+      "awq_roundtrip_back_rel_l2": 0.143822,
+      "awq_to_internal_cross_group_rel_l2": 0.200838,
+      "mlx_original_rel_l2": 0.089333,
+      "mlx_to_internal_rel_l2": 0.16519,
+      "misread_no_order_inverse_rel_l2": 1.234716,
+      "verdict": "AWQ group 对齐可 byte-level 无损；跨 group 与 MLX （1D flatten vs 2D column group 轴不同）必有损；漏 AWQ_REVERSE_ORDER 逆重排即完全读错",
+      "honesty": "AWQ/MLX 打包仍是按公开契约重建的模拟，非内核复现"
+    },
+    "why_cpu_side_ends_here": [
+      "真实 config 34 字段已三方对账并落地 Spec",
+      "建模源码 MoE/router/attention/RoPE/RMSNorm/KV/mask/norm/head 语义已逐行核对",
+      "结构完整合成参考链路已跑通并用纯 Python 独立参考对拍",
+      "量化格式契约已核对且转换器可执行",
+      "剩余：真实权重下载（403）/ 真实 tokenizer / 真实 GPU 实测，三者都不是本沙盒能静态补齐的"
+    ],
+    "claim_ledger_appended": [
+      "C32 完整结构下核心主张仍成立",
+      "C33 独立参考方法论加固",
+      "C34 结构简化影响已量化",
+      "C35 I/O 账口径改定",
+      "C36 量化 5 步可执行且分无损/有损"
+    ],
+    "selfcheck": {
+      "verify_all": "138/138",
+      "product": "70/70",
+      "framework": "52/52",
+      "single": "48/48",
+      "quant_three_backends": "48/48 each",
+      "pool_2w": "24/24",
+      "pool_3w": "24/24"
+    },
+    "gpu_tested": false,
+    "real_large_model_loaded": false,
+    "real_checkpoint_loaded": false,
+    "weights_downloaded": false,
+    "no_tokenizer": true,
+    "production_ready": false,
+    "p5_status": "CPU 侧静态核对收口：内核（RoPE 已证伪）+ 合成链路 + 源码契约 + P4接口化 + 鲁棒性复验 + 多分片修复 + 真实计算图语义 + Attention/RoPE 契约 + HF 语义闭环 + 元数据核对 + 量化打包契约证伪 + 结构完整 decoder 参考链路 + 量化 5 步转换器；真实权重端到端仍没做"
   }
 }

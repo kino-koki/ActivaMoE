@@ -1,0 +1,78 @@
+{
+  "round": 14,
+  "closing_round": true,
+  "focus": "结构完整的 decoder 参考链路 + 纯 Python 独立参考 + 量化 5 步转换器（CPU 侧静态核对收口）",
+  "no_new_mechanism": true,
+  "spec": {
+    "n_fields": 34,
+    "head_dim_explicit": 128,
+    "head_dim_fallback_rejected": 64,
+    "trap_checks_n": 5,
+    "tie_word_embeddings": false,
+    "num_key_value_groups": 8,
+    "n_moe_layers": 48,
+    "n_dense_mlp_layers": 0
+  },
+  "structural_closure": {
+    "n_conditions": 3,
+    "max_independent_pure_python_err": 3.0994415283203125e-06,
+    "max_active_vs_all_experts_err": 0.0,
+    "max_cache_vs_recompute_err": 1.9073486328125e-06,
+    "all_tokens_identical_vs_all_experts": true,
+    "all_tokens_identical_vs_recompute": true,
+    "mean_ones_final_norm_token_agree_pct": 83.33,
+    "mean_tied_head_token_agree_pct": 0.0,
+    "mean_legacy_rope_token_agree_pct": 33.33,
+    "dense_components_per_step": 17,
+    "expert_reduction_pct": 75.0
+  },
+  "quant_converter": {
+    "n_conditions": 6,
+    "verdicts": {
+      "awq_same_group_is_lossless": true,
+      "awq_cross_group_is_lossy": true,
+      "mlx_is_lossy": true
+    },
+    "mean_rel_l2": {
+      "awq_original": 0.143822,
+      "awq_to_internal_same_group": 0.143822,
+      "awq_to_internal_cross_group": 0.200838,
+      "awq_roundtrip_back": 0.143822,
+      "mlx_original": 0.089333,
+      "mlx_to_internal": 0.16519,
+      "misread_no_order_inverse": 1.234716
+    },
+    "misread_no_order_inverse": 1.234716
+  },
+  "new_findings": [
+    "首次跑通**结构完整**的 decoder 参考链路（attention/GQA/qk_norm/split-half RoPE/causal mask/KV cache/final norm/lm_head/logits_to_keep 全在），补齐前十三轮最大缺口",
+    "独立参考改为**逐元素纯 Python**、不复用任何 numpy 内核，从方法论上挡住 R5 的「两个同错实现互验」",
+    "核心主张在完整 decoder 下仍成立：激活专家 vs 全量专家、KV cache 增量 vs 重算 prefix 都逐 token 一致",
+    "但 I/O 账口径改定：dense 组件每步全参与且常驻，expert 只读 k/E；R10 的 6.25% 是 expert 权重占比",
+    "量化 5 步转换器可执行：AWQ group 对齐可**无损**、跨 group 与 MLX（轴不同）**必有损**；漏 order 逆重排即读错",
+    "CPU 侧静态核对 + 结构参考实现到此收口；剩余项全部需要真实 checkpoint / tokenizer / GPU，本沙盒不具备"
+  ],
+  "why_cpu_side_ends_here": [
+    "真实 config（34 字段）已三方对账并落地为 Spec 对象",
+    "真实建模源码的 MoE / router / attention / RoPE / RMSNorm / KV / causal mask / final norm / lm_head 语义已逐行核对",
+    "结构完整的合成参考链路已跑通并用纯 Python 独立参考对拍",
+    "量化格式契约已核对并给出可执行转换器与无损/有损边界",
+    "剩余：真实权重下载（huggingface.co 直连 403）、真实 tokenizer 文件、真实 GPU 上的 kernel/带宽/时延实测 —— 三者都不是本沙盒能静态补齐的"
+  ],
+  "claim_ledger_appended": [
+    "C32",
+    "C33",
+    "C34",
+    "C35",
+    "C36"
+  ],
+  "gpu_tested": false,
+  "real_large_model_loaded": false,
+  "real_checkpoint_loaded": false,
+  "weights_downloaded": false,
+  "no_tokenizer": true,
+  "default_path_changed": false,
+  "kernels_wired_into_runtime": false,
+  "weights_directly_usable": false,
+  "category": "(c) 结构完整的合成权重离线链路 + 格式转换对拍"
+}

@@ -105,3 +105,36 @@ R11 E+1 误读）。本轮仍**完全未 GPU 实测、未下载或加载真实�
 **本轮仍完全未 GPU 实测、未下载或加载真实大模型权重**；config 快照是
 公开页面收录文本（非 curl 原始文件），源码只提交关键行摘录；量化
 对拍的 AWQ/MLX 打包是按公开契约**重建的模拟**，不是其内核复现。
+
+
+---
+
+## 第十四轮追加（收口轮：结构完整链路 + 量化转换器）
+
+> 本节独立追加，不改写上表历史结论的状态计数。
+
+| 编号 | 结论 | 状态 | 依据 |
+|---|---|---|---|
+| C32 | 「只加载激活专家、不改输出」只在「MoE block + 合成 head」的简化链路上验过 | ✅ **已在完整 decoder 下复核成立** | 补上 attention / GQA / per-head qk_norm / split-half RoPE / causal mask / KV cache / 学出来的 final norm / 独立 lm_head / logits_to_keep 后：激活专家 vs 全量专家 maxerr **0.0e+00**、KV cache 增量 vs 每步重算 prefix maxerr **1.9e-06**，3/3 seed 逐 token 全一致 |
+| C33 | 「独立参考对拍全过」足以证明实现正确 | ✅ **方法论已加固** | 新增 `pure_python_decode_step`：逐元素纯 Python、不调用任何 numpy 内核、不复用 `hf_rope`/`rmsnorm`/`softmax_topk`/`fused_swiglu_ffn`，与向量化路径 maxerr **3.1e-06**（仅 fp32 向量化 vs Python 双精度舍入）。R5「两个同错实现互验」被结构性挡住 |
+| C34 | 前面 token 结论可外推到真实结构 | 🔶 **需限定（已量化）** | 把学出来的 final norm 换成 `ones` → token 一致率 **83.33%**；把独立 lm_head 换成 tied → **0.0%**；把 split-half RoPE 换成 R5 交错式 → **33.33%**。R12 的内核 bug 在完整链路里**确实改输出**，不是纸面差异 |
+| C35 | I/O 账里「只读 k/E」等价于「整机只读 k/E」 | 📐 **口径改定** | 完整链路每步 **17 类 dense 组件全部参与且常驻**，expert 只读 k×L=4（比全量 E×L=16 少 **75.0%**）。R10 的 6.25% 只是 **expert 权重占比**，与 R12/R13 完整常驻账闭环对上 |
+| C36 | 接真实量化权重「必须 5 步」只是清单 | ✅ **已可执行，且分出无损/有损** | `awq_to_internal` / `internal_to_awq` / `mlx_to_internal` 覆盖张量名映射、容器解包、AWQ order 逆重排、公式转换、shape 重排。**AWQ group 对齐 128→128 可 byte-level 无损**（相对 L2 与原始同为 **0.143822**，逆向 round-trip 同值）；跨 group 128→32 升到 **0.200838**；MLX 因 1D flatten group vs 自研 2D 按列分组**轴不同必须有损**（**0.16519**）；漏第 ③ 步 order 逆重排爆到 **1.234716** |
+
+**权威 Spec**：`Qwen3MoeSpec` 落地 R13 核对过的 **34 字段**，
+`head_dim` 显式 **128** 并**拒绝** `getattr` 兜底
+64；5 处默认值陷阱护栏；
+`tie_word_embeddings=False` → lm_head 独立；
+`num_key_value_groups=8`；
+MoE 层 48 / dense MLP 层 0。
+
+**CPU 侧到此收口**：真实 config 已三方对账、建模源码语义已逐行核对、
+结构完整合成参考链路已跑通并用纯 Python 独立参考对拍、量化格式契约
+已核对且转换器可执行。剩余三项 —— 真实权重下载（huggingface.co 直连
+403）、真实 tokenizer 文件、真实 GPU 上的 kernel/带宽/时延实测 ——
+**都不是本沙盒能静态补齐的**，继续堆静态核对只会灌水。
+
+**本轮仍完全未 GPU 实测、未下载或加载真实大模型权重、无 tokenizer**；
+权重全部合成小尺寸、fp32 主算（BF16 全局回退见 R12/R13）；
+AWQ/MLX 打包仍是按公开契约**重建的模拟**、非内核复现；
+默认推理路径未改、`weights_directly_usable` 仍 False。

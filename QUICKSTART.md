@@ -227,7 +227,8 @@ python research/run_phase10.py      # 第十轮：多分片契约修复 + 真实
 python research/run_phase11.py      # 第十一轮：真实计算图语义对齐 + 真实形状偏移表压测
 python research/run_phase12.py      # 第十二轮：Attention/RoPE 契约 + 完整常驻账 + HF 语义闭环
 python research/run_phase13.py      # 第十三轮：config 逐字段核对 + 上下文口径 + 量化打包契约
-python research/verify_all.py       # 128 项口径 + 同源 + 往返 + 接入层 + 内核 + 链路 + 契约 + 融合 + 鲁棒性 + 分片 + 语义 + attn + 元数据自检
+python research/run_phase14.py      # 第十四轮（收口轮）：结构完整 decoder 链路 + 量化 5 步转换器
+python research/verify_all.py       # 138 项口径 + 同源 + 往返 + 接入层 + 内核 + 链路 + 契约 + 融合 + 鲁棒性 + 分片 + 语义 + attn + 元数据 + 完整结构自检
 ```
 
 一页索引见 `research/repro_index.md`；**跨硬件门槛的施工图**见
@@ -259,7 +260,11 @@ dtype 口径限定。第十二轮**推翻了 R5 的 RoPE 内核结论**（旧实
 （18 一致 / 0 错 / 1 快照分歧 / 15 漏登记 / 5 处默认值陷阱），
 并证伪「自研 int4 可直读真实量化权重」；上下文下限必须带口径
 （32K 9.246 / 40960 9.996 / 128K 18.246 GiB）。引用历史数字前
-务必查 `research/claim_ledger.md`。详见 `research/借鉴引入.md`。
+务必查 `research/claim_ledger.md`。第十四轮是**收口轮**：首次跑通
+结构完整 decoder 参考链路（attention/KV/RoPE/final norm/lm_head 全在），
+核心主张「只加载激活专家不改输出」在完整结构下仍成立；量化 5 步
+转换器可执行。它是**合成小尺寸权重的参考实现，不是真实语言模型**，
+无 tokenizer / 无真实权重 / 无 GPU。详见 `research/借鉴引入.md`。
 
 ## 5b. 压测与产品自检
 

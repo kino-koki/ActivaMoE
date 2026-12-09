@@ -1,0 +1,358 @@
+{
+  "spec": {
+    "source_level": "公开页面收录文本（R13 三方对账：18 一致 / 0 错 / 1 快照分歧 / 15 漏登记）；非本沙盒 curl 原始文件",
+    "n_fields": 34,
+    "fields": {
+      "architectures": [
+        "Qwen3MoeForCausalLM"
+      ],
+      "attention_bias": false,
+      "attention_dropout": 0.0,
+      "bos_token_id": 151643,
+      "decoder_sparse_step": 1,
+      "eos_token_id": 151645,
+      "head_dim": 128,
+      "hidden_act": "silu",
+      "hidden_size": 2048,
+      "initializer_range": 0.02,
+      "intermediate_size": 8192,
+      "max_position_embeddings": 40960,
+      "max_window_layers": 48,
+      "mlp_only_layers": [],
+      "model_type": "qwen3_moe",
+      "moe_intermediate_size": 768,
+      "norm_topk_prob": true,
+      "num_attention_heads": 32,
+      "num_experts": 128,
+      "num_experts_per_tok": 8,
+      "num_hidden_layers": 48,
+      "num_key_value_heads": 4,
+      "output_router_logits": false,
+      "rms_norm_eps": 1e-06,
+      "rope_scaling": null,
+      "rope_theta": 1000000.0,
+      "router_aux_loss_coef": 0.001,
+      "sliding_window": null,
+      "tie_word_embeddings": false,
+      "torch_dtype": "bfloat16",
+      "transformers_version": "4.51.0",
+      "use_cache": true,
+      "use_sliding_window": false,
+      "vocab_size": 151936
+    },
+    "head_dim_explicit": 128,
+    "head_dim_getattr_fallback": 64,
+    "trap_checks": [
+      {
+        "field": "num_hidden_layers",
+        "class_default": 24,
+        "spec_value": 48,
+        "would_be_wrong_if_copied": true
+      },
+      {
+        "field": "norm_topk_prob",
+        "class_default": false,
+        "spec_value": true,
+        "would_be_wrong_if_copied": true
+      },
+      {
+        "field": "max_position_embeddings",
+        "class_default": 32768,
+        "spec_value": 40960,
+        "would_be_wrong_if_copied": true
+      },
+      {
+        "field": "sliding_window",
+        "class_default": 4096,
+        "spec_value": null,
+        "would_be_wrong_if_copied": true
+      },
+      {
+        "field": "rope_parameters / rope_theta",
+        "class_default": "rope_parameters=None (新字段)",
+        "spec_value": "rope_theta=1e6, rope_scaling=null (旧字段)",
+        "would_be_wrong_if_copied": true
+      }
+    ],
+    "num_key_value_groups": 8,
+    "scaling": 0.08838834764831845,
+    "n_moe_layers": 48,
+    "n_dense_mlp_layers": 0,
+    "tie_word_embeddings": false,
+    "rope_theta": 1000000.0,
+    "max_position_embeddings": 40960,
+    "note": "R13：两份快照 intermediate_size 分歧 8192/6144，本对象取快照 A；step=1 → 0 个 dense MLP 层，该字段不产生参数"
+  },
+  "structural_closure": {
+    "spec": {
+      "d": 32,
+      "H": 4,
+      "Hkv": 1,
+      "head_dim": 8,
+      "L": 2,
+      "E": 8,
+      "k": 2,
+      "ff": 16,
+      "V": 24,
+      "rms_norm_eps": 1e-06,
+      "norm_topk_prob": true,
+      "decoder_sparse_step": 1,
+      "mlp_only_layers": [],
+      "tie_word_embeddings": false,
+      "rope_theta": 1000000.0,
+      "max_position_embeddings": 40960,
+      "use_cache": true,
+      "sliding_window": null,
+      "num_key_value_groups": 4,
+      "scaling": 0.3535533905932738,
+      "n_moe_layers": 2,
+      "structural_switches_kept": [
+        "qk_norm per-head",
+        "split-half RoPE",
+        "GQA repeat_kv",
+        "causal mask",
+        "KV cache 增量",
+        "input/post layernorm",
+        "learned final norm",
+        "independent lm_head (tie=false)",
+        "logits_to_keep",
+        "residual ×2",
+        "real HF router",
+        "active-expert-only MoE"
+      ]
+    },
+    "seeds": [
+      1,
+      2,
+      3
+    ],
+    "prompt": [
+      1,
+      5,
+      9
+    ],
+    "n_new": 3,
+    "n_conditions": 3,
+    "rows": [
+      {
+        "seed": 1,
+        "independent_pure_python_maxerr": 1.430511474609375e-06,
+        "active_vs_all_experts_maxerr": 0.0,
+        "cache_vs_recompute_maxerr": 1.430511474609375e-06,
+        "tokens_identical_vs_recompute": true,
+        "tokens_identical_vs_all_experts": true,
+        "ones_final_norm_token_agree_pct": 50.0,
+        "tied_head_token_agree_pct": 0.0,
+        "legacy_rope_token_agree_pct": 25.0,
+        "expert_reads_per_step": 4,
+        "expert_reads_all_experts": 16,
+        "dense_components_per_step": 17,
+        "expert_reduction_pct": 75.0
+      },
+      {
+        "seed": 2,
+        "independent_pure_python_maxerr": 1.5497207641601562e-06,
+        "active_vs_all_experts_maxerr": 0.0,
+        "cache_vs_recompute_maxerr": 1.9073486328125e-06,
+        "tokens_identical_vs_recompute": true,
+        "tokens_identical_vs_all_experts": true,
+        "ones_final_norm_token_agree_pct": 100.0,
+        "tied_head_token_agree_pct": 0.0,
+        "legacy_rope_token_agree_pct": 75.0,
+        "expert_reads_per_step": 4,
+        "expert_reads_all_experts": 16,
+        "dense_components_per_step": 17,
+        "expert_reduction_pct": 75.0
+      },
+      {
+        "seed": 3,
+        "independent_pure_python_maxerr": 3.0994415283203125e-06,
+        "active_vs_all_experts_maxerr": 0.0,
+        "cache_vs_recompute_maxerr": 7.152557373046875e-07,
+        "tokens_identical_vs_recompute": true,
+        "tokens_identical_vs_all_experts": true,
+        "ones_final_norm_token_agree_pct": 100.0,
+        "tied_head_token_agree_pct": 0.0,
+        "legacy_rope_token_agree_pct": 0.0,
+        "expert_reads_per_step": 4,
+        "expert_reads_all_experts": 16,
+        "dense_components_per_step": 17,
+        "expert_reduction_pct": 75.0
+      }
+    ],
+    "max_independent_pure_python_err": 3.0994415283203125e-06,
+    "max_active_vs_all_experts_err": 0.0,
+    "max_cache_vs_recompute_err": 1.9073486328125e-06,
+    "all_tokens_identical_vs_all_experts": true,
+    "all_tokens_identical_vs_recompute": true,
+    "mean_ones_final_norm_token_agree_pct": 83.33,
+    "mean_tied_head_token_agree_pct": 0.0,
+    "mean_legacy_rope_token_agree_pct": 33.33,
+    "findings": [
+      "**结构完整链路首次跑通**：input_ln → q/k/v/o_proj + per-head qk_norm + split-half RoPE + GQA + causal mask + KV cache → residual → post_ln → 真实 router + 激活专家 SwiGLU → residual → **学出来的** final_norm → **独立** lm_head → logits_to_keep。前面十三轮的链路全都没有 attention/KV/RoPE/final_norm/lm_head。",
+      "**独立参考防同错**：`pure_python_decode_step` 逐元素纯 Python、不复用任何 numpy 内核，与向量化路径 maxerr 3.10e-06 —— R5 的「两个同错实现互验」在这里被方法论挡住。",
+      "**核心主张在完整 decoder 下仍成立**：只算 top-k 专家 vs 算全部 E 个专家（非 top-k 权重 0）maxerr 0.00e+00、逐 token 全一致；KV cache 增量 vs 每步重算 prefix maxerr 1.91e-06、逐 token 全一致。",
+      "**但 I/O 账口径必须改**：每步 dense 组件 17 类**全部参与且常驻**， expert 只读 k×L=4 个（比全量 E×L=16 少 75.0%）。R10 的 6.25% 是**expert 权重占比**，不是整机显存占比 —— 与 R12/R13 的完整常驻账闭环对上。",
+      "**R13 说的「合成链路简化」影响被量化**：把学出来的 final norm 换成 `ones`、把独立 lm_head 换成 tied，token 一致率分别降到 83.33% / 0.0% —— 前面所有 token 结论只在「合成 head + ones final norm」口径下成立，不外推真实模型。",
+      "**R12 的 RoPE bug 在完整链路里确有后果**：把 split-half 换成 R5 的交错式，token 一致率降到 33.33% —— 不是纸面差异，而是会改输出。小 head_dim 下角度数值不敏感，但配对维度下标错了就会分岔。"
+    ],
+    "category": "(c) 结构完整的合成权重离线链路（小尺寸、fp32 主算）",
+    "gpu_tested": false,
+    "real_checkpoint_loaded": false,
+    "weights_downloaded": false,
+    "default_path_changed": false,
+    "kernels_wired_into_runtime": false,
+    "weights_directly_usable": false
+  },
+  "quant_converter": {
+    "seeds": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6
+    ],
+    "n_conditions": 6,
+    "shape": [
+      256,
+      64
+    ],
+    "rows": [
+      {
+        "seed": 1,
+        "awq_original_rel_l2": 0.14666679501533508,
+        "awq_to_internal_same_group_rel_l2": 0.14666679501533508,
+        "awq_to_internal_cross_group_rel_l2": 0.19773854315280914,
+        "awq_roundtrip_back_rel_l2": 0.14666679501533508,
+        "mlx_original_rel_l2": 0.0898476168513298,
+        "mlx_to_internal_rel_l2": 0.1677960902452469,
+        "misread_no_order_inverse_rel_l2": 1.2361302375793457,
+        "awq_same_group_lossless": true,
+        "awq_cross_group_lossless": false,
+        "mlx_lossless": false
+      },
+      {
+        "seed": 2,
+        "awq_original_rel_l2": 0.14365260303020477,
+        "awq_to_internal_same_group_rel_l2": 0.14365260303020477,
+        "awq_to_internal_cross_group_rel_l2": 0.20472733676433563,
+        "awq_roundtrip_back_rel_l2": 0.14365260303020477,
+        "mlx_original_rel_l2": 0.08972519636154175,
+        "mlx_to_internal_rel_l2": 0.16612060368061066,
+        "misread_no_order_inverse_rel_l2": 1.2296446561813354,
+        "awq_same_group_lossless": true,
+        "awq_cross_group_lossless": false,
+        "mlx_lossless": false
+      },
+      {
+        "seed": 3,
+        "awq_original_rel_l2": 0.14104504883289337,
+        "awq_to_internal_same_group_rel_l2": 0.14104504883289337,
+        "awq_to_internal_cross_group_rel_l2": 0.18812569975852966,
+        "awq_roundtrip_back_rel_l2": 0.14104504883289337,
+        "mlx_original_rel_l2": 0.08844441175460815,
+        "mlx_to_internal_rel_l2": 0.1659737378358841,
+        "misread_no_order_inverse_rel_l2": 1.2311888933181763,
+        "awq_same_group_lossless": true,
+        "awq_cross_group_lossless": false,
+        "mlx_lossless": false
+      },
+      {
+        "seed": 4,
+        "awq_original_rel_l2": 0.1452675610780716,
+        "awq_to_internal_same_group_rel_l2": 0.1452675610780716,
+        "awq_to_internal_cross_group_rel_l2": 0.1869940161705017,
+        "awq_roundtrip_back_rel_l2": 0.1452675610780716,
+        "mlx_original_rel_l2": 0.08873733133077621,
+        "mlx_to_internal_rel_l2": 0.16750659048557281,
+        "misread_no_order_inverse_rel_l2": 1.2356799840927124,
+        "awq_same_group_lossless": true,
+        "awq_cross_group_lossless": false,
+        "mlx_lossless": false
+      },
+      {
+        "seed": 5,
+        "awq_original_rel_l2": 0.13940845429897308,
+        "awq_to_internal_same_group_rel_l2": 0.13940845429897308,
+        "awq_to_internal_cross_group_rel_l2": 0.21657419204711914,
+        "awq_roundtrip_back_rel_l2": 0.13940845429897308,
+        "mlx_original_rel_l2": 0.08913186937570572,
+        "mlx_to_internal_rel_l2": 0.15969257056713104,
+        "misread_no_order_inverse_rel_l2": 1.2330093383789062,
+        "awq_same_group_lossless": true,
+        "awq_cross_group_lossless": false,
+        "mlx_lossless": false
+      },
+      {
+        "seed": 6,
+        "awq_original_rel_l2": 0.1468922346830368,
+        "awq_to_internal_same_group_rel_l2": 0.1468922346830368,
+        "awq_to_internal_cross_group_rel_l2": 0.21086670458316803,
+        "awq_roundtrip_back_rel_l2": 0.1468922346830368,
+        "mlx_original_rel_l2": 0.09011092036962509,
+        "mlx_to_internal_rel_l2": 0.16405177116394043,
+        "misread_no_order_inverse_rel_l2": 1.242641806602478,
+        "awq_same_group_lossless": true,
+        "awq_cross_group_lossless": false,
+        "mlx_lossless": false
+      }
+    ],
+    "mean_rel_l2": {
+      "awq_original": 0.143822,
+      "awq_to_internal_same_group": 0.143822,
+      "awq_to_internal_cross_group": 0.200838,
+      "awq_roundtrip_back": 0.143822,
+      "mlx_original": 0.089333,
+      "mlx_to_internal": 0.16519,
+      "misread_no_order_inverse": 1.234716
+    },
+    "verdicts": {
+      "awq_same_group_is_lossless": true,
+      "awq_cross_group_is_lossy": true,
+      "mlx_is_lossy": true
+    },
+    "findings": [
+      "**R13 列的「5 步」变成可执行转换器**：`awq_to_internal` / `internal_to_awq` / `mlx_to_internal` 覆盖张量名映射、容器解包、AWQ order 逆重排、公式转换、shape 重排。",
+      "**新发现：无损 / 有损边界不是「格式不同就必有损」**。AWQ 与自研都沿 in 轴按列独立分组，且 `(q-z)*s ≡ (q-zero)*scale`（自研 zeros 是 fp32 容器，能装整数 z）—— **group 对齐（128→128）时可 byte-level 无损转换**（相对 L2 与原 AWQ 同为 0.143822），逆向 round-trip 也一致 （0.143822）。",
+      "**但 group 一变就必有损**：128→32 需反量化到 fp32 再重量化，相对 L2 升到 0.200838；MLX 更彻底 —— 它的 scales/biases 是 **1D 按 flatten 连续 64 元素**共享，自研是 **2D 按列**分组，**轴不同**，必须重量化，相对 L2 0.16519。",
+      "**漏掉第 ③ 步（AWQ order 逆重排）的代价**：相对 L2 爆到 1.234716 —— 与 R13 的「完全读错」一致，转换器里这一步不能省。"
+    ],
+    "honesty": "AWQ/MLX 打包仍是 R13 按公开契约**重建的模拟**，不是其内核复现；本转换器验证的是**格式契约与转换路径**，不是真实量化模型的精度。全部权重合成。",
+    "category": "(c) 合成权重上的格式转换对拍",
+    "gpu_tested": false,
+    "real_checkpoint_loaded": false,
+    "weights_downloaded": false,
+    "weights_directly_usable": false
+  },
+  "new_findings": [
+    "首次跑通**结构完整**的 decoder 参考链路（attention/GQA/qk_norm/split-half RoPE/causal mask/KV cache/final norm/lm_head/logits_to_keep 全在），补齐前十三轮最大缺口",
+    "独立参考改为**逐元素纯 Python**、不复用任何 numpy 内核，从方法论上挡住 R5 的「两个同错实现互验」",
+    "核心主张在完整 decoder 下仍成立：激活专家 vs 全量专家、KV cache 增量 vs 重算 prefix 都逐 token 一致",
+    "但 I/O 账口径改定：dense 组件每步全参与且常驻，expert 只读 k/E；R10 的 6.25% 是 expert 权重占比",
+    "量化 5 步转换器可执行：AWQ group 对齐可**无损**、跨 group 与 MLX（轴不同）**必有损**；漏 order 逆重排即读错",
+    "CPU 侧静态核对 + 结构参考实现到此收口；剩余项全部需要真实 checkpoint / tokenizer / GPU，本沙盒不具备"
+  ],
+  "why_cpu_side_ends_here": [
+    "真实 config（34 字段）已三方对账并落地为 Spec 对象",
+    "真实建模源码的 MoE / router / attention / RoPE / RMSNorm / KV / causal mask / final norm / lm_head 语义已逐行核对",
+    "结构完整的合成参考链路已跑通并用纯 Python 独立参考对拍",
+    "量化格式契约已核对并给出可执行转换器与无损/有损边界",
+    "剩余：真实权重下载（huggingface.co 直连 403）、真实 tokenizer 文件、真实 GPU 上的 kernel/带宽/时延实测 —— 三者都不是本沙盒能静态补齐的"
+  ],
+  "honesty": {
+    "weights_all_synthetic": true,
+    "weight_bytes_read": 0,
+    "numerical_main_path": "fp32（BF16 全局回退见 R12/R13）",
+    "no_tokenizer": true,
+    "no_attention_in_default_runtime": true,
+    "reference_implementation_only": true,
+    "gpu_tested": false,
+    "real_large_model_loaded": false,
+    "real_checkpoint_loaded": false,
+    "weights_downloaded": false,
+    "default_path_changed": false,
+    "kernels_wired_into_runtime": false,
+    "weights_directly_usable": false
+  }
+}

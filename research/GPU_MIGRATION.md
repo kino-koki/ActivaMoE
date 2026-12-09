@@ -14,7 +14,7 @@
 | P2 | 加载器抽象在 CPU 上通过一致性测试 | ✅ 已完成 | 偏移表重建：分片逐字节相同、三后端 3/3 |
 | P3 | 命名适配 + 语义 gap 清单 | ✅ 本轮完成 | `research/name_probe/naming_report.json` 4/4 |
 | P4 | 真实权重 + 可用 GPU + 同口径基线系统 | ❌ **未满足** | 需要外部资源 |
-| P5 | 专家前向改为 SwiGLU / 真实量化反量化 / RoPE | ⚠️ **部分推进**：4 个内核（**其中 RoPE 已证伪**）+ 合成链路 + 源码契约 + 融合闭环 + 鲁棒性复验 + 多分片修复 + 真实计算图语义 + Attention/GQA/RoPE 契约 + **量化打包契约（自研 int4 已证伪可直读真实权重）**；**真实权重端到端仍未满足** | `run_phase5/6/7/8/9/10/11/12/13.py`，见下各节 |
+| P5 | 专家前向改为 SwiGLU / 真实量化反量化 / RoPE | ⚠️ **部分推进**：4 个内核（**其中 RoPE 已证伪**）+ 合成链路 + 源码契约 + 融合闭环 + 鲁棒性复验 + 多分片修复 + 真实计算图语义 + Attention/GQA/RoPE 契约 + 量化打包契约 + **结构完整 decoder 参考链路 + 可执行量化转换器**；**真实权重端到端仍未满足** | `run_phase5/6/7/8/9/10/11/12/13/14.py`，见下各节 |
 
 **P4 / P5 是硬门槛**。在它们到位前，任何「GPU 加速比」都是编造。
 尤其注意 `naming.py` 的结论：**能解析出 `(层,专家)` 偏移表 ≠ 能加载
@@ -207,8 +207,9 @@ checkpoint**；真实权重下载仍 403；无 attention / KV / tokenizer /
 **P5 现在准确说法**：内核写对了 + 分立/融合两条合成链路都闭环 +
 真实建模源码契约核对 + P4 已接口化 + 历轮结论跨 seed 复验 +
 多分片正确性 bug 已修 + 真实计算图语义已逐项对齐 + Attention/RoPE 契约
-已核对（并修掉一个内核 bug）+ 元数据逐字段核对 + 量化打包契约证伪；
-**真实权重端到端没做**。
+已核对（并修掉一个内核 bug）+ 元数据逐字段核对 + 量化打包契约证伪 +
+结构完整 decoder 参考链路 + 量化 5 步转换器；
+**CPU 侧静态核对到此收口；真实权重端到端没做**。
 
 ### 第九轮：历轮结论的鲁棒性复验（不新增机制）
 
@@ -588,6 +589,97 @@ tokenizer/RoPE** 的链路上，证明的是「按需加载激活专家不改*�
 权重**、默认推理路径未改、`weights_directly_usable` 仍 **False**。
 `claim_ledger.md` 追加 C27–C31（2 条推翻、2 条需限定/补口径、
 1 条已核对但需补全）。
+
+### 第十四轮（收口轮）：结构完整 decoder 参考链路 + 量化 5 步转换器
+
+前十三轮把真实契约逐块核对了一遍，但所有自回归链路始终是
+「MoE block + RMSNorm + 合成线性 head + `ones` final norm +
+**无 attention / KV / RoPE / tokenizer**」。这轮把散落的静态结论
+收口成**一条能跑的、结构契约完整的合成参考链路**，并回答悬了
+十三轮的问题：补全这些组件后，「只加载激活专家、不改输出」还
+成立吗？
+
+**1. 权威 Spec 落地。** `Qwen3MoeSpec` 把 R13 核对过的真实 config
+**34 字段**变成对象：`head_dim` 显式 **128** 并**拒绝**
+`getattr` 兜底 64（R13 已证那会少 0.844 GiB）；5 处默认值陷阱
+护栏；`tie_word_embeddings=false` → lm_head 独立；
+`num_key_value_groups=8`；MoE 层 48 / dense MLP 层 0。
+`small_spec()` 只缩尺寸（d=32 / H=4 / Hkv=1 / hd=8 / L=2 /
+E=8 / k=2 / ff=16 / V=24），**不删任何结构开关**。
+
+**2. `FullDecoder`：首次结构完整。** 逐层按真实
+`Qwen3MoeDecoderLayer.forward`（L331-350）：
+`input_ln` → q/k/v_proj → **per-head** qk_norm → **split-half
+RoPE**（`hf_rope`）→ GQA `repeat_kv` → causal mask →
+`scaling=head_dim**-0.5` → softmax → o_proj → residual →
+`post_ln` → 真实 router + 激活专家 SwiGLU → residual；
+顶层按 L496 **学出来的** final RMSNorm、L587 **独立** lm_head
+（tie=false）、L639 `logits_to_keep`；含 **KV cache 增量更新**。
+前十三轮的链路全都没有这些。
+
+**3. 独立参考防同错（把 R5 教训变成方法论）。**
+`pure_python_decode_step` 是**逐元素纯 Python**实现：手工矩阵乘、
+手写 split-half 旋转、手写 softmax、手写 SwiGLU，**不调用任何
+numpy 内核、不复用 `hf_rope` / `_rmsnorm` / `softmax_topk` /
+`fused_swiglu_ffn`**。与向量化路径 maxerr **~1.43e-6 ~ 3.10e-6**
+（仅 fp32 向量化 vs Python 双精度舍入）。R5 那种「两个同错实现
+互相验证」在这里被结构性挡住。
+
+**4. 四组对照（3 seed × prompt 3 + 生成 3）。**
+
+| 对照 | 结果 |
+|---|---|
+| 纯 Python 独立参考 vs 向量化 | maxerr **1.43e-6 ~ 3.10e-6** |
+| 只算 top-k 专家 vs 全量 E 个专家（非 top-k 权重 0） | maxerr **0.00e+00**，3/3 逐 token 全一致 |
+| KV cache 增量 vs 每步重算完整 prefix | maxerr **7.15e-7 ~ 1.91e-6**，3/3 逐 token 全一致 |
+| 结构简化：学出来的 final norm → `ones` | token 一致率 **83.33%** |
+| 结构简化：独立 lm_head → tied | token 一致率 **0.0%** |
+| 结构简化：split-half RoPE → R5 交错式 | token 一致率 **33.33%** |
+
+**核心主张在完整 decoder 下仍成立**；但 **R12 的 RoPE 内核 bug
+在完整链路里确实改输出**，不是纸面差异（小 hd 下角度数值不敏感，
+配对维度下标错了就分岔）。同时把 R13 说的「合成链路简化」量化了。
+
+**5. I/O 账口径改定。** 每步 **17 类 dense 组件全部参与且常驻**，
+expert 只读 k×L=4 个（比全量 E×L=16 少 **75%**）。R10 的 6.25%
+是 **expert 权重占比**，不是整机显存占比 —— 与 R12/R13 完整
+常驻账闭环对上。
+
+**6. R13 的「5 步」变成可执行转换器。** `awq_to_internal` /
+`internal_to_awq` / `mlx_to_internal` 覆盖：① 张量名映射
+② 容器解包 ③ AWQ `AWQ_REVERSE_ORDER` 逆重排 ④ 公式转换
+⑤ shape 重排。**新发现：无损/有损边界不是「格式不同就必有损」**：
+
+| 路径 | 相对 L2 | 判定 |
+|---|---:|---|
+| AWQ 原始 | 0.143822 | 基准 |
+| AWQ → 自研（group 对齐 128→128） | **0.143822** | **byte-level 无损** |
+| AWQ → 自研 → AWQ（round-trip） | **0.143822** | 无损 |
+| AWQ → 自研（跨 group 128→32） | 0.200838 | 有损（二次量化） |
+| MLX 原始 | 0.089333 | 基准 |
+| MLX → 自研 | 0.16519 | **必有损**（轴不同） |
+| 漏第 ③ 步 order 逆重排 | **1.234716** | 完全读错 |
+
+原因：AWQ 与自研都沿 in 轴按列独立分组，且 `(q-z)*s ≡
+(q-zero)*scale`（自研 `zeros` 是 fp32 容器，能装整数 z），group
+对齐时只改容器/打包/命名即可无损；MLX 的 scales/biases 是 **1D
+按 flatten 连续 64 元素**共享，自研是 **2D 按列**分组，**轴不同**
+必须反量化到 fp32 再重量化；`w=s·q-β` 对应 `scale=s, zero=β/s`。
+
+**7. 为什么 CPU 侧到此收口（不再堆静态核对）。**
+真实 config 已三方对账并落地、建模源码语义已逐行核对、结构完整
+合成参考链路已跑通并用纯 Python 独立参考对拍、量化格式契约已核对
+且转换器可执行。剩余三项 —— **真实权重下载**（huggingface.co 直连
+403）、**真实 tokenizer 文件**、**真实 GPU 上的 kernel/带宽/时延
+实测** —— 都不是本沙盒能静态补齐的；继续堆静态核对只会灌水。
+
+**边界**：权重**全部合成、小尺寸**、fp32 主算（BF16 全局回退见
+R12/R13）；**无 tokenizer、无真实 checkpoint、无 GPU**；这是
+「结构契约完整的参考实现」，**不是真实语言模型**，token 序列不是
+质量证据；AWQ/MLX 打包仍是按公开契约重建的模拟、非内核复现。
+**完全未 GPU 实测、未下载或加载真实大模型权重**、默认推理路径
+未改、`weights_directly_usable` 仍 **False**。
+`claim_ledger.md` 追加 C32–C36。
 
 ## 1. 最小硬件 / 软件配置（建议，不是已拥有）
 
