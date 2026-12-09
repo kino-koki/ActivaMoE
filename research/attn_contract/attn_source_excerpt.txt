@@ -1,0 +1,48 @@
+# Attention/GQA/RoPE 真实源码关键行摘录（https://raw.githubusercontent.com/huggingface/transformers/main/src/transformers/models/qwen3_moe/modeling_qwen3_moe.py）
+HTTP 200 / 30363 B；仅摘录，不提交源码副本
+
+L51: def rotate_half(x):
+L53: x1 = x[..., : x.shape[-1] // 2]
+L54: x2 = x[..., x.shape[-1] // 2 :]
+L55: return torch.cat((-x2, x1), dim=-1)   # 前后半分，非交错式
+L77: cos = cos.unsqueeze(unsqueeze_dim)
+L78: sin = sin.unsqueeze(unsqueeze_dim)
+L79: q_embed = (q * cos) + (rotate_half(q) * sin)
+L80: k_embed = (k * cos) + (rotate_half(k) * sin)
+L84: def repeat_kv(hidden_states, n_rep)
+L92: hidden_states[:, :, None, :, :].expand(...)
+L93: reshape(batch, num_key_value_heads * n_rep, slen, head_dim)
+L106: key_states = repeat_kv(key, module.num_key_value_groups)
+L107: value_states = repeat_kv(value, module.num_key_value_groups)
+L109: attn_weights = matmul(query, key_states.transpose(2,3)) * scaling
+L129: head_dim = getattr(config, 'head_dim', hidden_size // num_attention_heads)
+L130: num_key_value_groups = num_attention_heads // num_key_value_heads
+L131: scaling = head_dim ** -0.5
+L135: q_proj = nn.Linear(hidden_size, num_attention_heads * head_dim, bias=attention_bias)
+L138: k_proj = nn.Linear(hidden_size, num_key_value_heads * head_dim, bias=attention_bias)
+L141: v_proj = nn.Linear(hidden_size, num_key_value_heads * head_dim, bias=attention_bias)
+L144: o_proj = nn.Linear(num_attention_heads * head_dim, hidden_size, bias=attention_bias)
+L147: q_norm = Qwen3MoeRMSNorm(self.head_dim, eps=...)  # per-HEAD，不是 hidden_size
+L148: k_norm = Qwen3MoeRMSNorm(self.head_dim, eps=...)
+L163: query_states = self.q_norm(self.q_proj(...).view(hidden_shape)).transpose(1, 2)
+L164: key_states = self.k_norm(self.k_proj(...).view(hidden_shape)).transpose(1, 2)
+L165: value_states = self.v_proj(...).view(hidden_shape).transpose(1, 2)
+L168: query_states, key_states = apply_rotary_pos_emb(...)
+L171: key_states, value_states = cache.update(...)
+L189: attn_output = attn_output.reshape(*input_shape,-1)
+L190: attn_output = self.o_proj(attn_output)
+L296: input_dtype = hidden_states.dtype
+L297: hidden_states = hidden_states.to(torch.float32)
+L298: variance = hidden_states.pow(2).mean(-1, keepdim=True)
+L299: hidden_states = hidden_states * rsqrt(variance + eps)
+L300: return self.weight * hidden_states.to(input_dtype)
+L310: if (layer_idx not in mlp_only_layers) and ((layer_idx + 1) % decoder_sparse_step == 0)
+L313: self.mlp = Qwen3MoeSparseMoeBlock(config)
+L315: else: self.mlp = Qwen3MoeMLP(config, intermediate_size=config.intermediate_size)
+L316: self.input_layernorm = Qwen3MoeRMSNorm(hidden_size)
+L317: self.post_attention_layernorm = Qwen3MoeRMSNorm(hidden_size)
+L414: inv_freq = 1.0 / (base ** (torch.arange(0, dim, 2, dtype=torch.float) / dim))
+L419: freqs = position_ids[..., None].float() * inv_freq
+L421: cos = emb.cos() * attention_scaling
+L422: sin = emb.sin() * attention_scaling
+L424: return cos.to(dtype=x.dtype), sin.to(dtype=x.dtype)

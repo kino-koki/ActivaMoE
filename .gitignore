@@ -33,3 +33,8 @@ research/real_semantics/*.py
 !research/real_semantics/source_excerpt.txt
 # header-only 合成目录可由 run_phase11.py 重建
 research/real_semantics/real_shape_*/
+# 合成多分片目录与 curl 源码副本可由 phase12 重建
+research/hf_bridge/bridge/*/*.safetensors
+research/hf_bridge/dtype_io/*/*.safetensors
+research/attn_contract/*.py
+!research/attn_contract/attn_source_excerpt.txt

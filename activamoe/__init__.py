@@ -24,6 +24,15 @@ from .offsets import (parse_safetensors_header, build_expert_offset_table,
 from .naming import (CONVENTIONS, SEMANTIC_GAP, detect_convention,
                      parse_named_offsets, parse_fused_offsets,
                      compatibility_report, naming_report, read_header)
+from .attn_contract import (ATTN_SOURCE_EXCERPT, hf_rotate_half,
+                            hf_inv_freq, hf_rope, hf_rope_reference,
+                            rope_convention_audit,
+                            qk_norm_and_gqa_probe,
+                            full_residency_account,
+                            attn_contract_report)
+from .hf_sharded import (HFSemanticsRunner, hf_memory_forward,
+                         hf_semantics_bridge_probe, dtype_io_account,
+                         hf_bridge_report)
 from .real_semantics import (SOURCE_EXCERPT, hf_router, ours_router,
                              bf16_round, hf_experts_accumulate,
                              ours_experts_accumulate,

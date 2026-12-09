@@ -1642,5 +1642,98 @@
     "weights_downloaded": false,
     "production_ready": false,
     "p5_status": "内核+两条合成链路+源码契约+P4接口化+鲁棒性复验+多分片修复+真实计算图语义逐项对齐；真实权重端到端仍没做"
+  },
+  "round20_attn_contract": {
+    "trigger": "继续完善：Attention/GQA/RoPE 真实契约 + 完整常驻账 + HF 语义闭环",
+    "version_unchanged": "0.1α (0.1a0)",
+    "default_path_behavior_unchanged": true,
+    "new_modules": [
+      "activamoe/attn_contract.py",
+      "activamoe/hf_sharded.py",
+      "research/run_phase12.py",
+      "research/attn_contract/attn_contract_report.json",
+      "research/hf_bridge/hf_bridge_report.json"
+    ],
+    "no_new_mechanism": true,
+    "rope_bug": {
+      "verdict": "overturned",
+      "n_contract_blindspots_total": 5,
+      "first_kernel_implementation_bug": true,
+      "real": "split-half cat(-x[d/2:],x[:d/2]) L53-55",
+      "legacy": "interleaved x[0::2]/x[1::2] (GPT-NeoX style)",
+      "hf_vs_true_independent_ref_maxerr": "2.38e-7",
+      "hf_vs_legacy_maxerr": 3.6219,
+      "hf_vs_legacy_mean_cos": 0.5774,
+      "legacy_vs_legacyref_cos": 1.0,
+      "selfcheck_failure": "R5 的独立参考也是交错式 → 两个同错实现互验",
+      "fix": "新增 hf_rotate_half/hf_inv_freq/hf_rope/hf_rope_reference；旧 rope 保留并标注不适用真实模型，历史报告正文不改"
+    },
+    "attention_semantics": {
+      "qk_norm": "per-head RMSNorm on head_dim=128 (L147-148), 非 hidden_size",
+      "qnorm_vs_whole_hidden_maxerr": 0.442303,
+      "num_key_value_groups": 8,
+      "scaling": 0.08838834764831845,
+      "bf16_rope_err": 0.01104126,
+      "bf16_attn_err": 0.00709332,
+      "n_dense_mlp_layers": 0,
+      "note": "step=1/mlp_only=[] → (l+1)%1==0 全 48 层 MoE；config.intermediate_size=6144 不产生参数"
+    },
+    "residency": {
+      "category": "(a) 解析账，非 GPU 实测",
+      "total_params_b": 30.53,
+      "expert_gib": 54.0,
+      "attn_gib": 1.688,
+      "embed_lmhead_gib": 1.159,
+      "dense_total_gib": 2.871,
+      "r11_dense_gib": 1.183,
+      "r11_underestimate_gib": 1.688,
+      "kv_kib_per_token": 96.0,
+      "kv_32k_gib": 3.0,
+      "step_expert_buffer_gib": 3.375,
+      "lower_bound_32k_gib": 9.246,
+      "selfcheck": "30.53B 与公开 30B-A3B 量级一致",
+      "caveats": "不含激活值/临时buffer/CUDA context/碎片；不可用于容量规划"
+    },
+    "hf_bridge": {
+      "conditions": "3 seed × 3 split_mode = 9",
+      "k_over_E_pct": 6.25,
+      "all_token_identical_vs_hf_memory": true,
+      "all_ledger_clean": true,
+      "n_token_identical_vs_ours": "6/9",
+      "meaning": "真实 HF 语义接入多分片 pread 后闭环成立；完整 BF16 口径下与 ours 口径会分岔"
+    },
+    "dtype_io": {
+      "n_conditions": 6,
+      "n_tokens": 8,
+      "mean_layer_jaccard": 0.7995,
+      "token_agree_bf16w_pct": 100.0,
+      "token_agree_bf16full_pct": 77.08,
+      "mean_pread_delta": -2.333,
+      "mean_hits_delta": 1.167,
+      "n_pread_changed": "3/6",
+      "impact": "R11 的 BF16 token 全一致仅在「仅权重回退」窄口径成立；历史 fp32 轨迹的缓存/预取/去重数字只能当同量级估计"
+    },
+    "claim_ledger_appended": [
+      "C22 RoPE 内核 已推翻",
+      "C23 R11 dense 已推翻",
+      "C24 R11 BF16 token 全一致 收紧",
+      "C25 fp32 轨迹数字 需限定",
+      "C26 极低显存下限 实证账"
+    ],
+    "selfcheck": {
+      "verify_all": "117/117",
+      "product": "70/70",
+      "framework": "52/52",
+      "single": "48/48",
+      "quant_three_backends": "48/48 each",
+      "pool_2w": "24/24",
+      "pool_3w": "24/24"
+    },
+    "gpu_tested": false,
+    "real_large_model_loaded": false,
+    "real_checkpoint_loaded": false,
+    "weights_downloaded": false,
+    "production_ready": false,
+    "p5_status": "内核（RoPE 已证伪）+ 两条合成链路 + 源码契约 + P4接口化 + 鲁棒性复验 + 多分片修复 + 真实计算图语义 + Attention/GQA/RoPE 契约核对与修正 + HF 语义多分片闭环；真实权重端到端仍没做"
   }
 }

@@ -1519,3 +1519,55 @@ float32；`F.linear`/RMSNorm/输出维拼接/silu/bias=False 已对齐。
 
 **结论**：真实计算图该怎么算、真实形状下目录怎么读，CPU 侧已写清。
 真实权重端到端仍没做；在那之前保持 0.1α 试验口径，不写「可用」「超越」。
+
+---
+
+# 第十九轮（0.1α Attention 契约）：RoPE 内核证伪 + 完整常驻账 + HF 语义闭环
+
+> 版本仍 **0.1α**（`0.1a0`）。**默认推理路径未改、没有 GPU 实测、
+> 没有下载或加载任何真实大模型权重**。一键复现
+> `python research/run_phase12.py`；施工图见
+> [research/GPU_MIGRATION.md](research/GPU_MIGRATION.md)。
+
+**第一个内核实现本身的 bug（第五次真实契约盲区）**：真实
+`rotate_half` 是前后半分 `cat(-x[d/2:], x[:d/2])`（L53-55），
+R5 `kernels.rope` 是交错式复数配对；60 组下最大差 **3.6219**、
+平均 cos **0.5774**。而 R5 的「独立参考」也是交错式
+（cos≈**1.0000**），属**两个同错实现互验**。已新增
+`hf_rope` 等正确实现（与真独立参考 maxerr **2.38e-7**），旧实现
+保留并标注**不适用于真实 Qwen3-MoE**，历史报告正文不改、只在账本
+标为已推翻。
+
+**真实 attention 语义**：q_norm/k_norm 是 **per-head**（head_dim=128，
+非 hidden_size，误用平均差 0.4423）；GQA groups=8；
+`scaling=head_dim**-0.5`；RMSNorm 与 cos/sin 都有 BF16 回退；
+`step=1/mlp_only=[]` → **0 个 dense MLP 层**，
+`intermediate_size=6144` 不产生参数。
+
+**完整常驻账，修正 R11**：dense 由 **1.183 → 2.871 GiB**
+（低估 **1.688**，漏了 attention 投影 / post_ln / qk_norm）；
+专家 54.0 GiB + dense 2.871 = **30.53 B 参数**（与公开 30B-A3B
+量级自校验）；KV **96 KiB/token**、32K = **3.0 GiB**。
+**「极低显存」不可省下限 ≈ 9.246 GiB**（dense + KV + 单步专家
+缓冲 3.375），**不是 `k/E × 全量`**；R10 的 6.25% 只是专家权重占比。
+该账是解析值，不含激活值/临时 buffer/CUDA context/碎片。
+
+**真实 HF 语义接入多分片链路**：`HFSemanticsRunner` 复用二维偏移表
+与 pread，9 组全部逐 token 与同口径内存参考一致、记账全干净。
+但完整 BF16 口径（router logits 也回退）下与 ours 口径只有
+**6/9** 组一致 —— **收紧** R11 的「BF16 回退 token 全一致」结论。
+**dtype→I/O 账**：仅权重回退 token 一致率 **100.0%**，连 logits
+回退降到 **77.08%**；逐层 Jaccard **0.7995**、pread 差 **-2.333**、
+命中差 **+1.167**、3/6 seed 变化 → 历史 fp32 轨迹的缓存/预取/去重
+数字只能当**同量级估计**。
+
+**边界**：源码只提交关键行摘录；权重全部合成 BF16；链路仍无
+attention/KV/tokenizer/RoPE 接入；`argmax` 走线性 head + 合成权重；
+**完全未 GPU 实测、未下载或加载真实大模型权重**；
+`weights_directly_usable` 仍 **False**。
+
+回归：复现自检 **117/117**、产品 70/70、主框架 52/52、单进程 48/48、
+量化三后端各 48/48、池 2w/3w 各 24/24。
+
+**结论**：真实 attention 该怎么算、整机显存下限是多少，CPU 侧已写清。
+真实权重端到端仍没做；在那之前保持 0.1α 试验口径，不写「可用」「超越」。

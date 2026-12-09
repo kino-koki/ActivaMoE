@@ -18,7 +18,8 @@ python research/run_phase8.py       # 第八轮：融合格式链路闭环 + P4 
 python research/run_phase9.py       # 第九轮：跨 seed 鲁棒性复验 + 结论修订账本
 python research/run_phase10.py      # 第十轮：多分片契约修复 + 真实公开元数据审计
 python research/run_phase11.py      # 第十一轮：真实计算图语义对齐 + 真实形状偏移表压测
-python research/verify_all.py       # 收口：口径 + 同源 + 往返 + 接入层 + 内核 + 链路 + 契约 + 融合 + 鲁棒性 + 分片 + 语义
+python research/run_phase12.py      # 第十二轮：Attention/RoPE 契约 + 完整常驻账 + HF 语义闭环
+python research/verify_all.py       # 收口：口径 + 同源 + 往返 + 接入层 + 内核 + 链路 + 契约 + 融合 + 鲁棒性 + 分片 + 语义 + attn
 ```
 
 ## 第三、四轮
@@ -33,6 +34,7 @@ python research/verify_all.py       # 收口：口径 + 同源 + 往返 + 接入
 | 九（鲁棒性） | 8 seed × 3 拓扑复验缓存结论；12 seed 复验激活漂移；48 配置解析稀疏层；13 条结论修订账本 | 缓存两结论 **24/24 稳定**（但预算网格**内生性**已声明）；抓到第六轮**判据口径错误**（layer0 12/12、整步 8/12）；一致率跨 seed **0~100%**；默认 step=1 时高估 0；账本 6 站得住 / 3 降级 / 3 推翻 / 1 需限定 |
 | 十（分片） | 真实多分片 `index.json` 契约；修 `inspect_checkpoint` 静默漏报；真实公开 config/index 文本审计；真实规模解析账 | **12 布局里 11 种旧路径给错、7 种「非零但错误」部分漏报**；第三次命名盲区（MLX `switch_mlp`）；真实 30B-A3B 单步 **3.375 GiB**、驻留比 **6.25%**、缓存阈值同为 3.375 GiB；48 层全 MoE、高估 0 |
 | 十一（语义） | 对真实建模源码逐项对齐 R8 链路；按真实 k/E 比例多层自回归；真实形状 header-only 偏移表压测 | **R7 的 E+1=共享专家被推翻**（是 mask padding 占位类）；k=2 掩盖累加顺序差异、真实 k=8 才显现（但 token 级等价）；单步 argmax 全一致是假象，关归一化在真实比例下 **6/6 组第 0 步激活翻转**、token 一致率 **25.69% vs 94.44%**；BF16 回退改轨迹不改 token；**6144 条目 / 零权重字节读写**算对 |
+| 十二（attn） | 真实 `rotate_half`/qk_norm/GQA/RoPE 源码核对；完整常驻账；把真实 HF 语义接进多分片链路；dtype→I/O 账 | **R5 的 RoPE 内核写错且『独立参考』同错**（第五次盲区、首个内核 bug，hf vs legacy cos **0.5774**）；**R11 dense 低估 1.688 GiB**（1.183→2.871）；完整参数 **30.53 B** 自校验；32K 不可省下限 **9.246 GiB**；完整 BF16（含 logits 回退）使 token 一致率 **100%→77.08%**，**收紧** R11 结论；逐层 Jaccard **0.7995**、pread 差 **-2.333**；闭环 9/9 与同口径参考一致 |
 | 四（接入层） | 4 套主流 MoE 命名适配、外部 trace 导入与敏感性、全仓声明审计、**GPU 迁移施工图** | **名字能解析 ≠ 权重能直接用**（7 项 gap，CPU 仅可验 2 项）；上一轮「策略收益有限」是**负载依赖**结论；4 份旧报告补齐 0.1α 口径头 |
 
 第四轮产物：`name_probe/naming_report.json`、
@@ -69,6 +71,9 @@ P4（真实权重 + GPU + 同口径基线）与 P5（SwiGLU / 真实反量化 / 
 | `robustness/robustness_report.json` | 24 组缓存 + 12 seed 漂移 + 48 配置解析 | 100%/100%；layer0 12/12、整步 8/12；step=1 高估 0 |
 | `shard_bridge/shard_bridge_report.json` | 多分片链路 / 审计 / 12 布局扫描 | 9 组逐 token 一致、记账全干净；11/12 旧路径错 |
 | `real_semantics/real_semantics_report.json` | 真实语义对拍 / 自回归 / E+1 纠正 / 形状压测 | 25.69% vs 94.44%；6144 条目；零权重字节读写 |
+| `attn_contract/attn_contract_report.json` | RoPE bug / qk_norm / GQA / 完整常驻账 | hf vs legacy cos 0.5774；30.53 B；32K 下限 9.246 GiB |
+| `attn_contract/attn_source_excerpt.txt` | Attention 段真实源码关键行摘录（45 条） | **不提交第三方源码副本** |
+| `hf_bridge/hf_bridge_report.json` | 真实 HF 语义多分片闭环 + dtype→I/O 账 | 9/9 闭环；Jaccard 0.7995；pread 差 -2.333 |
 | `real_semantics/source_excerpt.txt` | 真实建模源码关键行摘录（22 条） | **不提交第三方源码副本** |
 | `real_meta_report.json` | 真实公开 config/index 文本登记 + 规模账 | **非本沙盒下载的原始文件**；跨量化格式**不可横比** |
 | `claim_ledger.md` | 13 条历史结论 + 第十轮追加 4 条 | 引用历史数字前必查 `status` 与 `scope` |
@@ -77,7 +82,7 @@ P4（真实权重 + GPU + 同口径基线）与 P5（SwiGLU / 真实反量化 / 
 
 ## 收口自检
 
-- 检查项 **105/105** 通过
+- 检查项 **117/117** 通过
 - 运行时缓存与离线 A/B **同源**（`VictimSelector`），默认策略仍是 `lru`
 - `--cache-policy` / `--gemm-backend` 为可开关能力，**未改默认推理路径**
 
@@ -115,6 +120,10 @@ P4（真实权重 + GPU + 同口径基线）与 P5（SwiGLU / 真实反量化 / 
   语义对拍中的 `argmax` 是**线性 head + 合成权重**，不是真实语言模型
   输出；`norm_topk_prob`/BF16 回退结论是**多层合成离线观测**，需加
   dtype 口径限定，不可直接外推真实 BF16 前向的激活轨迹；
+- 第十二轮**修正 R5 的 RoPE 内核结论**（内核本身写错，旧实现保留并标注
+  不适用真实模型）；**修正 R11 的 dense 1.183 GiB**；完整常驻账是
+  (a) 解析值、非 GPU 实测，不含激活值/临时 buffer/CUDA context/碎片；
+  dtype→I/O 账是合成离线对照，历史 fp32 轨迹数字只能当**同量级估计**；
 - 报告第十一章列出的 9 类结论，全部必须等真实 GPU + 真实权重
   （见 `GPU_MIGRATION.md` 的 E1–E9 与 P4/P5 门槛）。
 

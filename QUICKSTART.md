@@ -225,7 +225,8 @@ python research/run_phase8.py       # 第八轮：融合格式链路闭环 + P4 
 python research/run_phase9.py       # 第九轮：跨 seed 鲁棒性复验 + 结论修订账本
 python research/run_phase10.py      # 第十轮：多分片契约修复 + 真实公开元数据审计
 python research/run_phase11.py      # 第十一轮：真实计算图语义对齐 + 真实形状偏移表压测
-python research/verify_all.py       # 105 项口径 + 同源 + 往返 + 接入层 + 内核 + 链路 + 契约 + 融合 + 鲁棒性 + 分片 + 语义自检
+python research/run_phase12.py      # 第十二轮：Attention/RoPE 契约 + 完整常驻账 + HF 语义闭环
+python research/verify_all.py       # 117 项口径 + 同源 + 往返 + 接入层 + 内核 + 链路 + 契约 + 融合 + 鲁棒性 + 分片 + 语义 + attn 自检
 ```
 
 一页索引见 `research/repro_index.md`；**跨硬件门槛的施工图**见
@@ -251,7 +252,10 @@ step_bytes 比例构造、阈值结论**部分内生于网格**；第六轮「�
 规模账是解析值、非 GPU 实测。第十一轮的建模源码**只提交关键行摘录**、
 不提交源码副本；语义对拍的 `argmax` 走线性 head + 合成权重，
 不是真实语言模型输出；`norm_topk_prob` / BF16 回退结论需加
-dtype 口径限定。详见 `research/借鉴引入.md` 与 `research/claim_ledger.md`。
+dtype 口径限定。第十二轮**推翻了 R5 的 RoPE 内核结论**（旧实现是
+交错式、不适用于真实模型），并**修正 R11 的 dense 账**；完整
+常驻账是解析值、非 GPU 实测。引用历史数字前务必查
+`research/claim_ledger.md`。详见 `research/借鉴引入.md`。
 
 ## 5b. 压测与产品自检
 

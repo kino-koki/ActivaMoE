@@ -1,0 +1,819 @@
+{
+  "attn_source_excerpt": {
+    "url": "https://raw.githubusercontent.com/huggingface/transformers/main/src/transformers/models/qwen3_moe/modeling_qwen3_moe.py",
+    "http": 200,
+    "bytes": 30363,
+    "key_lines": {
+      "51": "def rotate_half(x):",
+      "53": "x1 = x[..., : x.shape[-1] // 2]",
+      "54": "x2 = x[..., x.shape[-1] // 2 :]",
+      "55": "return torch.cat((-x2, x1), dim=-1)   # 前后半分，非交错式",
+      "77": "cos = cos.unsqueeze(unsqueeze_dim)",
+      "78": "sin = sin.unsqueeze(unsqueeze_dim)",
+      "79": "q_embed = (q * cos) + (rotate_half(q) * sin)",
+      "80": "k_embed = (k * cos) + (rotate_half(k) * sin)",
+      "84": "def repeat_kv(hidden_states, n_rep)",
+      "92": "hidden_states[:, :, None, :, :].expand(...)",
+      "93": "reshape(batch, num_key_value_heads * n_rep, slen, head_dim)",
+      "106": "key_states = repeat_kv(key, module.num_key_value_groups)",
+      "107": "value_states = repeat_kv(value, module.num_key_value_groups)",
+      "109": "attn_weights = matmul(query, key_states.transpose(2,3)) * scaling",
+      "129": "head_dim = getattr(config, 'head_dim', hidden_size // num_attention_heads)",
+      "130": "num_key_value_groups = num_attention_heads // num_key_value_heads",
+      "131": "scaling = head_dim ** -0.5",
+      "135": "q_proj = nn.Linear(hidden_size, num_attention_heads * head_dim, bias=attention_bias)",
+      "138": "k_proj = nn.Linear(hidden_size, num_key_value_heads * head_dim, bias=attention_bias)",
+      "141": "v_proj = nn.Linear(hidden_size, num_key_value_heads * head_dim, bias=attention_bias)",
+      "144": "o_proj = nn.Linear(num_attention_heads * head_dim, hidden_size, bias=attention_bias)",
+      "147": "q_norm = Qwen3MoeRMSNorm(self.head_dim, eps=...)  # per-HEAD，不是 hidden_size",
+      "148": "k_norm = Qwen3MoeRMSNorm(self.head_dim, eps=...)",
+      "163": "query_states = self.q_norm(self.q_proj(...).view(hidden_shape)).transpose(1, 2)",
+      "164": "key_states = self.k_norm(self.k_proj(...).view(hidden_shape)).transpose(1, 2)",
+      "165": "value_states = self.v_proj(...).view(hidden_shape).transpose(1, 2)",
+      "168": "query_states, key_states = apply_rotary_pos_emb(...)",
+      "171": "key_states, value_states = cache.update(...)",
+      "189": "attn_output = attn_output.reshape(*input_shape,-1)",
+      "190": "attn_output = self.o_proj(attn_output)",
+      "296": "input_dtype = hidden_states.dtype",
+      "297": "hidden_states = hidden_states.to(torch.float32)",
+      "298": "variance = hidden_states.pow(2).mean(-1, keepdim=True)",
+      "299": "hidden_states = hidden_states * rsqrt(variance + eps)",
+      "300": "return self.weight * hidden_states.to(input_dtype)",
+      "310": "if (layer_idx not in mlp_only_layers) and ((layer_idx + 1) % decoder_sparse_step == 0)",
+      "313": "self.mlp = Qwen3MoeSparseMoeBlock(config)",
+      "315": "else: self.mlp = Qwen3MoeMLP(config, intermediate_size=config.intermediate_size)",
+      "316": "self.input_layernorm = Qwen3MoeRMSNorm(hidden_size)",
+      "317": "self.post_attention_layernorm = Qwen3MoeRMSNorm(hidden_size)",
+      "414": "inv_freq = 1.0 / (base ** (torch.arange(0, dim, 2, dtype=torch.float) / dim))",
+      "419": "freqs = position_ids[..., None].float() * inv_freq",
+      "421": "cos = emb.cos() * attention_scaling",
+      "422": "sin = emb.sin() * attention_scaling",
+      "424": "return cos.to(dtype=x.dtype), sin.to(dtype=x.dtype)"
+    }
+  },
+  "rope_convention_audit": {
+    "seeds": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12
+    ],
+    "positions": [
+      0,
+      1,
+      17,
+      1024,
+      32767
+    ],
+    "head_dim": 128,
+    "base": 1000000.0,
+    "n_conditions": 60,
+    "rows": [
+      {
+        "seed": 1,
+        "pos": 0,
+        "hf_vs_ref_maxerr": 0.0,
+        "legacy_vs_legacyref_maxerr": 0.0,
+        "legacy_vs_legacyref_cos": 1.0,
+        "hf_vs_legacy_maxerr": 0.0,
+        "hf_vs_legacy_cos": 1.0
+      },
+      {
+        "seed": 1,
+        "pos": 1,
+        "hf_vs_ref_maxerr": 1.1920928955078125e-07,
+        "legacy_vs_legacyref_maxerr": 1.1920928955078125e-07,
+        "legacy_vs_legacyref_cos": 1.0,
+        "hf_vs_legacy_maxerr": 0.7348240613937378,
+        "hf_vs_legacy_cos": 0.97352534532547
+      },
+      {
+        "seed": 1,
+        "pos": 17,
+        "hf_vs_ref_maxerr": 1.1920928955078125e-07,
+        "legacy_vs_legacyref_maxerr": 6.854534149169922e-07,
+        "legacy_vs_legacyref_cos": 1.0,
+        "hf_vs_legacy_maxerr": 2.630189895629883,
+        "hf_vs_legacy_cos": 0.7334828972816467
+      },
+      {
+        "seed": 1,
+        "pos": 1024,
+        "hf_vs_ref_maxerr": 1.1920928955078125e-07,
+        "legacy_vs_legacyref_maxerr": 2.300739288330078e-05,
+        "legacy_vs_legacyref_cos": 1.0,
+        "hf_vs_legacy_maxerr": 2.525967597961426,
+        "hf_vs_legacy_cos": 0.38882750272750854
+      },
+      {
+        "seed": 1,
+        "pos": 32767,
+        "hf_vs_ref_maxerr": 1.1920928955078125e-07,
+        "legacy_vs_legacyref_maxerr": 0.0005954205989837646,
+        "legacy_vs_legacyref_cos": 1.0,
+        "hf_vs_legacy_maxerr": 3.1524736881256104,
+        "hf_vs_legacy_cos": 0.04133449122309685
+      },
+      {
+        "seed": 2,
+        "pos": 0,
+        "hf_vs_ref_maxerr": 0.0,
+        "legacy_vs_legacyref_maxerr": 0.0,
+        "legacy_vs_legacyref_cos": 1.0,
+        "hf_vs_legacy_maxerr": 0.0,
+        "hf_vs_legacy_cos": 1.0
+      },
+      {
+        "seed": 2,
+        "pos": 1,
+        "hf_vs_ref_maxerr": 2.384185791015625e-07,
+        "legacy_vs_legacyref_maxerr": 1.1920928955078125e-07,
+        "legacy_vs_legacyref_cos": 1.0,
+        "hf_vs_legacy_maxerr": 0.7631985545158386,
+        "hf_vs_legacy_cos": 0.9746586084365845
+      },
+      {
+        "seed": 2,
+        "pos": 17,
+        "hf_vs_ref_maxerr": 1.1920928955078125e-07,
+        "legacy_vs_legacyref_maxerr": 1.0728836059570312e-06,
+        "legacy_vs_legacyref_cos": 1.0000001192092896,
+        "hf_vs_legacy_maxerr": 3.321533679962158,
+        "hf_vs_legacy_cos": 0.5324128270149231
+      },
+      {
+        "seed": 2,
+        "pos": 1024,
+        "hf_vs_ref_maxerr": 1.1920928955078125e-07,
+        "legacy_vs_legacyref_maxerr": 5.513429641723633e-05,
+        "legacy_vs_legacyref_cos": 1.0,
+        "hf_vs_legacy_maxerr": 3.0479965209960938,
+        "hf_vs_legacy_cos": 0.2324977070093155
+      },
+      {
+        "seed": 2,
+        "pos": 32767,
+        "hf_vs_ref_maxerr": 1.1920928955078125e-07,
+        "legacy_vs_legacyref_maxerr": 0.0012767910957336426,
+        "legacy_vs_legacyref_cos": 1.0,
+        "hf_vs_legacy_maxerr": 3.1667706966400146,
+        "hf_vs_legacy_cos": -0.04509332776069641
+      },
+      {
+        "seed": 3,
+        "pos": 0,
+        "hf_vs_ref_maxerr": 0.0,
+        "legacy_vs_legacyref_maxerr": 0.0,
+        "legacy_vs_legacyref_cos": 0.9999998807907104,
+        "hf_vs_legacy_maxerr": 0.0,
+        "hf_vs_legacy_cos": 0.9999998807907104
+      },
+      {
+        "seed": 3,
+        "pos": 1,
+        "hf_vs_ref_maxerr": 2.384185791015625e-07,
+        "legacy_vs_legacyref_maxerr": 1.4901161193847656e-07,
+        "legacy_vs_legacyref_cos": 0.9999998807907104,
+        "hf_vs_legacy_maxerr": 1.8560925722122192,
+        "hf_vs_legacy_cos": 0.9387449622154236
+      },
+      {
+        "seed": 3,
+        "pos": 17,
+        "hf_vs_ref_maxerr": 1.1920928955078125e-07,
+        "legacy_vs_legacyref_maxerr": 7.152557373046875e-07,
+        "legacy_vs_legacyref_cos": 0.9999998807907104,
+        "hf_vs_legacy_maxerr": 2.968902826309204,
+        "hf_vs_legacy_cos": 0.6554257869720459
+      },
+      {
+        "seed": 3,
+        "pos": 1024,
+        "hf_vs_ref_maxerr": 1.1920928955078125e-07,
+        "legacy_vs_legacyref_maxerr": 2.5600194931030273e-05,
+        "legacy_vs_legacyref_cos": 0.9999998807907104,
+        "hf_vs_legacy_maxerr": 3.4302797317504883,
+        "hf_vs_legacy_cos": 0.24095863103866577
+      },
+      {
+        "seed": 3,
+        "pos": 32767,
+        "hf_vs_ref_maxerr": 1.1920928955078125e-07,
+        "legacy_vs_legacyref_maxerr": 0.0009455680847167969,
+        "legacy_vs_legacyref_cos": 1.0,
+        "hf_vs_legacy_maxerr": 3.310807704925537,
+        "hf_vs_legacy_cos": 0.1671532690525055
+      },
+      {
+        "seed": 4,
+        "pos": 0,
+        "hf_vs_ref_maxerr": 0.0,
+        "legacy_vs_legacyref_maxerr": 0.0,
+        "legacy_vs_legacyref_cos": 1.0000001192092896,
+        "hf_vs_legacy_maxerr": 0.0,
+        "hf_vs_legacy_cos": 1.0000001192092896
+      },
+      {
+        "seed": 4,
+        "pos": 1,
+        "hf_vs_ref_maxerr": 1.1920928955078125e-07,
+        "legacy_vs_legacyref_maxerr": 1.1920928955078125e-07,
+        "legacy_vs_legacyref_cos": 1.0,
+        "hf_vs_legacy_maxerr": 1.1847763061523438,
+        "hf_vs_legacy_cos": 0.9588447213172913
+      },
+      {
+        "seed": 4,
+        "pos": 17,
+        "hf_vs_ref_maxerr": 1.1920928955078125e-07,
+        "legacy_vs_legacyref_maxerr": 9.238719940185547e-07,
+        "legacy_vs_legacyref_cos": 1.0,
+        "hf_vs_legacy_maxerr": 2.7596242427825928,
+        "hf_vs_legacy_cos": 0.5413821935653687
+      },
+      {
+        "seed": 4,
+        "pos": 1024,
+        "hf_vs_ref_maxerr": 1.4901161193847656e-07,
+        "legacy_vs_legacyref_maxerr": 3.2901763916015625e-05,
+        "legacy_vs_legacyref_cos": 1.0,
+        "hf_vs_legacy_maxerr": 3.5882833003997803,
+        "hf_vs_legacy_cos": 0.18569912016391754
+      },
+      {
+        "seed": 4,
+        "pos": 32767,
+        "hf_vs_ref_maxerr": 1.1920928955078125e-07,
+        "legacy_vs_legacyref_maxerr": 0.001257866621017456,
+        "legacy_vs_legacyref_cos": 0.9999999403953552,
+        "hf_vs_legacy_maxerr": 3.6219325065612793,
+        "hf_vs_legacy_cos": 0.11763786524534225
+      },
+      {
+        "seed": 5,
+        "pos": 0,
+        "hf_vs_ref_maxerr": 0.0,
+        "legacy_vs_legacyref_maxerr": 0.0,
+        "legacy_vs_legacyref_cos": 1.0,
+        "hf_vs_legacy_maxerr": 0.0,
+        "hf_vs_legacy_cos": 1.0
+      },
+      {
+        "seed": 5,
+        "pos": 1,
+        "hf_vs_ref_maxerr": 1.1920928955078125e-07,
+        "legacy_vs_legacyref_maxerr": 1.1920928955078125e-07,
+        "legacy_vs_legacyref_cos": 1.0,
+        "hf_vs_legacy_maxerr": 1.5755059719085693,
+        "hf_vs_legacy_cos": 0.9506945610046387
+      },
+      {
+        "seed": 5,
+        "pos": 17,
+        "hf_vs_ref_maxerr": 1.1920928955078125e-07,
+        "legacy_vs_legacyref_maxerr": 4.172325134277344e-07,
+        "legacy_vs_legacyref_cos": 1.0,
+        "hf_vs_legacy_maxerr": 1.807891607284546,
+        "hf_vs_legacy_cos": 0.7126531600952148
+      },
+      {
+        "seed": 5,
+        "pos": 1024,
+        "hf_vs_ref_maxerr": 1.1920928955078125e-07,
+        "legacy_vs_legacyref_maxerr": 1.7821788787841797e-05,
+        "legacy_vs_legacyref_cos": 1.0,
+        "hf_vs_legacy_maxerr": 2.758692741394043,
+        "hf_vs_legacy_cos": 0.2638714015483856
+      },
+      {
+        "seed": 5,
+        "pos": 32767,
+        "hf_vs_ref_maxerr": 1.1920928955078125e-07,
+        "legacy_vs_legacyref_maxerr": 0.0010079145431518555,
+        "legacy_vs_legacyref_cos": 1.0,
+        "hf_vs_legacy_maxerr": 2.721424102783203,
+        "hf_vs_legacy_cos": 0.016575923189520836
+      },
+      {
+        "seed": 6,
+        "pos": 0,
+        "hf_vs_ref_maxerr": 0.0,
+        "legacy_vs_legacyref_maxerr": 0.0,
+        "legacy_vs_legacyref_cos": 1.0,
+        "hf_vs_legacy_maxerr": 0.0,
+        "hf_vs_legacy_cos": 1.0
+      },
+      {
+        "seed": 6,
+        "pos": 1,
+        "hf_vs_ref_maxerr": 2.384185791015625e-07,
+        "legacy_vs_legacyref_maxerr": 1.1920928955078125e-07,
+        "legacy_vs_legacyref_cos": 1.0,
+        "hf_vs_legacy_maxerr": 1.7803537845611572,
+        "hf_vs_legacy_cos": 0.9290989637374878
+      },
+      {
+        "seed": 6,
+        "pos": 17,
+        "hf_vs_ref_maxerr": 1.1920928955078125e-07,
+        "legacy_vs_legacyref_maxerr": 1.2516975402832031e-06,
+        "legacy_vs_legacyref_cos": 1.0,
+        "hf_vs_legacy_maxerr": 3.050960063934326,
+        "hf_vs_legacy_cos": 0.6169185638427734
+      },
+      {
+        "seed": 6,
+        "pos": 1024,
+        "hf_vs_ref_maxerr": 1.1920928955078125e-07,
+        "legacy_vs_legacyref_maxerr": 5.1021575927734375e-05,
+        "legacy_vs_legacyref_cos": 1.0,
+        "hf_vs_legacy_maxerr": 2.9963247776031494,
+        "hf_vs_legacy_cos": 0.2546062171459198
+      },
+      {
+        "seed": 6,
+        "pos": 32767,
+        "hf_vs_ref_maxerr": 1.7881393432617188e-07,
+        "legacy_vs_legacyref_maxerr": 0.0012619495391845703,
+        "legacy_vs_legacyref_cos": 1.0,
+        "hf_vs_legacy_maxerr": 3.122445583343506,
+        "hf_vs_legacy_cos": -0.10570131242275238
+      },
+      {
+        "seed": 7,
+        "pos": 0,
+        "hf_vs_ref_maxerr": 0.0,
+        "legacy_vs_legacyref_maxerr": 0.0,
+        "legacy_vs_legacyref_cos": 0.9999999403953552,
+        "hf_vs_legacy_maxerr": 0.0,
+        "hf_vs_legacy_cos": 0.9999999403953552
+      },
+      {
+        "seed": 7,
+        "pos": 1,
+        "hf_vs_ref_maxerr": 1.1920928955078125e-07,
+        "legacy_vs_legacyref_maxerr": 1.1920928955078125e-07,
+        "legacy_vs_legacyref_cos": 0.9999999403953552,
+        "hf_vs_legacy_maxerr": 0.850122332572937,
+        "hf_vs_legacy_cos": 0.9786679148674011
+      },
+      {
+        "seed": 7,
+        "pos": 17,
+        "hf_vs_ref_maxerr": 1.1920928955078125e-07,
+        "legacy_vs_legacyref_maxerr": 3.5762786865234375e-07,
+        "legacy_vs_legacyref_cos": 1.0,
+        "hf_vs_legacy_maxerr": 2.9334802627563477,
+        "hf_vs_legacy_cos": 0.5837178826332092
+      },
+      {
+        "seed": 7,
+        "pos": 1024,
+        "hf_vs_ref_maxerr": 1.1920928955078125e-07,
+        "legacy_vs_legacyref_maxerr": 2.1532177925109863e-05,
+        "legacy_vs_legacyref_cos": 0.9999999403953552,
+        "hf_vs_legacy_maxerr": 2.775893211364746,
+        "hf_vs_legacy_cos": 0.2645707130432129
+      },
+      {
+        "seed": 7,
+        "pos": 32767,
+        "hf_vs_ref_maxerr": 1.1920928955078125e-07,
+        "legacy_vs_legacyref_maxerr": 0.0008614808320999146,
+        "legacy_vs_legacyref_cos": 0.9999998211860657,
+        "hf_vs_legacy_maxerr": 2.6352810859680176,
+        "hf_vs_legacy_cos": 0.0989721268415451
+      },
+      {
+        "seed": 8,
+        "pos": 0,
+        "hf_vs_ref_maxerr": 0.0,
+        "legacy_vs_legacyref_maxerr": 0.0,
+        "legacy_vs_legacyref_cos": 1.0,
+        "hf_vs_legacy_maxerr": 0.0,
+        "hf_vs_legacy_cos": 1.0
+      },
+      {
+        "seed": 8,
+        "pos": 1,
+        "hf_vs_ref_maxerr": 1.1920928955078125e-07,
+        "legacy_vs_legacyref_maxerr": 1.1920928955078125e-07,
+        "legacy_vs_legacyref_cos": 1.0,
+        "hf_vs_legacy_maxerr": 1.8256316184997559,
+        "hf_vs_legacy_cos": 0.9229617118835449
+      },
+      {
+        "seed": 8,
+        "pos": 17,
+        "hf_vs_ref_maxerr": 1.1920928955078125e-07,
+        "legacy_vs_legacyref_maxerr": 7.152557373046875e-07,
+        "legacy_vs_legacyref_cos": 1.0,
+        "hf_vs_legacy_maxerr": 2.7568843364715576,
+        "hf_vs_legacy_cos": 0.6346070766448975
+      },
+      {
+        "seed": 8,
+        "pos": 1024,
+        "hf_vs_ref_maxerr": 1.1920928955078125e-07,
+        "legacy_vs_legacyref_maxerr": 2.396106719970703e-05,
+        "legacy_vs_legacyref_cos": 1.0,
+        "hf_vs_legacy_maxerr": 2.9528679847717285,
+        "hf_vs_legacy_cos": 0.08018052577972412
+      },
+      {
+        "seed": 8,
+        "pos": 32767,
+        "hf_vs_ref_maxerr": 1.1920928955078125e-07,
+        "legacy_vs_legacyref_maxerr": 0.0017319321632385254,
+        "legacy_vs_legacyref_cos": 0.9999998807907104,
+        "hf_vs_legacy_maxerr": 2.755610466003418,
+        "hf_vs_legacy_cos": 0.053302738815546036
+      },
+      {
+        "seed": 9,
+        "pos": 0,
+        "hf_vs_ref_maxerr": 0.0,
+        "legacy_vs_legacyref_maxerr": 0.0,
+        "legacy_vs_legacyref_cos": 1.0,
+        "hf_vs_legacy_maxerr": 0.0,
+        "hf_vs_legacy_cos": 1.0
+      },
+      {
+        "seed": 9,
+        "pos": 1,
+        "hf_vs_ref_maxerr": 1.1920928955078125e-07,
+        "legacy_vs_legacyref_maxerr": 1.1920928955078125e-07,
+        "legacy_vs_legacyref_cos": 1.0,
+        "hf_vs_legacy_maxerr": 1.0069818496704102,
+        "hf_vs_legacy_cos": 0.969716489315033
+      },
+      {
+        "seed": 9,
+        "pos": 17,
+        "hf_vs_ref_maxerr": 1.1920928955078125e-07,
+        "legacy_vs_legacyref_maxerr": 6.556510925292969e-07,
+        "legacy_vs_legacyref_cos": 1.0,
+        "hf_vs_legacy_maxerr": 2.7358479499816895,
+        "hf_vs_legacy_cos": 0.5926403403282166
+      },
+      {
+        "seed": 9,
+        "pos": 1024,
+        "hf_vs_ref_maxerr": 1.1920928955078125e-07,
+        "legacy_vs_legacyref_maxerr": 4.1738152503967285e-05,
+        "legacy_vs_legacyref_cos": 1.0,
+        "hf_vs_legacy_maxerr": 3.2726478576660156,
+        "hf_vs_legacy_cos": 0.37297922372817993
+      },
+      {
+        "seed": 9,
+        "pos": 32767,
+        "hf_vs_ref_maxerr": 1.1920928955078125e-07,
+        "legacy_vs_legacyref_maxerr": 0.0012345314025878906,
+        "legacy_vs_legacyref_cos": 0.9999997615814209,
+        "hf_vs_legacy_maxerr": 3.4890520572662354,
+        "hf_vs_legacy_cos": 0.2806740701198578
+      },
+      {
+        "seed": 10,
+        "pos": 0,
+        "hf_vs_ref_maxerr": 0.0,
+        "legacy_vs_legacyref_maxerr": 0.0,
+        "legacy_vs_legacyref_cos": 1.0,
+        "hf_vs_legacy_maxerr": 0.0,
+        "hf_vs_legacy_cos": 1.0
+      },
+      {
+        "seed": 10,
+        "pos": 1,
+        "hf_vs_ref_maxerr": 1.1920928955078125e-07,
+        "legacy_vs_legacyref_maxerr": 1.1920928955078125e-07,
+        "legacy_vs_legacyref_cos": 1.0,
+        "hf_vs_legacy_maxerr": 1.6232246160507202,
+        "hf_vs_legacy_cos": 0.9615182876586914
+      },
+      {
+        "seed": 10,
+        "pos": 17,
+        "hf_vs_ref_maxerr": 1.1920928955078125e-07,
+        "legacy_vs_legacyref_maxerr": 2.980232238769531e-07,
+        "legacy_vs_legacyref_cos": 1.0,
+        "hf_vs_legacy_maxerr": 2.6414616107940674,
+        "hf_vs_legacy_cos": 0.65971440076828
+      },
+      {
+        "seed": 10,
+        "pos": 1024,
+        "hf_vs_ref_maxerr": 1.1920928955078125e-07,
+        "legacy_vs_legacyref_maxerr": 1.9222497940063477e-05,
+        "legacy_vs_legacyref_cos": 1.0,
+        "hf_vs_legacy_maxerr": 3.108806610107422,
+        "hf_vs_legacy_cos": 0.2889813184738159
+      },
+      {
+        "seed": 10,
+        "pos": 32767,
+        "hf_vs_ref_maxerr": 1.1920928955078125e-07,
+        "legacy_vs_legacyref_maxerr": 0.0004596710205078125,
+        "legacy_vs_legacyref_cos": 1.0000001192092896,
+        "hf_vs_legacy_maxerr": 2.7341647148132324,
+        "hf_vs_legacy_cos": 0.023984739556908607
+      },
+      {
+        "seed": 11,
+        "pos": 0,
+        "hf_vs_ref_maxerr": 0.0,
+        "legacy_vs_legacyref_maxerr": 0.0,
+        "legacy_vs_legacyref_cos": 1.0,
+        "hf_vs_legacy_maxerr": 0.0,
+        "hf_vs_legacy_cos": 1.0
+      },
+      {
+        "seed": 11,
+        "pos": 1,
+        "hf_vs_ref_maxerr": 5.960464477539063e-08,
+        "legacy_vs_legacyref_maxerr": 1.1920928955078125e-07,
+        "legacy_vs_legacyref_cos": 1.0,
+        "hf_vs_legacy_maxerr": 0.8750314712524414,
+        "hf_vs_legacy_cos": 0.9691678881645203
+      },
+      {
+        "seed": 11,
+        "pos": 17,
+        "hf_vs_ref_maxerr": 1.1920928955078125e-07,
+        "legacy_vs_legacyref_maxerr": 5.364418029785156e-07,
+        "legacy_vs_legacyref_cos": 1.0000001192092896,
+        "hf_vs_legacy_maxerr": 2.1604182720184326,
+        "hf_vs_legacy_cos": 0.6234101057052612
+      },
+      {
+        "seed": 11,
+        "pos": 1024,
+        "hf_vs_ref_maxerr": 1.1920928955078125e-07,
+        "legacy_vs_legacyref_maxerr": 3.11732292175293e-05,
+        "legacy_vs_legacyref_cos": 1.0,
+        "hf_vs_legacy_maxerr": 2.522825241088867,
+        "hf_vs_legacy_cos": 0.07204314321279526
+      },
+      {
+        "seed": 11,
+        "pos": 32767,
+        "hf_vs_ref_maxerr": 1.1920928955078125e-07,
+        "legacy_vs_legacyref_maxerr": 0.0004706084728240967,
+        "legacy_vs_legacyref_cos": 1.0,
+        "hf_vs_legacy_maxerr": 2.2767269611358643,
+        "hf_vs_legacy_cos": 0.06699920445680618
+      },
+      {
+        "seed": 12,
+        "pos": 0,
+        "hf_vs_ref_maxerr": 0.0,
+        "legacy_vs_legacyref_maxerr": 0.0,
+        "legacy_vs_legacyref_cos": 0.9999999403953552,
+        "hf_vs_legacy_maxerr": 0.0,
+        "hf_vs_legacy_cos": 0.9999999403953552
+      },
+      {
+        "seed": 12,
+        "pos": 1,
+        "hf_vs_ref_maxerr": 1.1920928955078125e-07,
+        "legacy_vs_legacyref_maxerr": 1.1920928955078125e-07,
+        "legacy_vs_legacyref_cos": 0.9999999403953552,
+        "hf_vs_legacy_maxerr": 1.5310766696929932,
+        "hf_vs_legacy_cos": 0.9554614424705505
+      },
+      {
+        "seed": 12,
+        "pos": 17,
+        "hf_vs_ref_maxerr": 1.1920928955078125e-07,
+        "legacy_vs_legacyref_maxerr": 5.066394805908203e-07,
+        "legacy_vs_legacyref_cos": 1.0,
+        "hf_vs_legacy_maxerr": 2.3431196212768555,
+        "hf_vs_legacy_cos": 0.6630691885948181
+      },
+      {
+        "seed": 12,
+        "pos": 1024,
+        "hf_vs_ref_maxerr": 1.1920928955078125e-07,
+        "legacy_vs_legacyref_maxerr": 2.352893352508545e-05,
+        "legacy_vs_legacyref_cos": 1.0,
+        "hf_vs_legacy_maxerr": 2.91495418548584,
+        "hf_vs_legacy_cos": 0.13498452305793762
+      },
+      {
+        "seed": 12,
+        "pos": 32767,
+        "hf_vs_ref_maxerr": 1.1920928955078125e-07,
+        "legacy_vs_legacyref_maxerr": 0.0015090405941009521,
+        "legacy_vs_legacyref_cos": 0.9999999403953552,
+        "hf_vs_legacy_maxerr": 2.8385496139526367,
+        "hf_vs_legacy_cos": 0.11375309526920319
+      }
+    ],
+    "hf_vs_true_independent_ref_max": 2.384185791015625e-07,
+    "legacy_vs_legacy_ref_max": 0.0017319321632385254,
+    "legacy_vs_legacy_ref_mean_cos": 1.0,
+    "hf_vs_legacy_max": 3.6219325065612793,
+    "hf_vs_legacy_mean_cos": 0.577371,
+    "finding": "**R5 的 RoPE 内核实现错了，且『独立参考』不独立**：真实 HF `rotate_half` 是前后半分 `cat(-x[d/2:], x[:d/2])`（L53-55），R5 `kernels.rope` 用交错式 `x[0::2]/x[1::2]`（GPT-NeoX 风格）。两者角度序列相同、配对维度不同，输出**结构性不等价**（最大差 3.6219，平均 cos 0.5774）。而 R5 的 `rope_reference` 也是交错式复数实现（两者 cos≈1.0，差异仅来自 fp32 向量化 vs Python 双精度的舍入），所以『与独立参考对拍全过』只是**两个同错实现互相验证**。这是第五次真实契约盲区，也是第一个内核实现本身的 bug。",
+    "legacy_is_valid_for": "交错式 RoPE（部分 GPT-NeoX / 旧实现的约定），**不适用于真实 Qwen3-MoE**",
+    "fix": "新增 `hf_rotate_half` / `hf_inv_freq` / `hf_rope` / `hf_rope_reference`；保留旧 `rope` 原样并明确标注不适用，不改 R5 历史报告正文，只在账本降级其结论",
+    "category": "(c) 合成向量上的内核对拍 + (b) 公开源码静态核对",
+    "gpu_tested": false,
+    "real_checkpoint_loaded": false
+  },
+  "qk_norm_and_gqa_probe": {
+    "shape": {
+      "num_attention_heads": 32,
+      "num_key_value_heads": 4,
+      "num_key_value_groups": 8,
+      "head_dim": 128,
+      "scaling": 0.08838834764831845
+    },
+    "seeds": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "n_conditions": 5,
+    "rows": [
+      {
+        "seed": 1,
+        "qnorm_vs_whole_hidden_maxerr": 0.38851284980773926,
+        "qnorm_changes_norm_pct": 43.438,
+        "rope_vs_bf16cast_maxerr": 0.010060310363769531,
+        "attn_vs_bf16cast_maxerr": 0.0071980953216552734,
+        "attn_argmax_same": true
+      },
+      {
+        "seed": 2,
+        "qnorm_vs_whole_hidden_maxerr": 0.4207274913787842,
+        "qnorm_changes_norm_pct": 43.262,
+        "rope_vs_bf16cast_maxerr": 0.011916160583496094,
+        "attn_vs_bf16cast_maxerr": 0.006132781505584717,
+        "attn_argmax_same": true
+      },
+      {
+        "seed": 3,
+        "qnorm_vs_whole_hidden_maxerr": 0.36284708976745605,
+        "qnorm_changes_norm_pct": 43.097,
+        "rope_vs_bf16cast_maxerr": 0.012265920639038086,
+        "attn_vs_bf16cast_maxerr": 0.00605320930480957,
+        "attn_argmax_same": true
+      },
+      {
+        "seed": 4,
+        "qnorm_vs_whole_hidden_maxerr": 0.6062257289886475,
+        "qnorm_changes_norm_pct": 44.303,
+        "rope_vs_bf16cast_maxerr": 0.009897470474243164,
+        "attn_vs_bf16cast_maxerr": 0.009188652038574219,
+        "attn_argmax_same": true
+      },
+      {
+        "seed": 5,
+        "qnorm_vs_whole_hidden_maxerr": 0.43320345878601074,
+        "qnorm_changes_norm_pct": 44.051,
+        "rope_vs_bf16cast_maxerr": 0.011066436767578125,
+        "attn_vs_bf16cast_maxerr": 0.00689387321472168,
+        "attn_argmax_same": true
+      }
+    ],
+    "mean_qnorm_vs_whole_hidden_maxerr": 0.442303,
+    "mean_rope_bf16cast_maxerr": 0.01104126,
+    "mean_attn_bf16cast_maxerr": 0.00709332,
+    "findings": [
+      "真实 q_norm / k_norm 是**per-head** RMSNorm（L147-148，作用在 head_dim=128 上），不是 hidden_size 上的 norm；把整个 hidden_size 当一维做 norm 会给出明显不同的结果（见 mean_qnorm_vs_whole_hidden_maxerr）。前面所有链路完全没有 q_norm/k_norm 这块。",
+      "GQA：`num_key_value_groups = 32//4 = 8`，`repeat_kv` 先 expand 再 reshape（L92-93）；`scaling = head_dim ** -0.5` = 0.088388（L131）。",
+      "真实 RMSNorm 内部 fp32 算 variance、输出回退到 input_dtype（L296-300）；cos/sin 也 `.to(dtype=x.dtype)`（L424）。所以 BF16 前向里 RoPE 与 attention logits 都有回退误差，量级见 mean_rope_bf16cast_maxerr / mean_attn_bf16cast_maxerr。",
+      "config 里有 `intermediate_size=6144`，但 step=1 / mlp_only=[] 使 (l+1)%1==0 对 48 层全成立 → **48 层全是 SparseMoeBlock，没有 dense MLP 层**（L310-315）。该字段不产生参数，常驻账不能把 dense MLP 算进去。"
+    ],
+    "category": "(c) 合成向量上的 attention 语义观测",
+    "gpu_tested": false,
+    "real_checkpoint_loaded": false
+  },
+  "full_residency_account": {
+    "model": "Qwen/Qwen3-30B-A3B-Base",
+    "inputs": {
+      "L": 48,
+      "E": 128,
+      "k": 8,
+      "d": 2048,
+      "ff": 768,
+      "H": 32,
+      "Hkv": 4,
+      "head_dim": 128,
+      "V": 151936,
+      "dtype": "BF16",
+      "itemsize": 2,
+      "num_key_value_groups": 8
+    },
+    "sparse_layers": {
+      "n_moe_layers": 48,
+      "n_dense_mlp_layers": 0,
+      "note": "step=1 / mlp_only=[] → 0 个 dense MLP 层；intermediate_size 不产生参数"
+    },
+    "breakdown_params": {
+      "expert_per_layer": 603979776,
+      "expert_total": 28991029248,
+      "attn_per_layer": 18874368,
+      "norm_per_layer": 4352,
+      "router_per_layer": 262144,
+      "dense_per_layer": 19140864,
+      "dense_layers_total": 918761472,
+      "embed": 311164928,
+      "lm_head": 311164928,
+      "final_norm": 2048,
+      "dense_total": 1541093376,
+      "total_params": 30532122624
+    },
+    "breakdown_bytes": {
+      "expert_gib": 54.0,
+      "attn_gib": 1.688,
+      "embed_lmhead_gib": 1.159,
+      "dense_total_gib": 2.871,
+      "total_gib": 56.871
+    },
+    "r11_dense_correction": {
+      "r11_dense_gib": 1.183,
+      "r11_missed": "q/k/v/o_proj、post_attention_layernorm、q_norm/k_norm",
+      "corrected_dense_gib": 2.871,
+      "underestimate_gib": 1.688,
+      "note": "R10 的 54.0 GiB 只算专家、R11 的 55.183 GiB 是 header-only 目录里那 194 个张量；两者口径都不含完整 attention 投影。本账是第一个完整分解。"
+    },
+    "kv": {
+      "kv_bytes_per_token_per_layer": 2048,
+      "kv_bytes_per_token_all_layers": 98304,
+      "kv_kib_per_token": 96.0,
+      "accounts": [
+        {
+          "context_len": 1,
+          "kv_bytes": 98304,
+          "kv_gib": 0.0,
+          "resident_lower_bound_gib": 2.871
+        },
+        {
+          "context_len": 4096,
+          "kv_bytes": 402653184,
+          "kv_gib": 0.375,
+          "resident_lower_bound_gib": 3.246
+        },
+        {
+          "context_len": 32768,
+          "kv_bytes": 3221225472,
+          "kv_gib": 3.0,
+          "resident_lower_bound_gib": 5.871
+        }
+      ]
+    },
+    "step_expert_buffer_gib": 3.375,
+    "findings": [
+      "完整参数量 **30.53 B**，与公开「30B-A3B」量级一致（专家 28.99 B + dense 1.54 B）—— 这是账本的自校验。",
+      "**修正 R11**：dense 不是 1.183 GiB，而是 2.871 GiB（低估 1.688 GiB），因为漏了 attention 投影 / post_ln / qk_norm。",
+      "KV cache 每 token **96 KiB**（48 层 × 2 × Hkv4 × hd128 × 2B）；32K 上下文 = 3.00 GiB。",
+      "**「极低显存」的真实下限不是 k/E × 全量**：不可省的三项是 dense 2.87 GiB（含 embed/lm_head/attn）+ KV(S) + 单步激活专家缓冲 3.38 GiB。R10 的 6.25% 只是专家权重占比，不是整机显存占比。"
+    ],
+    "category": "(a) 用真实 config 字段做的完整解析账，非 GPU 实测",
+    "caveats": [
+      "不含激活值 / 临时 buffer / CUDA context / 碎片",
+      "不含量化 scales、tokenizer、采样状态",
+      "假设 BF16、无量化打包、无张量并行",
+      "不是性能数字，不能用于容量规划或选型"
+    ],
+    "gpu_tested": false,
+    "real_checkpoint_loaded": false,
+    "weights_downloaded": false,
+    "weights_directly_usable": false
+  },
+  "new_findings": [
+    "**R5 的 RoPE 内核写错了，且『独立参考』同错**：真实是 split-half `cat(-x[d/2:], x[:d/2])`，R5 是交错式复数配对；两个不是浮点差而是结构性不等价 —— 第五次真实契约盲区、第一个内核实现本身的 bug",
+    "**R11 的 dense 账不完整**：漏了 attention 投影 / post_attention_layernorm / q_norm/k_norm，低估约 1.66 GiB",
+    "真实 q_norm/k_norm 是 **per-head**（head_dim=128），GQA groups=8，scaling=head_dim**-0.5，cos/sin 有 BF16 回退",
+    "step=1/mlp_only=[] → 48 层全是 MoE、0 个 dense MLP 层，config 里的 intermediate_size=6144 不产生参数",
+    "完整参数量 ~30.5 B 与公开 30B-A3B 量级一致（账本自校验）；KV 每 token 96 KiB、32K 上下文 3.0 GiB",
+    "「极低显存」下限 = dense 2.85 GiB + KV(S) + 单步专家缓冲 3.375 GiB，不是 k/E × 全量"
+  ],
+  "honesty": {
+    "source": "curl GitHub raw transformers main，HTTP 200",
+    "raw_source_committed": false,
+    "excerpt_only": true,
+    "weights_all_synthetic": true,
+    "weight_bytes_read": 0,
+    "gpu_tested": false,
+    "real_checkpoint_loaded": false,
+    "real_large_model_loaded": false,
+    "weights_downloaded": false,
+    "default_path_changed": false,
+    "kernels_wired_into_runtime": false,
+    "weights_directly_usable": false
+  }
+}

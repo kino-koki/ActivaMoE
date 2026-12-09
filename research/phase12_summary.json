@@ -1,0 +1,93 @@
+{
+  "round": 12,
+  "focus": "Attention/GQA/RoPE 真实契约 + 完整常驻账 + HF 语义多分片闭环 + dtype→I/O 账",
+  "no_new_mechanism": true,
+  "source": {
+    "url": "https://raw.githubusercontent.com/huggingface/transformers/main/src/transformers/models/qwen3_moe/modeling_qwen3_moe.py",
+    "http": 200,
+    "bytes": 30363,
+    "n_key_lines": 45,
+    "raw_source_committed": false,
+    "excerpt_only": true
+  },
+  "rope_bug": {
+    "verdict": "overturned",
+    "n_contract_blindspots_total": 5,
+    "first_kernel_implementation_bug": true,
+    "hf_vs_true_independent_ref_max": 2.384185791015625e-07,
+    "legacy_vs_legacy_ref_mean_cos": 1.0,
+    "hf_vs_legacy_max": 3.6219325065612793,
+    "hf_vs_legacy_mean_cos": 0.577371,
+    "legacy_valid_for": "交错式 RoPE（部分 GPT-NeoX / 旧实现的约定），**不适用于真实 Qwen3-MoE**",
+    "fix": "新增 `hf_rotate_half` / `hf_inv_freq` / `hf_rope` / `hf_rope_reference`；保留旧 `rope` 原样并明确标注不适用，不改 R5 历史报告正文，只在账本降级其结论"
+  },
+  "attention_semantics": {
+    "shape": {
+      "num_attention_heads": 32,
+      "num_key_value_heads": 4,
+      "num_key_value_groups": 8,
+      "head_dim": 128,
+      "scaling": 0.08838834764831845
+    },
+    "qnorm_vs_whole_hidden_maxerr": 0.442303,
+    "bf16_rope_err": 0.01104126,
+    "bf16_attn_err": 0.00709332,
+    "n_dense_mlp_layers": 0
+  },
+  "residency": {
+    "total_params_b": 30.53,
+    "expert_gib": 54.0,
+    "attn_gib": 1.688,
+    "dense_total_gib": 2.871,
+    "r11_dense_underestimate_gib": 1.688,
+    "kv_kib_per_token": 96.0,
+    "kv_32k_gib": 3.0,
+    "step_expert_buffer_gib": 3.375,
+    "lower_bound_32k_gib": 9.246,
+    "category": "(a) 解析账，非 GPU 实测"
+  },
+  "hf_bridge": {
+    "n_conditions": 9,
+    "k_over_E_pct": 6.25,
+    "all_token_identical_vs_hf_memory": true,
+    "all_ledger_clean": true,
+    "n_token_identical_vs_ours": 6,
+    "r11_bf16_claim_tightened": true
+  },
+  "dtype_io": {
+    "n_conditions": 6,
+    "mean_layer_jaccard": 0.7995,
+    "token_agree_bf16w_pct": 100.0,
+    "token_agree_bf16full_pct": 77.08,
+    "mean_pread_delta": -2.333,
+    "mean_hits_delta": 1.167,
+    "n_pread_changed": 3,
+    "historical_fp32_trace_numbers_are_estimates": true
+  },
+  "new_findings": [
+    "**R5 的 RoPE 内核写错了，且『独立参考』同错**：真实是 split-half `cat(-x[d/2:], x[:d/2])`，R5 是交错式复数配对；两个不是浮点差而是结构性不等价 —— 第五次真实契约盲区、第一个内核实现本身的 bug",
+    "**R11 的 dense 账不完整**：漏了 attention 投影 / post_attention_layernorm / q_norm/k_norm，低估约 1.66 GiB",
+    "真实 q_norm/k_norm 是 **per-head**（head_dim=128），GQA groups=8，scaling=head_dim**-0.5，cos/sin 有 BF16 回退",
+    "step=1/mlp_only=[] → 48 层全是 MoE、0 个 dense MLP 层，config 里的 intermediate_size=6144 不产生参数",
+    "完整参数量 ~30.5 B 与公开 30B-A3B 量级一致（账本自校验）；KV 每 token 96 KiB、32K 上下文 3.0 GiB",
+    "「极低显存」下限 = dense 2.85 GiB + KV(S) + 单步专家缓冲 3.375 GiB，不是 k/E × 全量",
+    "真实 HF 语义（router 开关 + BF16 回退 + expert index 升序累加）接进多分片 pread 链路后闭环成立：9 组逐 token 一致、记账干净",
+    "链路用**完整 BF16 口径**（含 router logits 回退），与 ours 口径只有 6/9 组逐 token 一致 —— **收紧** R11 的「BF16 回退 token 全一致」结论：那只在「仅权重回退」窄口径下成立（本轮对照：仅权重回退 token 一致率 100.0%，连 logits 一起回退降到 77.08%）",
+    "R11 的 dtype 口径限定终于有了数字：逐层激活 Jaccard、pread / 缓存命中差都已量化，历史 fp32 轨迹数字只能当同量级估计"
+  ],
+  "claim_ledger_appended": [
+    "C22",
+    "C23",
+    "C24",
+    "C25",
+    "C26"
+  ],
+  "gpu_tested": false,
+  "real_large_model_loaded": false,
+  "real_checkpoint_loaded": false,
+  "weights_downloaded": false,
+  "default_path_changed": false,
+  "kernels_wired_into_runtime": false,
+  "weights_directly_usable": false,
+  "category": "(b) 公开源码静态核对 + (c) 合成离线账 + (a) 解析账"
+}

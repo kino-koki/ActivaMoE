@@ -14,7 +14,7 @@
 | P2 | 加载器抽象在 CPU 上通过一致性测试 | ✅ 已完成 | 偏移表重建：分片逐字节相同、三后端 3/3 |
 | P3 | 命名适配 + 语义 gap 清单 | ✅ 本轮完成 | `research/name_probe/naming_report.json` 4/4 |
 | P4 | 真实权重 + 可用 GPU + 同口径基线系统 | ❌ **未满足** | 需要外部资源 |
-| P5 | 专家前向改为 SwiGLU / 真实量化反量化 / RoPE | ⚠️ **部分推进**：4 个内核 + 合成链路 + 源码契约 + 融合闭环 + 鲁棒性复验 + 多分片修复 + **真实计算图语义逐项对齐**；**真实权重端到端仍未满足** | `run_phase5/6/7/8/9/10/11.py`，见下各节 |
+| P5 | 专家前向改为 SwiGLU / 真实量化反量化 / RoPE | ⚠️ **部分推进**：4 个内核（**其中 RoPE 已证伪**）+ 合成链路 + 源码契约 + 融合闭环 + 鲁棒性复验 + 多分片修复 + 真实计算图语义 + **Attention/GQA/RoPE 契约核对与修正**；**真实权重端到端仍未满足** | `run_phase5/6/7/8/9/10/11/12.py`，见下各节 |
 
 **P4 / P5 是硬门槛**。在它们到位前，任何「GPU 加速比」都是编造。
 尤其注意 `naming.py` 的结论：**能解析出 `(层,专家)` 偏移表 ≠ 能加载
@@ -206,7 +206,8 @@ checkpoint**；真实权重下载仍 403；无 attention / KV / tokenizer /
 
 **P5 现在准确说法**：内核写对了 + 分立/融合两条合成链路都闭环 +
 真实建模源码契约核对 + P4 已接口化 + 历轮结论跨 seed 复验 +
-多分片正确性 bug 已修 + 真实计算图语义已逐项对齐；**真实权重端到端没做**。
+多分片正确性 bug 已修 + 真实计算图语义已逐项对齐 + Attention/RoPE 契约
+已核对（并修掉一个内核 bug）；**真实权重端到端没做**。
 
 ### 第九轮：历轮结论的鲁棒性复验（不新增机制）
 
@@ -403,6 +404,95 @@ dense 1.183 GiB；第十轮 54.0 GiB 只算专家，口径不矛盾）。
 大模型权重**、默认推理路径未改、`weights_directly_usable` 仍
 **False**。`claim_ledger.md` 追加 C18–C21（2 条推翻、1 条降级、
 1 条需限定）。
+
+### 第十二轮：Attention / GQA / RoPE 契约 + 完整常驻账 + HF 语义闭环
+
+前十一轮一直把「attention / KV / RoPE 未适配」挂在 P5 缺口里，但没
+真去读那部分源码。这轮 curl 同一份 `modeling_qwen3_moe.py`，
+核对 attention 段（**只提交 45 条关键行摘录**）。
+
+**1. 抓到第一个内核实现本身的 bug（第五次真实契约盲区）。**
+真实 `rotate_half`（L51-55）是
+`cat(-x[..., d//2:], x[..., :d//2])` —— **前后半分配对**；
+R5 `kernels.rope` 用 `x[..., 0::2] / x[..., 1::2]` ——
+**交错式复数配对**（GPT-NeoX 风格）。两者角度序列相同、配对维度
+完全不同：12 seed × 5 pos = 60 组下最大差 **3.6219**、平均 cos
+**0.5774**，是结构性不等价而非浮点差。更糟的是 R5 的
+`rope_reference` 也是交错式复数实现（两者 cos ≈ **1.0000**，
+差异仅 fp32 向量化 vs Python 双精度舍入），所以「与独立参考对拍
+全过」是**两个同错实现互相验证**。
+
+修法：新增 `hf_rotate_half` / `hf_inv_freq` / `hf_rope` /
+`hf_rope_reference`（真独立复数参考，按 split-half 配对），与真实
+参考 maxerr **2.38e-7**；旧 `rope` 原样保留并明确标注「交错式，
+**不适用于真实 Qwen3-MoE**」，不改 R5 历史报告正文，只在账本
+把其结论标为已推翻。
+
+**2. 其余真实 attention 语义**：`q_norm` / `k_norm` 是 **per-head**
+RMSNorm（L147-148，作用在 head_dim=128，不是 hidden_size）——
+把整个 hidden_size 当一维做 norm 平均差 **0.4423**；
+`num_key_value_groups = 32//4 = 8`、`repeat_kv` 先 expand 再
+reshape（L92-93）、`scaling = head_dim ** -0.5 = 0.088388`；
+真实 RMSNorm 内部 fp32 算 variance、输出回退 input_dtype
+（L296-300），cos/sin 也 `.to(dtype=x.dtype)`（L424），
+BF16 回退误差 RoPE **0.0110** / attn logits **0.0071**。
+`config.intermediate_size=6144` **不产生参数**：step=1 /
+mlp_only=[] 使 `(l+1)%1==0` 对 48 层全成立（L310-315），
+**0 个 dense MLP 层**，不能把 dense MLP 算进常驻账。
+
+**3. 完整常驻账，修正 R11 的不完整 dense。** R11 的 header-only
+目录只放了 router + input_layernorm + embed + lm_head，算出
+dense **1.183 GiB**，漏了 q/k/v/o_proj、post_attention_layernorm、
+q_norm/k_norm。完整分解：
+
+| 项 | 值 |
+|---|---:|
+| 专家三矩阵 | **54.0 GiB** (28.99 B params) |
+| attention 投影 | 1.688 GiB |
+| embed + lm_head | 1.159 GiB |
+| dense 合计 | **2.871 GiB** (低估 **1.688**) |
+| 完整参数量 | **30.53 B**（与公开 30B-A3B 量级自校验） |
+| KV cache | **96 KiB/token**，32K = **3.0 GiB** |
+| 单步专家缓冲 | 3.375 GiB |
+
+**「极低显存」的真实下限不是 `k/E × 全量`**：不可省的三项是
+dense 2.871 + KV(32K) 3.0 + 单步专家缓冲 3.375 ≈ **9.246 GiB**。
+R10 的 6.25% 只是**专家权重占比**，不是整机显存占比。
+该账是 (a) 解析值，不含激活值 / 临时 buffer / CUDA context /
+碎片，不是性能数字，不能用于容量规划。
+
+**4. 把真实 HF 语义真正接进多分片链路。** `HFSemanticsRunner`
+复用 R10 的 `(shard,start,end)` 二维偏移表 / pread / 缓存，
+只把 router（`norm_topk_prob` 开关 + BF16 权重回退 + 可选
+BF16 logits）与累加（expert index 升序、先算输出再乘权重）换成
+真实实现。真实 k/E=6.25%（E=128/k=8，小 d/ff 合成权重）：
+3 seed × 3 分片模式 = **9 组全部逐 token 与同口径内存参考一致**、
+漏读 0 / 意外读 0 / 未激活字节零触碰 / `total_size` 对账一致 /
+完整性错误 0。**「只加载激活专家、不改输出」在真实 k/E 比例 +
+真实 HF 语义 + 多分片契约下仍成立。**
+
+但与 ours 口径链路只有 **6/9** 组逐 token 一致：本链路用的是
+**完整 BF16 口径**（router logits 也回退），而 R11 的
+`bf16cast` 只回退 top-k 权重、logits 仍 fp32。真实 `F.linear`
+在 BF16 下输出本来就是 BF16，所以这 3 组分岔**收紧了 R11 的
+「BF16 回退 token 全一致」结论** —— 那只在「仅权重回退」的
+窄口径下成立。
+
+**5. dtype → I/O 账：把「需加口径限定」变成数字。** 6 seed ×
+8 token 对照：仅回退权重时 token 一致率 **100.0%**（印证 R11），
+连 logits 一起回退降到 **77.08%**；逐层激活集合平均 Jaccard
+**0.7995**；`pread` 均值差 **-2.333**、命中数差 **+1.167**、
+**3/6** 个 seed 出现 pread 变化。结论：前面基于 fp32 路由权重做的
+缓存命中 / 预取 / 跨请求去重数字，在真实 BF16 口径下**不能当精确值
+引用**，只能当同量级估计；差异是**小量级**，本轮给的是差异量级，
+不是新的性能结论。
+
+**边界**：权重全部合成 BF16；链路仍无 attention / KV /
+tokenizer / RoPE 接入；`argmax` 走线性 head + 合成权重；
+**完全未 GPU 实测、未下载或加载真实大模型权重**、默认推理路径
+未改、`weights_directly_usable` 仍 **False**。
+`claim_ledger.md` 追加 C22–C26（2 条推翻、1 条收紧、1 条需限定、
+1 条实证账）。
 
 ## 1. 最小硬件 / 软件配置（建议，不是已拥有）
 

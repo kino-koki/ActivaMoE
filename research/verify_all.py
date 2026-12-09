@@ -214,6 +214,44 @@ def check_disclaimers(checks):
             "real_shape_offset_probe_cross_shard.cross_shard_pct",
             "honesty.weight_bytes_read",
             "honesty.gpu_tested"],
+        "phase12_summary.json": [
+            "source.http", "source.excerpt_only",
+            "source.raw_source_committed",
+            "rope_bug.verdict",
+            "rope_bug.n_contract_blindspots_total",
+            "rope_bug.first_kernel_implementation_bug",
+            "rope_bug.legacy_vs_legacy_ref_mean_cos",
+            "rope_bug.hf_vs_legacy_max",
+            "residency.total_params_b",
+            "residency.dense_total_gib",
+            "residency.r11_dense_underestimate_gib",
+            "residency.kv_32k_gib",
+            "residency.lower_bound_32k_gib",
+            "attention_semantics.n_dense_mlp_layers",
+            "hf_bridge.all_token_identical_vs_hf_memory",
+            "hf_bridge.all_ledger_clean",
+            "hf_bridge.n_token_identical_vs_ours",
+            "hf_bridge.r11_bf16_claim_tightened",
+            "dtype_io.mean_layer_jaccard",
+            "dtype_io.token_agree_bf16w_pct",
+            "dtype_io.token_agree_bf16full_pct",
+            "dtype_io.mean_pread_delta",
+            "dtype_io.n_pread_changed",
+            "gpu_tested", "real_checkpoint_loaded",
+            "weights_downloaded", "default_path_changed",
+            "weights_directly_usable"],
+        "attn_contract/attn_contract_report.json": [
+            "attn_source_excerpt.http",
+            "rope_convention_audit.finding",
+            "qk_norm_and_gqa_probe.shape.num_key_value_groups",
+            "full_residency_account.r11_dense_correction",
+            "full_residency_account.sparse_layers.n_dense_mlp_layers",
+            "honesty.weight_bytes_read"],
+        "hf_bridge/hf_bridge_report.json": [
+            "hf_semantics_bridge.finding",
+            "dtype_io_account.mean_token_agree_bf16w_pct",
+            "dtype_io_account.finding",
+            "gpu_tested"],
     }
     for fn, paths in expect.items():
         p = os.path.join(OUT, fn)
@@ -724,6 +762,91 @@ def check_disclaimers(checks):
                             OUT, "claim_ledger.md"),
                             encoding="utf-8").read()))
 
+    # ---- 第十二轮：Attention/RoPE 契约 + 完整账 + HF 闭环 ----
+    s12 = json.load(open(os.path.join(OUT, "phase12_summary.json"),
+                         encoding="utf-8"))
+    checks.append(check("第十二轮标记未 GPU / 未下载权重 / 未改默认路径",
+                        s12.get("gpu_tested") is False
+                        and s12.get("real_checkpoint_loaded") is False
+                        and s12.get("weights_downloaded") is False
+                        and s12.get("default_path_changed") is False
+                        and s12.get("weights_directly_usable") is False
+                        and s12.get("source", {})
+                        .get("raw_source_committed") is False))
+    ac = json.load(open(os.path.join(OUT, "attn_contract",
+                                     "attn_contract_report.json"),
+                        encoding="utf-8"))
+    checks.append(check("真实 attention 源码只留摘录、关键行齐全",
+                        ac.get("attn_source_excerpt", {})
+                        .get("http") == 200
+                        and len(ac.get("attn_source_excerpt", {})
+                                .get("key_lines", {})) >= 40
+                        and os.path.isfile(os.path.join(
+                            OUT, "attn_contract",
+                            "attn_source_excerpt.txt"))))
+    rb = s12.get("rope_bug", {})
+    checks.append(check("RoPE 内核 bug 被推翻且第五次盲区已登记",
+                        rb.get("verdict") == "overturned"
+                        and rb.get("n_contract_blindspots_total") == 5
+                        and rb.get("first_kernel_implementation_bug")
+                        is True
+                        and rb.get("legacy_vs_legacy_ref_mean_cos")
+                        >= 0.999
+                        and rb.get("hf_vs_legacy_max") > 1.0
+                        and "同错实现互" in ac.get(
+                            "rope_convention_audit", {})
+                        .get("finding", "")))
+    rr = s12.get("residency", {})
+    checks.append(check("完整常驻账修正 R11 并自校验 30.53B",
+                        rr.get("total_params_b") == 30.53
+                        and rr.get("dense_total_gib") == 2.871
+                        and rr.get("r11_dense_underestimate_gib")
+                        == 1.688
+                        and rr.get("kv_32k_gib") == 3.0
+                        and rr.get("lower_bound_32k_gib") == 9.246
+                        and s12.get("attention_semantics", {})
+                        .get("n_dense_mlp_layers") == 0))
+    hb = s12.get("hf_bridge", {})
+    checks.append(check("真实 HF 语义接入多分片链路闭环成立",
+                        hb.get("all_token_identical_vs_hf_memory") is True
+                        and hb.get("all_ledger_clean") is True
+                        and hb.get("n_conditions") == 9
+                        and hb.get("k_over_E_pct") == 6.25
+                        and hb.get("r11_bf16_claim_tightened") is True
+                        and hb.get("n_token_identical_vs_ours") < 9))
+    di = s12.get("dtype_io", {})
+    checks.append(check("完整 BF16 logits 收紧 R11 的 token 全一致结论",
+                        di.get("token_agree_bf16w_pct") == 100.0
+                        and di.get("token_agree_bf16full_pct") < 90
+                        and "**BF16 logits**" in ac.get(
+                            "full_residency_account", {}).get(
+                            "findings", [""])[0] + " ".join(
+                            json.load(open(os.path.join(
+                                OUT, "hf_bridge",
+                                "hf_bridge_report.json"),
+                                encoding="utf-8"))["dtype_io_account"]
+                            .get("finding", "").split())))
+    checks.append(check("dtype→I/O 账：Jaccard / pread / 命中差如实记录",
+                        di.get("mean_layer_jaccard") < 0.9
+                        and abs(di.get("mean_pread_delta", 0)) < 10
+                        and di.get("n_pread_changed") >= 1
+                        and di.get("historical_fp32_trace_numbers_are_estimates")
+                        is True))
+    gm6 = open(os.path.join(OUT, "GPU_MIGRATION.md"),
+               encoding="utf-8").read()
+    checks.append(check("施工图已写明第十二轮 RoPE bug / 完整账 / 闭环",
+                        "第十二轮" in gm6
+                        and "rotate_half" in gm6
+                        and "2.871" in gm6
+                        and "9.246" in gm6
+                        and "77.08" in gm6))
+    led = open(os.path.join(OUT, "claim_ledger.md"),
+               encoding="utf-8").read()
+    checks.append(check("可读账本已追加第十二轮 C22–C26",
+                        "第十二轮追加" in led
+                        and all(f"C{i}" in led
+                                for i in (22, 23, 24, 25, 26))))
+
 
 def check_policy_parity(checks):
     """运行时 store 与离线模拟是否真的同源。"""
@@ -852,7 +975,8 @@ python research/run_phase8.py       # 第八轮：融合格式链路闭环 + P4 
 python research/run_phase9.py       # 第九轮：跨 seed 鲁棒性复验 + 结论修订账本
 python research/run_phase10.py      # 第十轮：多分片契约修复 + 真实公开元数据审计
 python research/run_phase11.py      # 第十一轮：真实计算图语义对齐 + 真实形状偏移表压测
-python research/verify_all.py       # 收口：口径 + 同源 + 往返 + 接入层 + 内核 + 链路 + 契约 + 融合 + 鲁棒性 + 分片 + 语义
+python research/run_phase12.py      # 第十二轮：Attention/RoPE 契约 + 完整常驻账 + HF 语义闭环
+python research/verify_all.py       # 收口：口径 + 同源 + 往返 + 接入层 + 内核 + 链路 + 契约 + 融合 + 鲁棒性 + 分片 + 语义 + attn
 ```
 
 ## 第三、四轮
@@ -867,6 +991,7 @@ python research/verify_all.py       # 收口：口径 + 同源 + 往返 + 接入
 | 九（鲁棒性） | 8 seed × 3 拓扑复验缓存结论；12 seed 复验激活漂移；48 配置解析稀疏层；13 条结论修订账本 | 缓存两结论 **24/24 稳定**（但预算网格**内生性**已声明）；抓到第六轮**判据口径错误**（layer0 12/12、整步 8/12）；一致率跨 seed **0~100%**；默认 step=1 时高估 0；账本 6 站得住 / 3 降级 / 3 推翻 / 1 需限定 |
 | 十（分片） | 真实多分片 `index.json` 契约；修 `inspect_checkpoint` 静默漏报；真实公开 config/index 文本审计；真实规模解析账 | **12 布局里 11 种旧路径给错、7 种「非零但错误」部分漏报**；第三次命名盲区（MLX `switch_mlp`）；真实 30B-A3B 单步 **3.375 GiB**、驻留比 **6.25%**、缓存阈值同为 3.375 GiB；48 层全 MoE、高估 0 |
 | 十一（语义） | 对真实建模源码逐项对齐 R8 链路；按真实 k/E 比例多层自回归；真实形状 header-only 偏移表压测 | **R7 的 E+1=共享专家被推翻**（是 mask padding 占位类）；k=2 掩盖累加顺序差异、真实 k=8 才显现（但 token 级等价）；单步 argmax 全一致是假象，关归一化在真实比例下 **6/6 组第 0 步激活翻转**、token 一致率 **25.69% vs 94.44%**；BF16 回退改轨迹不改 token；**6144 条目 / 零权重字节读写**算对 |
+| 十二（attn） | 真实 `rotate_half`/qk_norm/GQA/RoPE 源码核对；完整常驻账；把真实 HF 语义接进多分片链路；dtype→I/O 账 | **R5 的 RoPE 内核写错且『独立参考』同错**（第五次盲区、首个内核 bug，hf vs legacy cos **0.5774**）；**R11 dense 低估 1.688 GiB**（1.183→2.871）；完整参数 **30.53 B** 自校验；32K 不可省下限 **9.246 GiB**；完整 BF16（含 logits 回退）使 token 一致率 **100%→77.08%**，**收紧** R11 结论；逐层 Jaccard **0.7995**、pread 差 **-2.333**；闭环 9/9 与同口径参考一致 |
 | 四（接入层） | 4 套主流 MoE 命名适配、外部 trace 导入与敏感性、全仓声明审计、**GPU 迁移施工图** | **名字能解析 ≠ 权重能直接用**（7 项 gap，CPU 仅可验 2 项）；上一轮「策略收益有限」是**负载依赖**结论；4 份旧报告补齐 0.1α 口径头 |
 
 第四轮产物：`name_probe/naming_report.json`、
@@ -903,6 +1028,9 @@ P4（真实权重 + GPU + 同口径基线）与 P5（SwiGLU / 真实反量化 / 
 | `robustness/robustness_report.json` | 24 组缓存 + 12 seed 漂移 + 48 配置解析 | 100%/100%；layer0 12/12、整步 8/12；step=1 高估 0 |
 | `shard_bridge/shard_bridge_report.json` | 多分片链路 / 审计 / 12 布局扫描 | 9 组逐 token 一致、记账全干净；11/12 旧路径错 |
 | `real_semantics/real_semantics_report.json` | 真实语义对拍 / 自回归 / E+1 纠正 / 形状压测 | 25.69% vs 94.44%；6144 条目；零权重字节读写 |
+| `attn_contract/attn_contract_report.json` | RoPE bug / qk_norm / GQA / 完整常驻账 | hf vs legacy cos 0.5774；30.53 B；32K 下限 9.246 GiB |
+| `attn_contract/attn_source_excerpt.txt` | Attention 段真实源码关键行摘录（45 条） | **不提交第三方源码副本** |
+| `hf_bridge/hf_bridge_report.json` | 真实 HF 语义多分片闭环 + dtype→I/O 账 | 9/9 闭环；Jaccard 0.7995；pread 差 -2.333 |
 | `real_semantics/source_excerpt.txt` | 真实建模源码关键行摘录（22 条） | **不提交第三方源码副本** |
 | `real_meta_report.json` | 真实公开 config/index 文本登记 + 规模账 | **非本沙盒下载的原始文件**；跨量化格式**不可横比** |
 | `claim_ledger.md` | 13 条历史结论 + 第十轮追加 4 条 | 引用历史数字前必查 `status` 与 `scope` |
@@ -951,6 +1079,10 @@ P4（真实权重 + GPU + 同口径基线）与 P5（SwiGLU / 真实反量化 / 
   语义对拍中的 `argmax` 是**线性 head + 合成权重**，不是真实语言模型
   输出；`norm_topk_prob`/BF16 回退结论是**多层合成离线观测**，需加
   dtype 口径限定，不可直接外推真实 BF16 前向的激活轨迹；
+- 第十二轮**修正 R5 的 RoPE 内核结论**（内核本身写错，旧实现保留并标注
+  不适用真实模型）；**修正 R11 的 dense 1.183 GiB**；完整常驻账是
+  (a) 解析值、非 GPU 实测，不含激活值/临时 buffer/CUDA context/碎片；
+  dtype→I/O 账是合成离线对照，历史 fp32 轨迹数字只能当**同量级估计**；
 - 报告第十一章列出的 9 类结论，全部必须等真实 GPU + 真实权重
   （见 `GPU_MIGRATION.md` 的 E1–E9 与 P4/P5 门槛）。
 
