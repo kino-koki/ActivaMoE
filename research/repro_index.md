@@ -21,7 +21,8 @@ python research/run_phase11.py      # 第十一轮：真实计算图语义对齐
 python research/run_phase12.py      # 第十二轮：Attention/RoPE 契约 + 完整常驻账 + HF 语义闭环
 python research/run_phase13.py      # 第十三轮：config 逐字段核对 + 上下文口径 + 量化打包契约
 python research/run_phase14.py      # 第十四轮（收口轮）：结构完整 decoder 链路 + 量化 5 步转换器
-python research/verify_all.py       # 收口：口径 + 同源 + 往返 + 接入层 + 内核 + 链路 + 契约 + 融合 + 鲁棒性 + 分片 + 语义 + attn + 元数据 + 完整结构
+python research/run_phase15.py      # 第十五轮：接真实权重前的最后三项静态前置
+python research/verify_all.py       # 收口：口径 + 同源 + 往返 + 接入层 + 内核 + 链路 + 契约 + 融合 + 鲁棒性 + 分片 + 语义 + attn + 元数据 + 完整结构 + 静态前置
 ```
 
 ## 第三、四轮
@@ -39,6 +40,7 @@ python research/verify_all.py       # 收口：口径 + 同源 + 往返 + 接入
 | 十二（attn） | 真实 `rotate_half`/qk_norm/GQA/RoPE 源码核对；完整常驻账；把真实 HF 语义接进多分片链路；dtype→I/O 账 | **R5 的 RoPE 内核写错且『独立参考』同错**（第五次盲区、首个内核 bug，hf vs legacy cos **0.5774**）；**R11 dense 低估 1.688 GiB**（1.183→2.871）；完整参数 **30.53 B** 自校验；32K 不可省下限 **9.246 GiB**；完整 BF16（含 logits 回退）使 token 一致率 **100%→77.08%**，**收紧** R11 结论；逐层 Jaccard **0.7995**、pread 差 **-2.333**；闭环 9/9 与同口径参考一致 |
 | 十三（契约） | 首次逐字段核对元数据本身；上下文三档 KV 账；MLX/AWQ/自研量化打包契约；model 级边界 | **18 字段一致 / 0 错 / 1 快照分歧 / 15 漏登记 / 默认值陷阱 5 处**；`head_dim` **不在 Config 类**（兜底 64 会少 0.844 GiB）；**R12 的 9.246 只是 32K 档**，40960→**9.996**、128K→**18.246 GiB**；**第六次盲区：自研 int4 是第三种量化格式**，误读相对 L2 **1.21 / 0.73**；token 结论建立在合成 head + ones final norm |
 | 十四（**收口**） | 结构完整 decoder 参考链路（含 attention/GQA/qk_norm/split-half RoPE/causal mask/KV cache/final norm/lm_head）+ 纯 Python 独立参考 + 量化 5 步转换器 | **核心主张在完整结构下仍成立**（激活专家 vs 全量 maxerr **0**、cache vs 重算 **~1e-6**、3/3 逐 token 一致）；纯 Python 独立参考 maxerr **~1e-6**，挡住「同错互验」；**R12 RoPE bug 在完整链路里确实改输出**（交错式 token 一致率 **33.33%**）、tied head **0%**；量化转换器可执行：**AWQ group 对齐 128→128 无损**（0.143822）、跨 group **0.200838**、MLX 轴不同**必有损**（0.16519）、漏 order 逆重排 **1.234716**；**CPU 侧静态核对到此收口** |
+| 十五（**静态前置补完**） | 完整 checkpoint 键清单 / 形状·轴契约；generation_config + 停止条件；完整 decoder 的 BF16 复验 | **HF 融合版 531 键 / 30.53 B / 56.87 GiB BF16**，与 R12 **独立自校验一致**；**R11 探针漏 337 键且把 `lm_head.weight` 写成 `[d,V]`（真实 `[V,d]`）**（第七次契约盲区）；所有 Linear 是 `(out,in)` → 接权重须转置；**74 GB 全量常驻 vs 9.246 GiB 按需下限两个口径**；**Base eos 151643 与 tokenizer 151645 冲突**（issue #1422）、R14 **从没检查 EOS**；**BF16 在完整 decoder 上 100% token 一致，与 R12 的 77.08% 相反**（gap 1.158 > 扰动 0.0696）；**静态侧至此真的做完** |
 | 四（接入层） | 4 套主流 MoE 命名适配、外部 trace 导入与敏感性、全仓声明审计、**GPU 迁移施工图** | **名字能解析 ≠ 权重能直接用**（7 项 gap，CPU 仅可验 2 项）；上一轮「策略收益有限」是**负载依赖**结论；4 份旧报告补齐 0.1α 口径头 |
 
 第四轮产物：`name_probe/naming_report.json`、
@@ -75,6 +77,8 @@ P4（真实权重 + GPU + 同口径基线）与 P5（SwiGLU / 真实反量化 / 
 | `robustness/robustness_report.json` | 24 组缓存 + 12 seed 漂移 + 48 配置解析 | 100%/100%；layer0 12/12、整步 8/12；step=1 高估 0 |
 | `shard_bridge/shard_bridge_report.json` | 多分片链路 / 审计 / 12 布局扫描 | 9 组逐 token 一致、记账全干净；11/12 旧路径错 |
 | `real_semantics/real_semantics_report.json` | 真实语义对拍 / 自回归 / E+1 纠正 / 形状压测 | 25.69% vs 94.44%；6144 条目；零权重字节读写 |
+| `preflight/preflight_report.json` | 531 键清单 / eos 冲突 / BF16 复验 | 30.53 B 自校验；151643≠151645；100% vs 77.08% |
+| `preflight/preflight_excerpt.txt` | 建模源码 / generation_config 关键行摘录 | 非 curl 原始文件；不提交第三方源码副本 |
 | `full_decoder/full_decoder_report.json` | 结构完整链路 / 独立参考 / 量化 5 步转换器 | 激活 vs 全量 0 误差；交错式 RoPE 33.33%；AWQ 无损 0.143822 |
 | `meta_contract/meta_contract_report.json` | config 三方对账 / 上下文三档 / 量化格式对拍 | 18 一致、5 陷阱；18.246 GiB；误读 1.21 |
 | `meta_contract/source_excerpt.txt` | 两份 config 快照 + 多份源码关键行摘录 | **非 curl 原始文件**；不提交第三方源码副本 |
@@ -89,7 +93,7 @@ P4（真实权重 + GPU + 同口径基线）与 P5（SwiGLU / 真实反量化 / 
 
 ## 收口自检
 
-- 检查项 **138/138** 通过
+- 检查项 **148/148** 通过
 - 运行时缓存与离线 A/B **同源**（`VictimSelector`），默认策略仍是 `lru`
 - `--cache-policy` / `--gemm-backend` 为可开关能力，**未改默认推理路径**
 

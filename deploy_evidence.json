@@ -1985,5 +1985,129 @@
     "no_tokenizer": true,
     "production_ready": false,
     "p5_status": "CPU 侧静态核对收口：内核（RoPE 已证伪）+ 合成链路 + 源码契约 + P4接口化 + 鲁棒性复验 + 多分片修复 + 真实计算图语义 + Attention/RoPE 契约 + HF 语义闭环 + 元数据核对 + 量化打包契约证伪 + 结构完整 decoder 参考链路 + 量化 5 步转换器；真实权重端到端仍没做"
+  },
+  "round23_static_preflight": {
+    "trigger": "继续：补完接真实权重前的最后三项静态前置",
+    "version_unchanged": "0.1α (0.1a0)",
+    "default_path_behavior_unchanged": true,
+    "static_preflight_complete": true,
+    "new_modules": [
+      "activamoe/preflight.py",
+      "research/run_phase15.py",
+      "research/preflight/preflight_report.json",
+      "research/preflight/preflight_excerpt.txt"
+    ],
+    "no_new_mechanism": true,
+    "sources": {
+      "modeling_source": "curl HTTP 200 / 30363 B，只提交关键行摘录",
+      "generation_config": "公开页面收录文本，非 curl 原始文件",
+      "qwen3_issue_1422": "公开页面收录文本",
+      "vllm_recipe": "公开页面收录文本",
+      "raw_source_committed": false,
+      "excerpt_only": true
+    },
+    "key_manifest": {
+      "is_derived_not_read": true,
+      "n_keys_total": 531,
+      "n_keys_per_layer": 11,
+      "n_layers": 48,
+      "top_level_keys": [
+        "model.embed_tokens.weight",
+        "model.norm.weight",
+        "lm_head.weight"
+      ],
+      "total_params_b": 30.532,
+      "total_gib_bf16": 56.871,
+      "r12_selfcheck_agree": true,
+      "r11_missing_per_layer": 7,
+      "r11_missing_total": 337,
+      "r11_lm_head_shape": "[d, V]",
+      "real_lm_head_shape": "[V, d]",
+      "linear_axis": "real (out,in) vs synthetic (in,out) → q/k/v/o_proj 与 lm_head 接权重须转置",
+      "qk_norm_shape": "[head_dim=128]，不是 [hidden_size=2048]",
+      "naming_variants": [
+        "HF 融合 531",
+        "旧 per-expert 18867",
+        "MLX switch_mlp 1351",
+        "AWQ 56115"
+      ],
+      "vram_two_scopes": {
+        "ondemand_32k_floor_gib": 9.246,
+        "vllm_bf16_minimum_gb": 74
+      }
+    },
+    "generation_contract": {
+      "base": {
+        "bos_token_id": 151643,
+        "do_sample": false,
+        "eos_token_id": 151643,
+        "max_new_tokens": 2048,
+        "transformers_version": "4.37.0"
+      },
+      "instruct_2507": {
+        "do_sample": true,
+        "eos_token_id": [
+          151645,
+          151643
+        ],
+        "temperature": 0.7,
+        "top_p": 0.8,
+        "top_k": 20
+      },
+      "eos_mismatch": "generation_config 151643 vs tokenizer 151645，QwenLM/Qwen3 issue #1422 官方 2025-05-20 修复",
+      "r14_had_no_eos_check": true,
+      "deterministic_probe": {
+        "absent_eos_never_misfires": true,
+        "with_eos_matches_expected_pos": "3/3 seed",
+        "wrong_eos_changes_length": true,
+        "no_candidate_registered": true
+      },
+      "honesty": "真实 eos 151643 超出合成词表 V=24，只能验证停止机制存在与否，不能验证真实 eos 取值"
+    },
+    "bf16_full_decoder": {
+      "n_conditions": 5,
+      "r12_reference_pct": 77.08,
+      "bf16_global_token_agree_pct": 100.0,
+      "bf16_global_logits_maxerr": 0.0696,
+      "bf16_weights_logits_maxerr": 0.062,
+      "mean_top1_top2_gap": 1.1581,
+      "min_top1_top2_gap": 0.4856,
+      "verdict": "与 R12 相反：BF16 不翻转 token，因 gap >> 扰动；「BF16 会不会改 token」依赖链路结构，不能从简化链路外推",
+      "hf_precision": "混合精度：RMSNorm L296-300 / attn softmax L113 / router L262-266 在 fp32 归约后 .to(dtype) 回退",
+      "bf16_is_bit_level_simulation": true
+    },
+    "claim_ledger_appended": [
+      "C37 R11 形状探针 已推翻",
+      "C38 轴契约需转置",
+      "C39 74GB 双口径",
+      "C40 从没检查 EOS 已推翻",
+      "C41 R12 BF16 已收紧"
+    ],
+    "static_side_truly_done": [
+      "config 34 字段三方对账",
+      "建模源码语义逐行核对",
+      "结构完整参考链路 + 纯 Python 独立参考",
+      "量化契约 + 5 步转换器",
+      "完整键清单/轴契约",
+      "生成配置与停止条件",
+      "完整 decoder 的 BF16 复验",
+      "剩余：真实权重(403)/tokenizer/GPU"
+    ],
+    "selfcheck": {
+      "verify_all": "148/148",
+      "product": "70/70",
+      "framework": "52/52",
+      "single": "48/48",
+      "quant_three_backends": "48/48 each",
+      "pool_2w": "24/24",
+      "pool_3w": "24/24"
+    },
+    "gpu_tested": false,
+    "real_large_model_loaded": false,
+    "real_checkpoint_loaded": false,
+    "weights_downloaded": false,
+    "no_tokenizer": true,
+    "production_ready": false,
+    "p5_status": "静态侧前置全部完成；真实权重端到端仍没做"
   }
 }

@@ -228,7 +228,8 @@ python research/run_phase11.py      # 第十一轮：真实计算图语义对齐
 python research/run_phase12.py      # 第十二轮：Attention/RoPE 契约 + 完整常驻账 + HF 语义闭环
 python research/run_phase13.py      # 第十三轮：config 逐字段核对 + 上下文口径 + 量化打包契约
 python research/run_phase14.py      # 第十四轮（收口轮）：结构完整 decoder 链路 + 量化 5 步转换器
-python research/verify_all.py       # 138 项口径 + 同源 + 往返 + 接入层 + 内核 + 链路 + 契约 + 融合 + 鲁棒性 + 分片 + 语义 + attn + 元数据 + 完整结构自检
+python research/run_phase15.py      # 第十五轮：接真实权重前的最后三项静态前置
+python research/verify_all.py       # 148 项口径 + 同源 + 往返 + 接入层 + 内核 + 链路 + 契约 + 融合 + 鲁棒性 + 分片 + 语义 + attn + 元数据 + 完整结构 + 静态前置自检
 ```
 
 一页索引见 `research/repro_index.md`；**跨硬件门槛的施工图**见
@@ -264,7 +265,13 @@ dtype 口径限定。第十二轮**推翻了 R5 的 RoPE 内核结论**（旧实
 结构完整 decoder 参考链路（attention/KV/RoPE/final norm/lm_head 全在），
 核心主张「只加载激活专家不改输出」在完整结构下仍成立；量化 5 步
 转换器可执行。它是**合成小尺寸权重的参考实现，不是真实语言模型**，
-无 tokenizer / 无真实权重 / 无 GPU。详见 `research/借鉴引入.md`。
+无 tokenizer / 无真实权重 / 无 GPU。第十五轮补完静态前置：
+**完整 HF 融合版 531 键**（与 R12 30.53 B 自校验一致）、
+R11 探针漏 337 键且 `lm_head.weight` 形状写反、所有 Linear 是
+`(out,in)` 接权重须转置、**Base eos 151643 与 tokenizer 151645
+冲突**（issue #1422）、R14 从没检查 EOS、**BF16 在完整 decoder
+上 100% token 一致与 R12 的 77.08% 相反**。
+详见 `research/借鉴引入.md`。
 
 ## 5b. 压测与产品自检
 

@@ -186,6 +186,16 @@
       "detail": ""
     },
     {
+      "name": "phase15_summary.json 口径字段齐全",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "preflight/preflight_report.json 口径字段齐全",
+      "ok": true,
+      "detail": ""
+    },
+    {
       "name": "预取实验标记为非性能结论",
       "ok": true,
       "detail": ""
@@ -661,6 +671,46 @@
       "detail": ""
     },
     {
+      "name": "第十五轮标记静态前置完成且未 GPU / 未下载 / 无 tokenizer",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "完整键清单 531 键且与 R12 参数量独立自校验一致",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "轴契约与命名变体 / 74GB 双口径如实登记",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "generation_config eos 冲突与停止机制对照",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "BF16 完整 decoder 复验与 R12 相反且如实解释",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "静态侧前置清单确实补完且指向真实资源",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "施工图已写明第十五轮静态前置补完",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "可读账本已追加第十五轮 C37–C41",
+      "ok": true,
+      "detail": ""
+    },
+    {
       "name": "运行时与离线策略同源（全部命中数相等）",
       "ok": true,
       "detail": "5/5"
@@ -691,8 +741,8 @@
       "detail": ""
     }
   ],
-  "passed": 138,
-  "total": 138,
+  "passed": 148,
+  "total": 148,
   "parity": [
     {
       "policy": "lru",

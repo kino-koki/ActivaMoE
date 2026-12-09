@@ -24,6 +24,11 @@ from .offsets import (parse_safetensors_header, build_expert_offset_table,
 from .naming import (CONVENTIONS, SEMANTIC_GAP, detect_convention,
                      parse_named_offsets, parse_fused_offsets,
                      compatibility_report, naming_report, read_header)
+from .preflight import (PREFLIGHT_SOURCES, GENERATION_CONFIG_BASE,
+                        GENERATION_CONFIG_INSTRUCT_2507,
+                        checkpoint_key_manifest,
+                        generation_contract_probe,
+                        bf16_full_decoder_probe, preflight_report)
 from .full_decoder import (Qwen3MoeSpec, small_spec, FullDecoder,
                            pure_python_decode_step,
                            structural_closure_probe,

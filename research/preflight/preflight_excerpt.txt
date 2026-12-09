@@ -1,0 +1,70 @@
+# 第十五轮：公开源码 / 页面文本关键行摘录
+# 只提交摘录，不提交任何第三方源码副本或原始 config 文件
+
+## modeling_qwen3_moe.py
+{
+  "129": "self.head_dim = getattr(config, 'head_dim', config.hidden_size // config.num_attention_heads)",
+  "135": "q_proj = nn.Linear(hidden_size, H*head_dim, bias=attention_bias)   # weight (out,in)",
+  "147": "q_norm = Qwen3MoeRMSNorm(head_dim)  # head dim only",
+  "219": "gate_up_proj = nn.Parameter(empty(E, 2*ff, d))",
+  "220": "down_proj = nn.Parameter(empty(E, d, ff))",
+  "241": "F.linear(current_state, gate_up_proj[e]).chunk(2,-1)",
+  "243": "F.linear(current_hidden_states, down_proj[e])",
+  "257": "gate.weight = nn.Parameter(zeros(E, d))",
+  "262": "softmax(router_logits, dtype=torch.float, dim=-1)",
+  "265": "router_top_value /= router_top_value.sum(...) # norm_topk_prob",
+  "266": "router_top_value = router_top_value.to(router_logits.dtype)",
+  "292": "RMSNorm.weight = nn.Parameter(torch.ones(hidden_size))",
+  "296": "input_dtype = hidden_states.dtype",
+  "297": "hidden_states = hidden_states.to(torch.float32)",
+  "299": "hidden_states * torch.rsqrt(variance + eps)",
+  "300": "return self.weight * hidden_states.to(input_dtype)",
+  "434": "embed_tokens = nn.Embedding(V, d)",
+  "438": "norm = Qwen3MoeRMSNorm(d)",
+  "587": "lm_head = nn.Linear(d, V, bias=False)  # weight (V, d)，不是 (d, V)",
+  "113": "eager_attention: softmax(..., dtype=torch.float32).to(query.dtype)"
+}
+
+## generation_config_base
+{
+  "bos_token_id": 151643,
+  "do_sample": false,
+  "eos_token_id": 151643,
+  "max_new_tokens": 2048,
+  "transformers_version": "4.37.0"
+}
+
+## generation_config_instruct2507
+{
+  "bos_token_id": 151643,
+  "do_sample": true,
+  "eos_token_id": [
+    151645,
+    151643
+  ],
+  "pad_token_id": 151643,
+  "temperature": 0.7,
+  "top_k": 20,
+  "top_p": 0.8,
+  "transformers_version": "4.51.0"
+}
+
+## vllm_recipe_yarn_override
+"{\"max_position_embeddings\":131072,\"rope_parameters\":{\"rope_type\":\"yarn\",\"rope_theta\":1000000,\"factor\":4.0,\"original_max_position_embeddings\":32768}}"
+
+## vllm_recipe_warning
+"Static YaRN ... leave this off unless you actually serve long prompts — it can cost quality below 32K"
+
+## HF 融合版 checkpoint 完整键模板（从建模源码推导）
+  model.layers.{L}.self_attn.{q,k,v,o}_proj.weight
+  model.layers.{L}.self_attn.{q,k}_norm.weight
+  model.layers.{L}.input_layernorm.weight
+  model.layers.{L}.post_attention_layernorm.weight
+  model.layers.{L}.mlp.experts.gate_up_proj
+  model.layers.{L}.mlp.experts.down_proj
+  model.layers.{L}.mlp.gate.weight
+  model.embed_tokens.weight
+  model.norm.weight
+  lm_head.weight
+
+# 共 531 键 / 30.532 B 参数 / 56.871 GiB BF16

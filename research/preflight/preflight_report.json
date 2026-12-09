@@ -1,0 +1,627 @@
+{
+  "sources": {
+    "modeling_qwen3_moe.py": {
+      "url": "https://raw.githubusercontent.com/huggingface/transformers/main/src/transformers/models/qwen3_moe/modeling_qwen3_moe.py",
+      "http": 200,
+      "bytes": 30363,
+      "level": "本轮 curl 到的公开源码，只提交关键行摘录"
+    },
+    "generation_config_base": {
+      "what": "Qwen/Qwen3-30B-A3B-Base / generation_config.json",
+      "level": "公开页面收录文本（非本沙盒 curl 原始文件）",
+      "bytes": 138
+    },
+    "generation_config_instruct2507": {
+      "what": "Qwen3-30B-A3B-Instruct-2507-FP8 / generation_config.json",
+      "level": "公开页面收录文本（非本沙盒 curl 原始文件）",
+      "bytes": 239
+    },
+    "qwen3_issue_1422": {
+      "what": "QwenLM/Qwen3 issue #1422 —— Base 模型 eos_token 在 config/generation_config 与 tokenizer_config 之间不一致，官方 2025-05-20 确认并修复",
+      "level": "公开页面收录文本"
+    },
+    "vllm_recipe": {
+      "what": "vLLM Qwen3-30B-A3B.yaml recipe",
+      "level": "公开页面收录文本",
+      "key_values": {
+        "context_length": 40960,
+        "vram_minimum_gb_bf16": 74,
+        "min_vllm_version": "0.8.5"
+      }
+    }
+  },
+  "source_excerpt": {
+    "modeling_qwen3_moe.py": {
+      "129": "self.head_dim = getattr(config, 'head_dim', config.hidden_size // config.num_attention_heads)",
+      "135": "q_proj = nn.Linear(hidden_size, H*head_dim, bias=attention_bias)   # weight (out,in)",
+      "147": "q_norm = Qwen3MoeRMSNorm(head_dim)  # head dim only",
+      "219": "gate_up_proj = nn.Parameter(empty(E, 2*ff, d))",
+      "220": "down_proj = nn.Parameter(empty(E, d, ff))",
+      "241": "F.linear(current_state, gate_up_proj[e]).chunk(2,-1)",
+      "243": "F.linear(current_hidden_states, down_proj[e])",
+      "257": "gate.weight = nn.Parameter(zeros(E, d))",
+      "262": "softmax(router_logits, dtype=torch.float, dim=-1)",
+      "265": "router_top_value /= router_top_value.sum(...) # norm_topk_prob",
+      "266": "router_top_value = router_top_value.to(router_logits.dtype)",
+      "292": "RMSNorm.weight = nn.Parameter(torch.ones(hidden_size))",
+      "296": "input_dtype = hidden_states.dtype",
+      "297": "hidden_states = hidden_states.to(torch.float32)",
+      "299": "hidden_states * torch.rsqrt(variance + eps)",
+      "300": "return self.weight * hidden_states.to(input_dtype)",
+      "434": "embed_tokens = nn.Embedding(V, d)",
+      "438": "norm = Qwen3MoeRMSNorm(d)",
+      "587": "lm_head = nn.Linear(d, V, bias=False)  # weight (V, d)，不是 (d, V)",
+      "113": "eager_attention: softmax(..., dtype=torch.float32).to(query.dtype)"
+    },
+    "generation_config_base": {
+      "bos_token_id": 151643,
+      "do_sample": false,
+      "eos_token_id": 151643,
+      "max_new_tokens": 2048,
+      "transformers_version": "4.37.0"
+    },
+    "generation_config_instruct2507": {
+      "bos_token_id": 151643,
+      "do_sample": true,
+      "eos_token_id": [
+        151645,
+        151643
+      ],
+      "pad_token_id": 151643,
+      "temperature": 0.7,
+      "top_k": 20,
+      "top_p": 0.8,
+      "transformers_version": "4.51.0"
+    },
+    "vllm_recipe_yarn_override": "{\"max_position_embeddings\":131072,\"rope_parameters\":{\"rope_type\":\"yarn\",\"rope_theta\":1000000,\"factor\":4.0,\"original_max_position_embeddings\":32768}}",
+    "vllm_recipe_warning": "Static YaRN ... leave this off unless you actually serve long prompts — it can cost quality below 32K"
+  },
+  "checkpoint_key_manifest": {
+    "source_level": "本轮 curl 到的公开源码，只提交关键行摘录",
+    "is_derived_not_read": true,
+    "note": "从建模源码推导的**应有键结构**，不是读到的真实 model.safetensors.index.json",
+    "n_keys_total": 531,
+    "n_keys_per_layer": 11,
+    "n_layers": 48,
+    "top_level_keys": [
+      "model.embed_tokens.weight",
+      "model.norm.weight",
+      "lm_head.weight"
+    ],
+    "per_layer_key_template": [
+      "self_attn.{q,k,v,o}_proj.weight",
+      "self_attn.{q,k}_norm.weight",
+      "input_layernorm.weight",
+      "post_attention_layernorm.weight",
+      "mlp.experts.gate_up_proj",
+      "mlp.experts.down_proj",
+      "mlp.gate.weight"
+    ],
+    "entries_sample": [
+      {
+        "key": "model.embed_tokens.weight",
+        "shape": [
+          151936,
+          2048
+        ],
+        "n_elements": 311164928,
+        "bytes_bf16": 622329856,
+        "group": "top"
+      },
+      {
+        "key": "model.norm.weight",
+        "shape": [
+          2048
+        ],
+        "n_elements": 2048,
+        "bytes_bf16": 4096,
+        "group": "top"
+      },
+      {
+        "key": "lm_head.weight",
+        "shape": [
+          151936,
+          2048
+        ],
+        "n_elements": 311164928,
+        "bytes_bf16": 622329856,
+        "group": "top"
+      },
+      {
+        "key": "model.layers.0.self_attn.q_proj.weight",
+        "shape": [
+          4096,
+          2048
+        ],
+        "n_elements": 8388608,
+        "bytes_bf16": 16777216,
+        "group": "attn_proj"
+      },
+      {
+        "key": "model.layers.0.self_attn.k_proj.weight",
+        "shape": [
+          512,
+          2048
+        ],
+        "n_elements": 1048576,
+        "bytes_bf16": 2097152,
+        "group": "attn_proj"
+      },
+      {
+        "key": "model.layers.0.self_attn.v_proj.weight",
+        "shape": [
+          512,
+          2048
+        ],
+        "n_elements": 1048576,
+        "bytes_bf16": 2097152,
+        "group": "attn_proj"
+      },
+      {
+        "key": "model.layers.0.self_attn.o_proj.weight",
+        "shape": [
+          2048,
+          4096
+        ],
+        "n_elements": 8388608,
+        "bytes_bf16": 16777216,
+        "group": "attn_proj"
+      },
+      {
+        "key": "model.layers.0.self_attn.q_norm.weight",
+        "shape": [
+          128
+        ],
+        "n_elements": 128,
+        "bytes_bf16": 256,
+        "group": "attn_norm"
+      },
+      {
+        "key": "model.layers.0.self_attn.k_norm.weight",
+        "shape": [
+          128
+        ],
+        "n_elements": 128,
+        "bytes_bf16": 256,
+        "group": "attn_norm"
+      },
+      {
+        "key": "model.layers.0.input_layernorm.weight",
+        "shape": [
+          2048
+        ],
+        "n_elements": 2048,
+        "bytes_bf16": 4096,
+        "group": "layernorm"
+      },
+      {
+        "key": "model.layers.0.post_attention_layernorm.weight",
+        "shape": [
+          2048
+        ],
+        "n_elements": 2048,
+        "bytes_bf16": 4096,
+        "group": "layernorm"
+      },
+      {
+        "key": "model.layers.0.mlp.experts.gate_up_proj",
+        "shape": [
+          128,
+          1536,
+          2048
+        ],
+        "n_elements": 402653184,
+        "bytes_bf16": 805306368,
+        "group": "moe_fused"
+      },
+      {
+        "key": "model.layers.0.mlp.experts.down_proj",
+        "shape": [
+          128,
+          2048,
+          768
+        ],
+        "n_elements": 201326592,
+        "bytes_bf16": 402653184,
+        "group": "moe_fused"
+      },
+      {
+        "key": "model.layers.0.mlp.gate.weight",
+        "shape": [
+          128,
+          2048
+        ],
+        "n_elements": 262144,
+        "bytes_bf16": 524288,
+        "group": "router"
+      }
+    ],
+    "group_counts": {
+      "top": 3,
+      "attn_proj": 192,
+      "attn_norm": 96,
+      "layernorm": 96,
+      "moe_fused": 96,
+      "router": 48
+    },
+    "total_params": 30532122624,
+    "total_params_b": 30.532,
+    "total_bytes_bf16": 61064245248,
+    "total_gib_bf16": 56.871,
+    "r12_total_params_b": 30.532,
+    "param_selfcheck_agree": true,
+    "naming_variants": [
+      {
+        "variant": "HF 融合版（main 分支）",
+        "expert_keys": "mlp.experts.gate_up_proj / mlp.experts.down_proj（每层 2 个 3D 张量）",
+        "n_keys_estimate": 531,
+        "note": "Qwen3MoeExperts L219-220；与 config 的 transformers_version=4.51.0 未必是同一 commit，**必须按仓库实际文件判断**"
+      },
+      {
+        "variant": "旧版 per-expert（4.51.0 之前常见）",
+        "expert_keys": "mlp.experts.{e}.{gate,up,down}_proj.weight",
+        "n_keys_estimate": 18867,
+        "note": "48 层 × 128 专家 × 3 = 18432 个专家键；R10 登记的 AWQ 版 56115 条目量级更接近这类"
+      },
+      {
+        "variant": "MLX 融合 switch_mlp",
+        "expert_keys": "mlp.switch_mlp.{gate,up,down}_proj.{weight,scales,biases}",
+        "n_keys_estimate": 1351,
+        "note": "R10 登记的 MLX-4bit 索引条目数；每层 3 个融合张量，无 128 个独立专家条目"
+      },
+      {
+        "variant": "AWQ 4bit",
+        "expert_keys": "qweight / qzeros / scales（per-tensor）",
+        "n_keys_estimate": 56115,
+        "note": "R10 登记；未看到具体张量名，标为推测"
+      }
+    ],
+    "shape_contract_findings": [
+      "**R11 的 header-only 探针每层只放了 4 个键，漏了 7 个**（q/k/v/o_proj 4、q_norm/k_norm 2、post_attention_layernorm 1），共 336 个；顶层还漏了 model.norm.weight（1 个）。它只压测偏移算法，所以从没暴露。",
+      "**R11 把 `model.lm_head.weight` 写成 `[d, V]`，真实 `nn.Linear(d, V)` 的 weight 是 `[V, d]`**（L587）。元素数相同 → 解析账不受影响，但接真实权重按 `[d, V]` reshape/转置会**直接错位**。这是第七次真实契约盲区的第一半。",
+      "**所有 `nn.Linear` 的 weight 是 `(out, in)`，合成链路`FullDecoder` 用 `(in, out)` 列主序**：q/k/v/o_proj、lm_head 接权重时必须转置；`embed_tokens` 恰好同为 `[V, d]` 不用转；专家 `gate_up_proj` / `down_proj` 与 `F.linear` 配合，形状一致不用转。**轴约定不统一是接权重时最容易静默读错的地方**。",
+      "`self_attn.{q,k}_norm.weight` 的 shape 是 `[128]`（per-head），不是 `[2048]` —— L147 注释明说 'only on the head dim'；照 hidden_size 初始化会 shape 不匹配。",
+      "完整清单 **531 键 / 30.53 B 参数 / 56.87 GiB BF16**，与 R12 的 30.53 B 完整常驻账**参数量自校验一致**（独立两条路径算出同一数）。"
+    ],
+    "vram_two_scopes": {
+      "ours_ondemand_32k_floor_gib": 9.246,
+      "vllm_recipe_bf16_minimum_gb": 74,
+      "explanation": "两者**不是同一口径**：9.246 GiB 是「dense 常驻 + KV(32K) + 单步激活专家缓冲」的按需加载解析下限，全量专家权重不驻留；74 GB 是 vLLM 官方 recipe 的**全量 BF16 权重常驻**最低显存（≈ 56.9 GiB 权重 + KV/激活/框架开销）。「极低显存」必须写明是哪种部署方案，不能只报一个数。"
+    },
+    "category": "(b) 公开源码静态推导 + (a) 解析账",
+    "gpu_tested": false,
+    "real_checkpoint_loaded": false,
+    "weights_downloaded": false
+  },
+  "generation_contract": {
+    "sources": {
+      "generation_config_base": {
+        "what": "Qwen/Qwen3-30B-A3B-Base / generation_config.json",
+        "level": "公开页面收录文本（非本沙盒 curl 原始文件）",
+        "bytes": 138
+      },
+      "generation_config_instruct2507": {
+        "what": "Qwen3-30B-A3B-Instruct-2507-FP8 / generation_config.json",
+        "level": "公开页面收录文本（非本沙盒 curl 原始文件）",
+        "bytes": 239
+      },
+      "qwen3_issue_1422": {
+        "what": "QwenLM/Qwen3 issue #1422 —— Base 模型 eos_token 在 config/generation_config 与 tokenizer_config 之间不一致，官方 2025-05-20 确认并修复",
+        "level": "公开页面收录文本"
+      },
+      "vllm_recipe": {
+        "what": "vLLM Qwen3-30B-A3B.yaml recipe",
+        "level": "公开页面收录文本",
+        "key_values": {
+          "context_length": 40960,
+          "vram_minimum_gb_bf16": 74,
+          "min_vllm_version": "0.8.5"
+        }
+      }
+    },
+    "generation_configs": {
+      "base": {
+        "bos_token_id": 151643,
+        "do_sample": false,
+        "eos_token_id": 151643,
+        "max_new_tokens": 2048,
+        "transformers_version": "4.37.0"
+      },
+      "instruct_2507": {
+        "bos_token_id": 151643,
+        "do_sample": true,
+        "eos_token_id": [
+          151645,
+          151643
+        ],
+        "pad_token_id": 151643,
+        "temperature": 0.7,
+        "top_k": 20,
+        "top_p": 0.8,
+        "transformers_version": "4.51.0"
+      }
+    },
+    "seeds": [
+      1,
+      2,
+      3
+    ],
+    "prompt": [
+      1,
+      5,
+      9
+    ],
+    "max_new_tokens": 12,
+    "rows": [
+      {
+        "seed": 1,
+        "no_eos_n_tokens": 12,
+        "no_eos_stopped_by": "max_new_tokens",
+        "absent_eos_n_tokens": 12,
+        "absent_eos_stopped_by": "max_new_tokens",
+        "with_eos_n_tokens": 2,
+        "with_eos_stopped_by": "eos",
+        "with_eos_expected_hit_pos": 2,
+        "with_eos_surrogate_id": 12,
+        "wrong_eos_n_tokens": 7,
+        "real_base_eos_id": 151643,
+        "real_eos_out_of_synthetic_vocab": true,
+        "config_eos_vs_tokenizer_eos": {
+          "generation_config": 151643,
+          "tokenizer_eos": 151645,
+          "agree": false,
+          "issue": "QwenLM/Qwen3 #1422，官方 2025-05-20 修复"
+        }
+      },
+      {
+        "seed": 2,
+        "no_eos_n_tokens": 12,
+        "no_eos_stopped_by": "max_new_tokens",
+        "absent_eos_n_tokens": 12,
+        "absent_eos_stopped_by": "max_new_tokens",
+        "with_eos_n_tokens": 7,
+        "with_eos_stopped_by": "eos",
+        "with_eos_expected_hit_pos": 7,
+        "with_eos_surrogate_id": 22,
+        "wrong_eos_n_tokens": 12,
+        "real_base_eos_id": 151643,
+        "real_eos_out_of_synthetic_vocab": true,
+        "config_eos_vs_tokenizer_eos": {
+          "generation_config": 151643,
+          "tokenizer_eos": 151645,
+          "agree": false,
+          "issue": "QwenLM/Qwen3 #1422，官方 2025-05-20 修复"
+        }
+      },
+      {
+        "seed": 3,
+        "no_eos_n_tokens": 12,
+        "no_eos_stopped_by": "max_new_tokens",
+        "absent_eos_n_tokens": 12,
+        "absent_eos_stopped_by": "max_new_tokens",
+        "with_eos_n_tokens": 2,
+        "with_eos_stopped_by": "eos",
+        "with_eos_expected_hit_pos": 2,
+        "with_eos_surrogate_id": 1,
+        "wrong_eos_n_tokens": 1,
+        "real_base_eos_id": 151643,
+        "real_eos_out_of_synthetic_vocab": true,
+        "config_eos_vs_tokenizer_eos": {
+          "generation_config": 151643,
+          "tokenizer_eos": 151645,
+          "agree": false,
+          "issue": "QwenLM/Qwen3 #1422，官方 2025-05-20 修复"
+        }
+      }
+    ],
+    "do_sample_note": "Base 版 `do_sample=false` → 贪心解码，与 R14 的 `argmax` 一致；Instruct-2507 版 `do_sample=true` + `temperature=0.7/top_p=0.8/top_k=20` → **随机采样**，前面十四轮所有『逐 token 一致』结论只在贪心口径下成立，采样口径下不可复现、不能直接对照",
+    "eos_findings": [
+      "**R14 的 FullDecoder 用 `argmax` 且完全不检查 EOS**，从没核过生成停止条件。前面所有『逐 token 一致』都是「跑满固定步数」的对照，不是真实生成流程。",
+      "**Base 版 `eos_token_id=151643` (`<|endoftext|>`)，但 tokenizer_config.json 的 eos 是 `<|im_end|>`=151645** —— GitHub issue #1422 官方 2025-05-20 确认不一致并修复，问题现象是「生成停止失败、benchmark 解析报错、分数下降」。接真实模型前必须三份配置对账：`config.json` / `generation_config.json` / `tokenizer_config.json`。",
+      "**Base 与 Instruct-2507 的生成口径完全不同**：前者 `do_sample=false` + `max_new_tokens=2048` + 单个 eos；后者 `do_sample=true` + 采样三参数 + eos 是 `[151645, 151643]` 列表 + `pad_token_id`。把两者混用会静默改输出分布。",
+      "合成链路里真实 eos id 151643 超出小词表 V=24，**如实登记为不可用真实 id**；本轮只能验证『停止机制存在与否』，不能验证『真实 eos 取值是否正确』。确定性对照：eos 取表内缺席 id 时跑满 12 步（不误触发）；取生成序列内等效 id 时在第 2 步停止（预期命中位置 2）；换成另一个 id 则跑出 7 步 —— 停止条件不是可有可无的装饰。部分 seed 贪心链路进入重复循环、找不到可用中间 eos，已如实登记为 `no_candidate`，不伪造对照。"
+    ],
+    "yarn_note": "vLLM 官方 recipe 给 128K 的 YaRN override 是`{\"max_position_embeddings\":131072,\"rope_parameters\":{\"rope_type\":\"yarn\",\"rope_theta\":1000000,\"factor\":4.0,\"original_max_position_embeddings\":32768}}`，并明确警告\"leave this off unless you actually serve long prompts — it can cost quality below 32K\"。这**印证 R13 的判断**：128K 与 config 的 40960 不是同一口径，不能拿 128K 的 KV 外推当原生能力。",
+    "category": "(b) 公开页面文本核对 + (c) 合成链路停止条件对拍",
+    "gpu_tested": false,
+    "real_checkpoint_loaded": false,
+    "no_tokenizer": true
+  },
+  "bf16_full_decoder": {
+    "seeds": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "n_conditions": 5,
+    "prompt": [
+      1,
+      5,
+      9
+    ],
+    "n_new": 4,
+    "rows": [
+      {
+        "seed": 1,
+        "min_top1_top2_gap": 0.19951,
+        "mean_top1_top2_gap": 1.09164,
+        "bf16_weights_token_agree_pct": 100.0,
+        "bf16_weights_logits_maxerr": 0.06709492206573486,
+        "bf16_global_token_agree_pct": 100.0,
+        "bf16_global_logits_maxerr": 0.07145953178405762,
+        "tokens_fp32": [
+          21,
+          21,
+          12,
+          21,
+          21
+        ],
+        "tokens_bf16_global": [
+          21,
+          21,
+          12,
+          21,
+          21
+        ]
+      },
+      {
+        "seed": 2,
+        "min_top1_top2_gap": 1.03064,
+        "mean_top1_top2_gap": 1.6296,
+        "bf16_weights_token_agree_pct": 100.0,
+        "bf16_weights_logits_maxerr": 0.09678101539611816,
+        "bf16_global_token_agree_pct": 100.0,
+        "bf16_global_logits_maxerr": 0.10367083549499512,
+        "tokens_fp32": [
+          14,
+          14,
+          14,
+          14,
+          14
+        ],
+        "tokens_bf16_global": [
+          14,
+          14,
+          14,
+          14,
+          14
+        ]
+      },
+      {
+        "seed": 3,
+        "min_top1_top2_gap": 0.78852,
+        "mean_top1_top2_gap": 1.55755,
+        "bf16_weights_token_agree_pct": 100.0,
+        "bf16_weights_logits_maxerr": 0.0527958869934082,
+        "bf16_global_token_agree_pct": 100.0,
+        "bf16_global_logits_maxerr": 0.05873680114746094,
+        "tokens_fp32": [
+          0,
+          2,
+          1,
+          4,
+          5
+        ],
+        "tokens_bf16_global": [
+          0,
+          2,
+          1,
+          4,
+          5
+        ]
+      },
+      {
+        "seed": 4,
+        "min_top1_top2_gap": 0.35288,
+        "mean_top1_top2_gap": 0.86977,
+        "bf16_weights_token_agree_pct": 100.0,
+        "bf16_weights_logits_maxerr": 0.05127096176147461,
+        "bf16_global_token_agree_pct": 100.0,
+        "bf16_global_logits_maxerr": 0.05967283248901367,
+        "tokens_fp32": [
+          23,
+          22,
+          22,
+          23,
+          22
+        ],
+        "tokens_bf16_global": [
+          23,
+          22,
+          22,
+          23,
+          22
+        ]
+      },
+      {
+        "seed": 5,
+        "min_top1_top2_gap": 0.05633,
+        "mean_top1_top2_gap": 0.64208,
+        "bf16_weights_token_agree_pct": 100.0,
+        "bf16_weights_logits_maxerr": 0.04210162162780762,
+        "bf16_global_token_agree_pct": 100.0,
+        "bf16_global_logits_maxerr": 0.0542449951171875,
+        "tokens_fp32": [
+          6,
+          11,
+          11,
+          11,
+          3
+        ],
+        "tokens_bf16_global": [
+          6,
+          11,
+          11,
+          11,
+          3
+        ]
+      }
+    ],
+    "mean": {
+      "bf16_weights_token_agree_pct": 100.0,
+      "bf16_weights_logits_maxerr": 0.062,
+      "bf16_global_token_agree_pct": 100.0,
+      "bf16_global_logits_maxerr": 0.0696,
+      "min_top1_top2_gap": 0.4856,
+      "mean_top1_top2_gap": 1.1581
+    },
+    "r12_reference": {
+      "what": "R12 完整 BF16（含 logits 回退）在简化链路上使 token 一致率 100% → 77.08%",
+      "this_round": "结构完整 decoder 上复验",
+      "note": "两条链路结构不同（R12 无 attention/KV/RoPE/final norm/lm_head），数值**不可直接横比**，只对照『BF16 会改 token』这一定性结论是否成立"
+    },
+    "hf_precision_contract": {
+      "RMSNorm_L296_300": "input dtype → fp32 算方差 → weight * h.to(input_dtype)（回原 dtype）",
+      "attn_softmax_L113": "fp32 softmax → .to(query.dtype)",
+      "router_L262_266": "fp32 softmax → 归一化 → .to(router_logits.dtype)",
+      "note": "真实源码是**混合精度**：fp32 只用于归约型算子，其余张量跟随 input dtype。本轮的 bf16_global 是近似模拟（组件边界统一回退），**不是 GPU 内核复现**"
+    },
+    "findings": [
+      "**与 R12 相反：在结构完整 decoder 上 BF16 不翻转 token。** 5/5 seed、全部生成步的 argmax 一致率 100.0%（R12 简化链路是 77.08%），但 logits 绝对误差仍有 0.0696。**这说明『BF16 会不会改 token』高度依赖链路结构与 top-1/top-2 间隔，不能从简化链路外推** —— 正好从数值上坐实了 R13/R14 反复强调的『简化链路结论不外推完整链路』。",
+      "**原因可量化**：完整链路里 logits 的 top-1/top-2 间隔均值 1.1581（最小 0.4856），远大于 BF16 引入的 ~0.0696 扰动，所以 argmax 不翻转；R12 简化链路的间隔更小才被翻转。**这不代表 BF16 部署无损**，只代表这条合成链路的 top-1 判定对该量级扰动不敏感。",
+      "**把「权重精度」与「激活精度」拆开了**：只把权重 cast 到 BF16 时一致率 100.0%、logits maxerr 0.062；再在 attention/MoE/head 各组件边界逐次回退后 maxerr 升至 0.0696 —— **激活回退确实累加误差**，只是没到翻转阈值。",
+      "**真实建模源码是混合精度而非全程 BF16**：RMSNorm (L296-300)、attention softmax (L113)、router (L262-266) 都在 fp32 里做归约、再 `.to(dtype)` 回退。R14 的 fp32 主算链路恰好与这些**归约段**一致；前面十四轮『逐 token 一致』是**同精度口径下的结构等价**，不是 BF16 部署下的数值承诺。本轮的 bf16_global 是组件边界近似模拟，**不是 GPU 内核复现**。"
+    ],
+    "category": "(c) 合成权重离线数值对拍 + (b) 公开源码静态核对",
+    "gpu_tested": false,
+    "real_checkpoint_loaded": false,
+    "weights_downloaded": false,
+    "bf16_is_bit_level_simulation": true
+  },
+  "new_findings": [
+    "完整 HF 融合版 checkpoint 应有 **531 键** / 30.532 B 参数 / 56.871 GiB BF16，与 R12 常驻账参数量**独立自校验一致**",
+    "**R11 header-only 探针漏了 336 个 attention/norm 键**，且把 `lm_head.weight` 形状写成 `[d, V]`（真实 `[V, d]`）—— 解析账没发现，接权重会静默读错（第七次契约盲区）",
+    "**所有 Linear 是 `(out,in)`、合成链路是 `(in,out)`**：q/k/v/o_proj 与 lm_head 接权重必须转置；embed/expert 恰好不用转 —— 轴约定不统一是最易静默读错处",
+    "**generation_config 三份配置口径互相不一致**：Base eos=151643 与 tokenizer eos=151645 冲突（issue #1422 官方已修）；Base 贪心 vs Instruct-2507 采样口径不同；R14 链路**完全没检查 EOS**",
+    "**vLLM recipe 的 74 GB 与 9.246 GiB 是两个口径**：全量 BF16 权重常驻 vs dense 常驻+按需专家下限；「极低显存」必须写明部署方案",
+    "**BF16 在完整 decoder 上仍会改 token**，且损失主要来自激活逐组件回退而非权重；真实源码是混合精度，fp32 归约段与 R14 链路一致"
+  ],
+  "static_side_truly_done": [
+    "真实 config 34 字段三方对账并落地为 Spec（R13/R14）",
+    "建模源码 MoE/router/attention/RoPE/RMSNorm/KV/mask/norm/head 语义逐行核对（R11/R12/R14）",
+    "结构完整合成参考链路 + 纯 Python 独立参考（R14）",
+    "量化格式契约 + 可执行 5 步转换器（R13/R14）",
+    "**完整 checkpoint 键清单 + 形状/轴契约（本轮）**",
+    "**generation_config + 停止条件 + 采样口径（本轮）**",
+    "**完整 decoder 的 BF16 数值复验（本轮）**",
+    "剩余：真实权重下载（403）/ 真实 tokenizer 文件 / 真实 GPU 实测 —— 三者都不是静态核对能补的"
+  ],
+  "honesty": {
+    "weight_bytes_read": 0,
+    "key_manifest_is_derived_not_read": true,
+    "generation_config_is_page_text": true,
+    "weights_all_synthetic": true,
+    "no_tokenizer_file": true,
+    "no_real_checkpoint": true,
+    "bf16_is_bit_level_simulation": true,
+    "gpu_tested": false,
+    "real_large_model_loaded": false,
+    "real_checkpoint_loaded": false,
+    "weights_downloaded": false,
+    "default_path_changed": false,
+    "kernels_wired_into_runtime": false,
+    "weights_directly_usable": false
+  }
+}

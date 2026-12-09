@@ -314,6 +314,40 @@ def check_disclaimers(checks):
             "why_cpu_side_ends_here",
             "honesty.weight_bytes_read",
             "honesty.reference_implementation_only"],
+        "phase15_summary.json": [
+            "static_preflight_complete",
+            "key_manifest.n_keys_total",
+            "key_manifest.n_keys_per_layer",
+            "key_manifest.total_params_b",
+            "key_manifest.total_gib_bf16",
+            "key_manifest.param_selfcheck_agree",
+            "key_manifest.r11_missing_total",
+            "key_manifest.lm_head_shape_r11",
+            "key_manifest.lm_head_shape_real",
+            "key_manifest.linear_axis",
+            "key_manifest.vllm_bf16_minimum_gb",
+            "generation_contract.eos_mismatch",
+            "generation_contract.r14_had_no_eos_check",
+            "generation_contract.absent_eos_never_misfires",
+            "generation_contract.with_eos_matches_expected_pos",
+            "bf16_full_decoder.mean.bf16_global_token_agree_pct",
+            "bf16_full_decoder.mean.mean_top1_top2_gap",
+            "bf16_full_decoder.opposite_to_r12",
+            "bf16_full_decoder.bf16_is_bit_level_simulation",
+            "static_side_truly_done",
+            "gpu_tested", "real_checkpoint_loaded",
+            "weights_downloaded", "no_tokenizer",
+            "default_path_changed", "weights_directly_usable"],
+        "preflight/preflight_report.json": [
+            "checkpoint_key_manifest.is_derived_not_read",
+            "checkpoint_key_manifest.shape_contract_findings",
+            "checkpoint_key_manifest.vram_two_scopes",
+            "generation_contract.eos_findings",
+            "generation_contract.yarn_note",
+            "bf16_full_decoder.hf_precision_contract",
+            "honesty.key_manifest_is_derived_not_read",
+            "honesty.bf16_is_bit_level_simulation",
+            "honesty.weight_bytes_read"],
     }
     for fn, paths in expect.items():
         p = os.path.join(OUT, fn)
@@ -1066,6 +1100,88 @@ def check_disclaimers(checks):
                         and all(f"C{i}" in led
                                 for i in (32, 33, 34, 35, 36))))
 
+    # ---- 第十五轮：收口后的静态前置补完 ----
+    s15 = json.load(open(os.path.join(OUT, "phase15_summary.json"),
+                         encoding="utf-8"))
+    checks.append(check("第十五轮标记静态前置完成且未 GPU / 未下载 / 无 tokenizer",
+                        s15.get("static_preflight_complete") is True
+                        and s15.get("gpu_tested") is False
+                        and s15.get("real_checkpoint_loaded") is False
+                        and s15.get("weights_downloaded") is False
+                        and s15.get("no_tokenizer") is True
+                        and s15.get("default_path_changed") is False
+                        and s15.get("weights_directly_usable") is False))
+    pf = json.load(open(os.path.join(OUT, "preflight",
+                                     "preflight_report.json"),
+                        encoding="utf-8"))
+    km = s15.get("key_manifest", {})
+    checks.append(check("完整键清单 531 键且与 R12 参数量独立自校验一致",
+                        km.get("n_keys_total") == 531
+                        and km.get("n_keys_per_layer") == 11
+                        and km.get("total_params_b") == 30.532
+                        and km.get("total_gib_bf16") == 56.871
+                        and km.get("param_selfcheck_agree") is True
+                        and km.get("r11_missing_total") == 337
+                        and km.get("lm_head_shape_r11") == "[d, V]"
+                        and km.get("lm_head_shape_real") == "[V, d]"
+                        and pf["checkpoint_key_manifest"]
+                        ["is_derived_not_read"] is True))
+    checks.append(check("轴契约与命名变体 / 74GB 双口径如实登记",
+                        "out,in" in km.get("linear_axis", "")
+                        and len(pf["checkpoint_key_manifest"]
+                                ["naming_variants"]) == 4
+                        and km.get("vllm_bf16_minimum_gb") == 74
+                        and "9.246" in pf["checkpoint_key_manifest"]
+                        ["vram_two_scopes"]["explanation"]
+                        and "YaRN" in pf["generation_contract"]
+                        ["yarn_note"]))
+    gc = s15.get("generation_contract", {})
+    checks.append(check("generation_config eos 冲突与停止机制对照",
+                        gc.get("eos_mismatch", {}).get(
+                            "generation_config") == 151643
+                        and gc.get("eos_mismatch", {}).get(
+                            "tokenizer") == 151645
+                        and gc.get("r14_had_no_eos_check") is True
+                        and gc.get("absent_eos_never_misfires") is True
+                        and gc.get("with_eos_matches_expected_pos") is True
+                        and gc.get("base", {}).get("do_sample") is False
+                        and gc.get("instruct_2507", {}).get(
+                            "do_sample") is True))
+    bf = s15.get("bf16_full_decoder", {})
+    checks.append(check("BF16 完整 decoder 复验与 R12 相反且如实解释",
+                        bf.get("opposite_to_r12") is True
+                        and bf.get("mean", {}).get(
+                            "bf16_global_token_agree_pct") == 100.0
+                        and bf.get("mean", {}).get(
+                            "bf16_global_logits_maxerr") > 0.05
+                        and bf.get("mean", {}).get(
+                            "mean_top1_top2_gap") > 1.0
+                        and bf.get("n_conditions") == 5
+                        and bf.get("bf16_is_bit_level_simulation") is True
+                        and "77.08" in pf["bf16_full_decoder"]
+                        ["r12_reference"]["what"]))
+    checks.append(check("静态侧前置清单确实补完且指向真实资源",
+                        len(s15.get("static_side_truly_done", [])) == 8
+                        and "403" in " ".join(
+                            s15.get("static_side_truly_done", []))
+                        and "tokenizer" in " ".join(
+                            s15.get("static_side_truly_done", []))))
+    gm9 = open(os.path.join(OUT, "GPU_MIGRATION.md"),
+               encoding="utf-8").read()
+    checks.append(check("施工图已写明第十五轮静态前置补完",
+                        "第十五轮" in gm9
+                        and "531" in gm9
+                        and "151643" in gm9
+                        and "100.0" in gm9
+                        and "74" in gm9
+                        and "vram_minimum_gb" in gm9))
+    led = open(os.path.join(OUT, "claim_ledger.md"),
+               encoding="utf-8").read()
+    checks.append(check("可读账本已追加第十五轮 C37–C41",
+                        "第十五轮追加" in led
+                        and all(f"C{i}" in led
+                                for i in (37, 38, 39, 40, 41))))
+
 
 def check_policy_parity(checks):
     """运行时 store 与离线模拟是否真的同源。"""
@@ -1197,7 +1313,8 @@ python research/run_phase11.py      # 第十一轮：真实计算图语义对齐
 python research/run_phase12.py      # 第十二轮：Attention/RoPE 契约 + 完整常驻账 + HF 语义闭环
 python research/run_phase13.py      # 第十三轮：config 逐字段核对 + 上下文口径 + 量化打包契约
 python research/run_phase14.py      # 第十四轮（收口轮）：结构完整 decoder 链路 + 量化 5 步转换器
-python research/verify_all.py       # 收口：口径 + 同源 + 往返 + 接入层 + 内核 + 链路 + 契约 + 融合 + 鲁棒性 + 分片 + 语义 + attn + 元数据 + 完整结构
+python research/run_phase15.py      # 第十五轮：接真实权重前的最后三项静态前置
+python research/verify_all.py       # 收口：口径 + 同源 + 往返 + 接入层 + 内核 + 链路 + 契约 + 融合 + 鲁棒性 + 分片 + 语义 + attn + 元数据 + 完整结构 + 静态前置
 ```
 
 ## 第三、四轮
@@ -1215,6 +1332,7 @@ python research/verify_all.py       # 收口：口径 + 同源 + 往返 + 接入
 | 十二（attn） | 真实 `rotate_half`/qk_norm/GQA/RoPE 源码核对；完整常驻账；把真实 HF 语义接进多分片链路；dtype→I/O 账 | **R5 的 RoPE 内核写错且『独立参考』同错**（第五次盲区、首个内核 bug，hf vs legacy cos **0.5774**）；**R11 dense 低估 1.688 GiB**（1.183→2.871）；完整参数 **30.53 B** 自校验；32K 不可省下限 **9.246 GiB**；完整 BF16（含 logits 回退）使 token 一致率 **100%→77.08%**，**收紧** R11 结论；逐层 Jaccard **0.7995**、pread 差 **-2.333**；闭环 9/9 与同口径参考一致 |
 | 十三（契约） | 首次逐字段核对元数据本身；上下文三档 KV 账；MLX/AWQ/自研量化打包契约；model 级边界 | **18 字段一致 / 0 错 / 1 快照分歧 / 15 漏登记 / 默认值陷阱 5 处**；`head_dim` **不在 Config 类**（兜底 64 会少 0.844 GiB）；**R12 的 9.246 只是 32K 档**，40960→**9.996**、128K→**18.246 GiB**；**第六次盲区：自研 int4 是第三种量化格式**，误读相对 L2 **1.21 / 0.73**；token 结论建立在合成 head + ones final norm |
 | 十四（**收口**） | 结构完整 decoder 参考链路（含 attention/GQA/qk_norm/split-half RoPE/causal mask/KV cache/final norm/lm_head）+ 纯 Python 独立参考 + 量化 5 步转换器 | **核心主张在完整结构下仍成立**（激活专家 vs 全量 maxerr **0**、cache vs 重算 **~1e-6**、3/3 逐 token 一致）；纯 Python 独立参考 maxerr **~1e-6**，挡住「同错互验」；**R12 RoPE bug 在完整链路里确实改输出**（交错式 token 一致率 **33.33%**）、tied head **0%**；量化转换器可执行：**AWQ group 对齐 128→128 无损**（0.143822）、跨 group **0.200838**、MLX 轴不同**必有损**（0.16519）、漏 order 逆重排 **1.234716**；**CPU 侧静态核对到此收口** |
+| 十五（**静态前置补完**） | 完整 checkpoint 键清单 / 形状·轴契约；generation_config + 停止条件；完整 decoder 的 BF16 复验 | **HF 融合版 531 键 / 30.53 B / 56.87 GiB BF16**，与 R12 **独立自校验一致**；**R11 探针漏 337 键且把 `lm_head.weight` 写成 `[d,V]`（真实 `[V,d]`）**（第七次契约盲区）；所有 Linear 是 `(out,in)` → 接权重须转置；**74 GB 全量常驻 vs 9.246 GiB 按需下限两个口径**；**Base eos 151643 与 tokenizer 151645 冲突**（issue #1422）、R14 **从没检查 EOS**；**BF16 在完整 decoder 上 100% token 一致，与 R12 的 77.08% 相反**（gap 1.158 > 扰动 0.0696）；**静态侧至此真的做完** |
 | 四（接入层） | 4 套主流 MoE 命名适配、外部 trace 导入与敏感性、全仓声明审计、**GPU 迁移施工图** | **名字能解析 ≠ 权重能直接用**（7 项 gap，CPU 仅可验 2 项）；上一轮「策略收益有限」是**负载依赖**结论；4 份旧报告补齐 0.1α 口径头 |
 
 第四轮产物：`name_probe/naming_report.json`、
@@ -1251,6 +1369,8 @@ P4（真实权重 + GPU + 同口径基线）与 P5（SwiGLU / 真实反量化 / 
 | `robustness/robustness_report.json` | 24 组缓存 + 12 seed 漂移 + 48 配置解析 | 100%/100%；layer0 12/12、整步 8/12；step=1 高估 0 |
 | `shard_bridge/shard_bridge_report.json` | 多分片链路 / 审计 / 12 布局扫描 | 9 组逐 token 一致、记账全干净；11/12 旧路径错 |
 | `real_semantics/real_semantics_report.json` | 真实语义对拍 / 自回归 / E+1 纠正 / 形状压测 | 25.69% vs 94.44%；6144 条目；零权重字节读写 |
+| `preflight/preflight_report.json` | 531 键清单 / eos 冲突 / BF16 复验 | 30.53 B 自校验；151643≠151645；100% vs 77.08% |
+| `preflight/preflight_excerpt.txt` | 建模源码 / generation_config 关键行摘录 | 非 curl 原始文件；不提交第三方源码副本 |
 | `full_decoder/full_decoder_report.json` | 结构完整链路 / 独立参考 / 量化 5 步转换器 | 激活 vs 全量 0 误差；交错式 RoPE 33.33%；AWQ 无损 0.143822 |
 | `meta_contract/meta_contract_report.json` | config 三方对账 / 上下文三档 / 量化格式对拍 | 18 一致、5 陷阱；18.246 GiB；误读 1.21 |
 | `meta_contract/source_excerpt.txt` | 两份 config 快照 + 多份源码关键行摘录 | **非 curl 原始文件**；不提交第三方源码副本 |

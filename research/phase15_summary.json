@@ -1,0 +1,105 @@
+{
+  "round": 15,
+  "static_preflight_complete": true,
+  "focus": "完整 checkpoint 键清单/轴契约 + generation_config/停止条件 + 完整 decoder 的 BF16 复验",
+  "no_new_mechanism": true,
+  "key_manifest": {
+    "n_keys_total": 531,
+    "n_keys_per_layer": 11,
+    "top_level_keys": [
+      "model.embed_tokens.weight",
+      "model.norm.weight",
+      "lm_head.weight"
+    ],
+    "total_params_b": 30.532,
+    "total_gib_bf16": 56.871,
+    "r12_total_params_b": 30.532,
+    "param_selfcheck_agree": true,
+    "n_naming_variants": 4,
+    "r11_missing_per_layer": 7,
+    "r11_missing_total": 337,
+    "lm_head_shape_r11": "[d, V]",
+    "lm_head_shape_real": "[V, d]",
+    "linear_axis": "real (out,in) vs synthetic (in,out)",
+    "vllm_bf16_minimum_gb": 74
+  },
+  "generation_contract": {
+    "base": {
+      "bos_token_id": 151643,
+      "do_sample": false,
+      "eos_token_id": 151643,
+      "max_new_tokens": 2048,
+      "transformers_version": "4.37.0"
+    },
+    "instruct_2507": {
+      "bos_token_id": 151643,
+      "do_sample": true,
+      "eos_token_id": [
+        151645,
+        151643
+      ],
+      "pad_token_id": 151643,
+      "temperature": 0.7,
+      "top_k": 20,
+      "top_p": 0.8,
+      "transformers_version": "4.51.0"
+    },
+    "eos_mismatch": {
+      "generation_config": 151643,
+      "tokenizer": 151645,
+      "issue": "QwenLM/Qwen3 #1422"
+    },
+    "r14_had_no_eos_check": true,
+    "n_conditions": 3,
+    "absent_eos_never_misfires": true,
+    "with_eos_matches_expected_pos": true
+  },
+  "bf16_full_decoder": {
+    "n_conditions": 5,
+    "mean": {
+      "bf16_weights_token_agree_pct": 100.0,
+      "bf16_weights_logits_maxerr": 0.062,
+      "bf16_global_token_agree_pct": 100.0,
+      "bf16_global_logits_maxerr": 0.0696,
+      "min_top1_top2_gap": 0.4856,
+      "mean_top1_top2_gap": 1.1581
+    },
+    "r12_reference_pct": 77.08,
+    "opposite_to_r12": true,
+    "bf16_is_bit_level_simulation": true
+  },
+  "new_findings": [
+    "完整 HF 融合版 checkpoint 应有 **531 键** / 30.532 B 参数 / 56.871 GiB BF16，与 R12 常驻账参数量**独立自校验一致**",
+    "**R11 header-only 探针漏了 336 个 attention/norm 键**，且把 `lm_head.weight` 形状写成 `[d, V]`（真实 `[V, d]`）—— 解析账没发现，接权重会静默读错（第七次契约盲区）",
+    "**所有 Linear 是 `(out,in)`、合成链路是 `(in,out)`**：q/k/v/o_proj 与 lm_head 接权重必须转置；embed/expert 恰好不用转 —— 轴约定不统一是最易静默读错处",
+    "**generation_config 三份配置口径互相不一致**：Base eos=151643 与 tokenizer eos=151645 冲突（issue #1422 官方已修）；Base 贪心 vs Instruct-2507 采样口径不同；R14 链路**完全没检查 EOS**",
+    "**vLLM recipe 的 74 GB 与 9.246 GiB 是两个口径**：全量 BF16 权重常驻 vs dense 常驻+按需专家下限；「极低显存」必须写明部署方案",
+    "**BF16 在完整 decoder 上仍会改 token**，且损失主要来自激活逐组件回退而非权重；真实源码是混合精度，fp32 归约段与 R14 链路一致"
+  ],
+  "static_side_truly_done": [
+    "真实 config 34 字段三方对账并落地为 Spec（R13/R14）",
+    "建模源码 MoE/router/attention/RoPE/RMSNorm/KV/mask/norm/head 语义逐行核对（R11/R12/R14）",
+    "结构完整合成参考链路 + 纯 Python 独立参考（R14）",
+    "量化格式契约 + 可执行 5 步转换器（R13/R14）",
+    "**完整 checkpoint 键清单 + 形状/轴契约（本轮）**",
+    "**generation_config + 停止条件 + 采样口径（本轮）**",
+    "**完整 decoder 的 BF16 数值复验（本轮）**",
+    "剩余：真实权重下载（403）/ 真实 tokenizer 文件 / 真实 GPU 实测 —— 三者都不是静态核对能补的"
+  ],
+  "claim_ledger_appended": [
+    "C37",
+    "C38",
+    "C39",
+    "C40",
+    "C41"
+  ],
+  "gpu_tested": false,
+  "real_large_model_loaded": false,
+  "real_checkpoint_loaded": false,
+  "weights_downloaded": false,
+  "no_tokenizer": true,
+  "default_path_changed": false,
+  "kernels_wired_into_runtime": false,
+  "weights_directly_usable": false,
+  "category": "(b) 公开文本/源码静态核对 + (a) 解析账 + (c) 合成对拍"
+}

@@ -14,7 +14,7 @@
 | P2 | 加载器抽象在 CPU 上通过一致性测试 | ✅ 已完成 | 偏移表重建：分片逐字节相同、三后端 3/3 |
 | P3 | 命名适配 + 语义 gap 清单 | ✅ 本轮完成 | `research/name_probe/naming_report.json` 4/4 |
 | P4 | 真实权重 + 可用 GPU + 同口径基线系统 | ❌ **未满足** | 需要外部资源 |
-| P5 | 专家前向改为 SwiGLU / 真实量化反量化 / RoPE | ⚠️ **部分推进**：4 个内核（**其中 RoPE 已证伪**）+ 合成链路 + 源码契约 + 融合闭环 + 鲁棒性复验 + 多分片修复 + 真实计算图语义 + Attention/GQA/RoPE 契约 + 量化打包契约 + **结构完整 decoder 参考链路 + 可执行量化转换器**；**真实权重端到端仍未满足** | `run_phase5/6/7/8/9/10/11/12/13/14.py`，见下各节 |
+| P5 | 专家前向改为 SwiGLU / 真实量化反量化 / RoPE | ⚠️ **部分推进**：4 个内核（**其中 RoPE 已证伪**）+ 合成链路 + 源码契约 + 融合闭环 + 鲁棒性复验 + 多分片修复 + 真实计算图语义 + Attention/GQA/RoPE 契约 + 量化打包契约 + 结构完整 decoder 参考链路 + 可执行量化转换器 + **完整键清单/生成契约/BF16 复验**；**真实权重端到端仍未满足** | `run_phase5/6/7/8/9/10/11/12/13/14/15.py`，见下各节 |
 
 **P4 / P5 是硬门槛**。在它们到位前，任何「GPU 加速比」都是编造。
 尤其注意 `naming.py` 的结论：**能解析出 `(层,专家)` 偏移表 ≠ 能加载
@@ -680,6 +680,99 @@ R12/R13）；**无 tokenizer、无真实 checkpoint、无 GPU**；这是
 **完全未 GPU 实测、未下载或加载真实大模型权重**、默认推理路径
 未改、`weights_directly_usable` 仍 **False**。
 `claim_ledger.md` 追加 C32–C36。
+
+### 第十五轮：接真实权重前的最后三项静态前置补完
+
+上一轮「CPU 侧收口」指静态核对已无新方向；但「收口」不等于
+「接真实权重前没静态活儿了」。这轮补完三件**不需要新资源**、
+却直接决定「真实权重能不能读对」的事。
+
+**1. 完整 checkpoint 键清单 + 形状/轴契约（第七次契约盲区）。**
+从 curl 到的建模源码推导 HF 融合版应有结构：
+**531 键 = 每层 11 × 48 + 顶层 3**，**30.532 B 参数 /
+56.871 GiB BF16**，与 R12 完整常驻账 **30.532 B 独立自校验一致**
+（两条完全独立的路径算出同一个数）。每层 11 个键：
+`self_attn.{q,k,v,o}_proj.weight` (4) +
+`self_attn.{q,k}_norm.weight` (2) +
+`{input,post_attention}_layernorm.weight` (2) +
+`mlp.experts.{gate_up_proj,down_proj}` (2) + `mlp.gate.weight` (1)。
+
+**R11 的 header-only 形状探针每层只放了 4 个键**（gu / dn /
+gate / input_layernorm），**漏 7 个 × 48 = 336 个**，顶层还漏
+`model.norm.weight`；更关键：它把 `model.lm_head.weight` 写成
+**`[d, V]`**，而真实 `nn.Linear(d, V, bias=False)` (L587) 的
+weight 是 **`[V, d]`**。元素数相同 → 解析账从没发现，但接真实
+权重按 `[d, V]` reshape/转置会**静默错位**。
+
+**轴契约**：所有 `nn.Linear` 的 weight 是 `(out, in)`，合成链路
+`FullDecoder` 用 `(in, out)` 列主序 → **q/k/v/o_proj 与 lm_head
+接权重必须转置**；`embed_tokens` 同为 `[V, d]` 不用转；专家
+`gate_up_proj` / `down_proj` 与 `F.linear` 配合形状一致不用转。
+`q_norm.weight` 是 `[head_dim=128]` 不是 `[hidden_size=2048]`
+（L147 注释明说 "only on the head dim"）。
+
+四种命名变体对照：HF 融合版 ~531、旧版 per-expert ~18867、
+MLX `switch_mlp` ~1351、AWQ ~56115（R10 登记）。config 的
+`transformers_version=4.51.0` 与 main 分支源码未必同一 commit，
+**必须按仓库实际文件判断**，不能照抄。
+
+**口径澄清**：vLLM 官方 recipe 标 BF16 `vram_minimum_gb: 74` **GB**
+（全量权重常驻 ≈56.87 GiB + KV/激活/框架开销），与 9.246 GiB
+「dense 常驻 + KV(32K) + 单步激活专家缓冲」的**按需加载解析下限**
+是**两个部署方案**，不可混用。recipe 的 128K YaRN override
+附官方警告 "leave this off unless you actually serve long prompts —
+it can cost quality below 32K"，**印证 R13**：128K 与 config
+40960 不是同一口径。
+
+**2. generation_config 核对 + 生成停止契约。**
+Base 版（138 B）：`do_sample=false` / `eos_token_id=151643`
+(`<|endoftext|>`) / `max_new_tokens=2048` /
+`transformers_version=4.37.0`。但 tokenizer 的 eos 是
+`<|im_end|>`=**151645** —— GitHub issue **#1422** 官方
+2025-05-20 确认 Base 系列三份配置 eos 不一致并修复，现象是
+「生成停止失败、benchmark 解析报错、分数下降」。Instruct-2507 版
+（239 B）口径又完全不同：`do_sample=true` +
+`temperature=0.7/top_p=0.8/top_k=20` + eos 列表
+`[151645, 151643]` + `pad_token_id`。**R14 的 FullDecoder 用
+`argmax` 跑满固定步数、完全没检查 EOS**；前面所有「逐 token
+一致」都是贪心、跑满口径，采样口径下不可复现。
+
+确定性对照（合成贪心链路）：eos 取表内缺席 id → 跑满 12 步
+（不误触发）；取生成序列内等效 id → 3/3 seed 在**预期命中位置**
+停止（2/7/2 步）；换成另一个 id → 跑出不同步数（7/12/1）。
+部分 seed 贪心链路进入重复循环、找不到可用中间 eos，如实登记
+`no_candidate`。**真实 eos 151643 超出合成词表 V=24**，本轮只能
+验证「停止机制存在与否」，**不能验证真实 eos 取值是否正确**。
+
+**3. 完整 decoder 的 BF16 数值复验（收紧 R12）。**
+R12 的「完整 BF16 使 token 一致率 100%→77.08%」是在**简化链路**
+上测的。在结构完整 decoder 上：5/5 seed、全步 argmax 一致率
+**100.0%**（与 R12 **相反**），但 logits 绝对误差仍达
+**0.0696**。原因可量化：top-1/top-2 间隔均值 **1.1581**
+（最小 0.4856）远大于扰动 → argmax 不翻转。只权重 BF16 maxerr
+**0.062**，逐组件回退后升到 **0.0696** —— 激活回退确实累加
+误差，只是没到翻转阈值。**「BF16 会不会改 token」依赖链路结构
+与 logits 间隔，不能从简化链路外推**；这从数值上坐实了 R13/R14
+反复强调的边界。
+
+真实源码其实是**混合精度**：RMSNorm L296-300、attention
+softmax L113、router L262-266 都在 fp32 做归约再 `.to(dtype)`
+回退。R14 的 fp32 主算恰好与归约段一致；前面十四轮「逐 token
+一致」是**同精度口径下的结构等价**，不是 BF16 部署承诺。
+`bf16_global` 是组件边界近似模拟、**非 GPU 内核复现**。
+
+**静态侧至此真的做完**：config 三方对账、建模源码语义、结构
+完整参考链路、量化契约与转换器、完整键清单/轴契约、生成配置
+与停止条件、完整 decoder 的 BF16 复验，七项全齐。剩余三项 ——
+真实权重下载（403）、真实 tokenizer 文件、真实 GPU 实测 ——
+都不是静态核对能补的。
+
+**边界**：键清单是从建模源码**推导的应有结构**，不是读到的真实
+`index.json`；generation_config / issue / recipe 是公开页面收录
+文本、非 curl 原始文件；权重全部合成小尺寸；**无 tokenizer 文件、
+无真实 checkpoint、无 GPU**；BF16 是位级模拟。默认推理路径未改、
+`weights_directly_usable` 仍 **False**。`claim_ledger.md`
+追加 C37–C41（2 条推翻、2 条口径澄清、1 条收紧）。
 
 ## 1. 最小硬件 / 软件配置（建议，不是已拥有）
 
