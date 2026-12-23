@@ -341,3 +341,11 @@ policy = CrossTokenActivaPolicy(cfg, store, prerouter=pr,
 - 权重随机初始化，用于验证系统行为而非模型质量。
 
 完整数据与结论见 `ActivaMoE_评测报告.md`。
+
+---
+
+## 许可
+
+本仓库采用 **MITNC-1.0**（MIT + NO CLAUDE License，`LicenseRef-MITNC-1.0`），许可全文见 [`LICENSE`](LICENSE)。源码可用、**非 OSI 开源**；第 2 节对特定主体设排除条款，任何再分发或衍生作品须保留版权声明与该条款。第三方组件与上游权重各自保留原许可（见仓库内 `NOTICE` 或上游声明）。
+
+> 状态口径以本仓库 `README.md`、`CHANGELOG.md`（如有）与实际代码为准；历史评估报告中的结论按各自勘误说明使用。
