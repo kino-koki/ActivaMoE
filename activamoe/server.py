@@ -537,7 +537,9 @@ class _Handler(BaseHTTPRequestHandler):
                 try:
                     m._get_session(sid)
                 except KeyError as e:
-                    self._err(e, 404); return
+                    # KeyError 的 str() 会带一层引号，别把它当文案发回
+                    self._err(e.args[0] if e.args
+                              else "会话不存在或已过期", 404); return
 
             # ---- 透明自动攒批：仅无状态 / 非流式 / 非会话 / 非 strict ----
             # 带停止条件的请求必须走逐请求路径，否则攒批器会静默忽略它
@@ -629,12 +631,18 @@ class ActivaMoEServer(ThreadingHTTPServer):
                  api_key=None, rate_limit=0, max_concurrency=0,
                  dynamic_batch=True, batch_window_ms=4.0,
                  batch_max=32, scheduler="dynamic",
-                 join_window_ms=2.0):
+                 join_window_ms=2.0,
+                 session_ttl=600.0, session_limit=64):
         super().__init__(addr, _Handler)
         from .batch import BatchEngine
         from .dynamic import DynamicBatcher
         from .continuous import ContinuousScheduler
         assert scheduler in ("dynamic", "continuous", "off"), scheduler
+        if session_ttl <= 0 or session_limit < 1:
+            raise ValueError("session_ttl 必须 > 0 且 session_limit 必须 >= 1")
+        # 让 /v1/sessions 报出的 ttl_s / limit 与真实行为一致
+        model.session_ttl = float(session_ttl)
+        model.session_limit = int(session_limit)
         self.model = model
         self.batch_engine = BatchEngine(model)
         self.scheduler_kind = scheduler
@@ -683,6 +691,24 @@ class ActivaMoEServer(ThreadingHTTPServer):
         with self.counter_lock:
             return self.n_requests, self.n_errors
 
+    def shutdown(self):
+        """先停调度器再关服务。
+
+        之前 SIGTERM 只调 ``srv.shutdown()``，DynamicBatcher /
+        ContinuousScheduler 的 daemon 线程会一直活到进程退出；嵌入式
+        （``serve(blocking=False)``）用法会留下线程与在途任务。stop()
+        会唤醒等待攒批结果的请求，让它们降级到逐请求路径。
+        """
+        db = getattr(self, "dynamic_batch", None)
+        if db is not None and hasattr(db, "stop"):
+            try:
+                db.stop()
+            except Exception as e:
+                if getattr(self, "verbose", False):
+                    print(f"[activamoe] 调度器停止异常: {e!r}",
+                          file=sys.stderr, flush=True)
+        super().shutdown()
+
     def _dyn_runner(self, prompts, n, sp, seeds):
         from .batch import BatchEngine
         if not hasattr(self, "_dyn_engine"):
@@ -695,14 +721,17 @@ def serve(model: ActivaMoE, host="127.0.0.1", port=8080,
           verbose=False, blocking=True, api_key=None,
           rate_limit=0, max_concurrency=0,
           dynamic_batch=True, batch_window_ms=4.0, batch_max=32,
-          scheduler="dynamic", join_window_ms=2.0):
+          scheduler="dynamic", join_window_ms=2.0,
+          session_ttl=600.0, session_limit=64):
     srv = ActivaMoEServer((host, port), model, verbose=verbose,
                           api_key=api_key, rate_limit=rate_limit,
                           max_concurrency=max_concurrency,
                           dynamic_batch=dynamic_batch,
                           batch_window_ms=batch_window_ms,
                           batch_max=batch_max, scheduler=scheduler,
-                          join_window_ms=join_window_ms)
+                          join_window_ms=join_window_ms,
+                          session_ttl=session_ttl,
+                          session_limit=session_limit)
 
     def _stop(signum, frame):
         threading.Thread(target=srv.shutdown, daemon=True).start()

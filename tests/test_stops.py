@@ -171,6 +171,8 @@ class TestHTTPStops(unittest.TestCase):
                 p.wait(timeout=10)
             except subprocess.TimeoutExpired:
                 p.kill()
+        if getattr(cls, "proc", None) and cls.proc.stderr:
+            cls.proc.stderr.close()
 
     def _post(self, body, path="/v1/generate"):
         return _req("POST", self.base + path, body)

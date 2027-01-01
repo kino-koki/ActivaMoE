@@ -39,7 +39,7 @@ wheel 内附 `LICENSE` 全文与 `METADATA` 许可证声明（MITNC-1.0，
 
 ```bash
 activamoe --version                          # 版本号 + 许可证标识
-python -m pytest -q tests                    # 58 项标准回归（或 python -m unittest discover -s tests）
+python -m pytest -q tests                    # 70 项标准回归（或 python -m unittest discover -s tests）
 python -m activamoe.cli verify --model ./served_model
 python -m activamoe.cli selftest --model ./served_model   # 48 项真 HTTP 端到端自检
 ```
@@ -205,6 +205,31 @@ curl -s -X POST http://127.0.0.1:8080/v1/chat/completions \
 `Content-Length` 却不发完会安静收尾，不会挂住线程或在服务端打
 traceback。这些由 `tests/test_http_validation.py` 与
 `tests/test_request_hygiene.py` 在 CI 中守护。
+
+## 4b. 会话生命周期与配置校验
+
+会话是**进程内 KV 状态**，按 `session_id` 复用。空闲超过 TTL 的会话
+会被回收，每次访问（含 `_get_session`）续期；`GET /v1/sessions` 报出的
+`ttl_s` / `limit` 就是真实生效值。
+
+```bash
+activamoe serve --model ./served_model --session-ttl 300 --session-limit 32
+```
+
+- 默认 `ttl_s=600`、`limit=64`；超出上限按 LRU 淘汰最久未用的会话。
+- `--workers > 1` 时同样转发给每个 worker，并靠 `session_id` 粘性路由。
+- 过期后带该 `session_id` 生成会返回 404（错误文案不带引号）。
+- 注意 `--cache-policy session_ttl_pin` 是**专家缓存替换策略**的名字，
+  与这里的会话 TTL 无关。
+
+`runtime_config.json` 在加载时做快速失败校验：缺字段会明确写出字段名
+与可用别名；`vocab_size` 与 `chars` 长度不符、`chars` 重复、
+`num_experts_per_tok > num_experts`、`eos_token_id` 越界等都会给出
+可操作的中文错误（exit 2），不会等权重加载或前向时才炸，也不会打
+traceback。以上由 `tests/test_sessions_and_config.py` 守护。
+
+`shutdown()` 会先停调度器线程再关服务，`serve(blocking=False)` 嵌入式
+用法不会留下 daemon 线程。
 
 ## 5a0. 透明自动攒批（默认开）
 

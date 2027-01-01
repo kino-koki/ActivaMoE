@@ -49,7 +49,8 @@ class _Worker:
                  cache_policy="lru", dynamic_batch=True,
                  batch_window_ms=4.0, batch_max=32,
                  scheduler="dynamic",
-                 join_window_ms=2.0):
+                 join_window_ms=2.0,
+                 session_ttl=600.0, session_limit=64):
         self.idx = idx
         self.port = _free_port()
         self.model_dir = model_dir
@@ -72,7 +73,9 @@ class _Worker:
         cmd += ["--batch-window-ms", str(batch_window_ms),
                 "--batch-max", str(batch_max),
                 "--scheduler", scheduler,
-                "--join-window-ms", str(join_window_ms)]
+                "--join-window-ms", str(join_window_ms),
+                "--session-ttl", str(session_ttl),
+                "--session-limit", str(session_limit)]
         self.proc = subprocess.Popen(
             cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             env=env, text=True)
@@ -545,12 +548,14 @@ def serve_pool(model_dir, backend="mmap", budget=1.0, workers=2,
                dynamic_batch=True,
                batch_window_ms=4.0,
                batch_max=32, scheduler="dynamic",
-               join_window_ms=2.0):
+               join_window_ms=2.0,
+               session_ttl=600.0, session_limit=64):
     assert workers >= 1, "workers 至少 1"
     env = dict(os.environ)
     ws = [_Worker(i, model_dir, backend, budget, env, weight_mode,
                   gemm_backend, cache_policy, dynamic_batch,
-                  batch_window_ms, batch_max, scheduler, join_window_ms)
+                  batch_window_ms, batch_max, scheduler, join_window_ms,
+                  session_ttl, session_limit)
           for i in range(workers)]
     for w in ws:
         w.wait_ready()

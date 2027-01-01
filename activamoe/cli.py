@@ -181,7 +181,9 @@ def cmd_serve(a):
                    dynamic_batch=a.dynamic_batch,
                    batch_window_ms=a.batch_window_ms,
                    batch_max=a.batch_max, scheduler=a.scheduler,
-                   join_window_ms=a.join_window_ms)
+                   join_window_ms=a.join_window_ms,
+                   session_ttl=a.session_ttl,
+                   session_limit=a.session_limit)
         return
     m = _model(a)
     try:
@@ -191,7 +193,9 @@ def cmd_serve(a):
               dynamic_batch=a.dynamic_batch,
               batch_window_ms=a.batch_window_ms,
               batch_max=a.batch_max, scheduler=a.scheduler,
-              join_window_ms=a.join_window_ms)
+              join_window_ms=a.join_window_ms,
+              session_ttl=a.session_ttl,
+              session_limit=a.session_limit)
     finally:
         m.close()
 
@@ -368,6 +372,10 @@ def build_parser():
                         "continuous=迭代级连续批处理/off=逐请求")
     s.add_argument("--join-window-ms", type=float, default=2.0,
                    help="continuous 冷启动静默期毫秒（默认 2，硬上限 20）")
+    s.add_argument("--session-ttl", type=float, default=600.0,
+                   help="会话空闲超时秒数（默认 600，每次访问续期）")
+    s.add_argument("--session-limit", type=int, default=64,
+                   help="最大会话数，超出按 LRU 淘汰（默认 64）")
     s.set_defaults(fn=cmd_serve)
 
     b = sub.add_parser("bench", help="真起服务并发发请求的压测")
@@ -410,6 +418,12 @@ def _validate(a):
     port = getattr(a, "port", None)
     if port is not None and port > 65535:
         raise ValueError(f"--port 超出范围 1..65535（当前 {port}）")
+    ttl = getattr(a, "session_ttl", None)
+    if ttl is not None and ttl <= 0:
+        raise ValueError(f"--session-ttl 必须 > 0（当前 {ttl}）")
+    lim = getattr(a, "session_limit", None)
+    if lim is not None and lim < 1:
+        raise ValueError(f"--session-limit 必须 >= 1（当前 {lim}）")
 
 
 def _check_model(a):
@@ -440,8 +454,8 @@ def main(argv=None):
         _validate(a)
         _check_model(a)
         a.fn(a)
-    except (FileNotFoundError, OSError, ValueError, KeyError,
-            json.JSONDecodeError) as e:
+    except (FileNotFoundError, OSError, ValueError, TypeError,
+            KeyError, json.JSONDecodeError) as e:
         print(f"activamoe: 错误: {e}", file=sys.stderr)
         return 2
     return 0

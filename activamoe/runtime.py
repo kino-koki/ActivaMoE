@@ -78,31 +78,78 @@ class ModelConfig:
     def load(cls, path: str):
         with open(path, encoding="utf-8") as f:
             j = json.load(f)
+        if not isinstance(j, dict):
+            raise ValueError(f"{path} 顶层必须是 JSON 对象")
         # 兼容 HF 风格字段名与我们自己的运行时配置
         def g(*names, default=None):
             for n in names:
                 if n in j:
                     return j[n]
             return default
+
+        def req_int(*names):
+            """取必需的正整数字段，缺字段/类型错都给可操作中文提示。
+
+            以前直接 ``int(g(...))``，缺字段会抛 TypeError('NoneType')
+            并打一屏 traceback（CLI 的 except 也没接 TypeError）。
+            """
+            raw = g(*names)
+            if raw is None:
+                raise ValueError(
+                    f"runtime_config.json 缺少必需字段 {names[0]}"
+                    + (f"（也可用 {', '.join(names[1:])}）"
+                       if len(names) > 1 else ""))
+            if isinstance(raw, bool):
+                raise ValueError(f"{names[0]} 必须是正整数（当前 {raw!r}）")
+            try:
+                v = int(raw)
+            except (TypeError, ValueError):
+                raise ValueError(
+                    f"{names[0]} 必须是正整数（当前 {raw!r}）") from None
+            if isinstance(raw, float) and (raw != v or raw != raw):
+                raise ValueError(f"{names[0]} 必须是正整数（当前 {raw!r}）")
+            if v <= 0:
+                raise ValueError(f"{names[0]} 必须是正整数（当前 {raw!r}）")
+            return v
+
         chars = g("chars", "tokenizer_chars")
-        if chars is None and "tokenizer" in j:
+        if chars is None and isinstance(j.get("tokenizer"), dict):
             chars = j["tokenizer"].get("chars")
         if chars is None:
             raise ValueError("配置缺少 chars（字符词表），无法 encode/decode")
-        return cls(
-            vocab_size=int(g("vocab_size", "vocab")),
-            hidden_size=int(g("hidden_size", "d_model")),
-            intermediate_size=int(g("intermediate_size", "d_ff")),
-            num_hidden_layers=int(g("num_hidden_layers", "layers")),
-            num_experts=int(g("num_experts", "experts")),
-            num_experts_per_tok=int(g("num_experts_per_tok", "topk")),
-            max_position_embeddings=int(
-                g("max_position_embeddings", "block")),
+        if not isinstance(chars, (list, tuple)) or not chars or \
+                not all(isinstance(c, str) and len(c) == 1 for c in chars):
+            raise ValueError("chars 必须是非空的单字符数组")
+        if len(set(chars)) != len(chars):
+            raise ValueError("chars 存在重复字符，字符词表无法一一映射")
+        cfg = cls(
+            vocab_size=req_int("vocab_size", "vocab"),
+            hidden_size=req_int("hidden_size", "d_model"),
+            intermediate_size=req_int("intermediate_size", "d_ff"),
+            num_hidden_layers=req_int("num_hidden_layers", "layers"),
+            num_experts=req_int("num_experts", "experts"),
+            num_experts_per_tok=req_int("num_experts_per_tok", "topk"),
+            max_position_embeddings=req_int(
+                "max_position_embeddings", "block"),
             chars=list(chars),
             model_type=str(g("model_type", default="tiny_moe_lm")),
             eos_token_id=_parse_eos_ids(
                 g("eos_token_id", "eos_token_ids")),
         )
+        # 启动前一致性校验：否则要到权重加载/前向才炸出莫名 shape 错误
+        if cfg.vocab_size != len(cfg.chars):
+            raise ValueError(
+                f"vocab_size={cfg.vocab_size} 与 chars 长度 "
+                f"{len(cfg.chars)} 不一致（token id 会越界）")
+        if cfg.num_experts_per_tok > cfg.num_experts:
+            raise ValueError(
+                f"num_experts_per_tok={cfg.num_experts_per_tok} 大于 "
+                f"num_experts={cfg.num_experts}")
+        bad_eos = [t for t in cfg.eos_token_id if t >= cfg.vocab_size]
+        if bad_eos:
+            raise ValueError(
+                f"eos_token_id {bad_eos} 超出 vocab_size={cfg.vocab_size}")
+        return cfg
 
     def to_dict(self):
         return {
@@ -715,18 +762,28 @@ class ActivaMoE:
             "last_used": time.time(), "calls": 0,
         }
         with self._sess_lock:
-            now = time.time()
-            for k in list(self._sessions):
-                if now - self._sessions[k]["last_used"] > self.session_ttl:
-                    self._sessions.pop(k, None)
+            self._prune_sessions_locked()
             while len(self._sessions) >= self.session_limit:
                 self._sessions.popitem(last=False)
             self._sessions[sid] = sess
             self._sessions.move_to_end(sid)
         return sid
 
+    def _prune_sessions_locked(self):
+        """调用方必须已持有 _sess_lock。按空闲时长回收过期会话。
+
+        TTL 之前只在 create_session 里顺带跑，客户端只要不新建会话，
+        过期项就一直留在表里，且 _get_session 仍会让它「复活」——
+        /v1/sessions 对外宣称的 ttl_s 形同虚设。
+        """
+        now = time.time()
+        for k in list(self._sessions):
+            if now - self._sessions[k]["last_used"] > self.session_ttl:
+                self._sessions.pop(k, None)
+
     def list_sessions(self):
         with self._sess_lock:
+            self._prune_sessions_locked()
             now = time.time()
             return [{"id": k, "calls": v["calls"],
                      "positions": v["pos"],
@@ -740,6 +797,7 @@ class ActivaMoE:
 
     def _get_session(self, sid):
         with self._sess_lock:
+            self._prune_sessions_locked()
             s = self._sessions.get(sid)
             if s is None:
                 raise KeyError(f"会话不存在或已过期: {sid}")
