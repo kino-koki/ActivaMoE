@@ -18,7 +18,7 @@ import time
 PROM_CONTENT_TYPE = "text/plain; version=0.0.4; charset=utf-8"
 
 _COUNTERS = ("requests_total", "errors_total", "tokens_total",
-             "cancelled_total")
+             "cancelled_total", "worker_restarts_total")
 _GAUGES = ("up", "ready", "requests_in_flight",
            "requests_in_flight_peak", "uptime_seconds",
            "workers_total", "workers_alive", "scheduler_tasks_waiting")
@@ -28,6 +28,7 @@ _HELP = {
     "requests_total": "累计 HTTP 请求数",
     "errors_total": "累计 4xx/5xx 响应数",
     "cancelled_total": "客户端断连后主动取消的生成数",
+    "worker_restarts_total": "池 supervisor 自动拉起的 worker 次数",
     "tokens_total": "累计生成的 token 数（含流式）",
     "requests_in_flight": "当前在途请求数",
     "requests_in_flight_peak": "在途请求数历史峰值",

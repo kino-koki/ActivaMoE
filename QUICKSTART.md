@@ -39,7 +39,7 @@ wheel 内附 `LICENSE` 全文与 `METADATA` 许可证声明（MITNC-1.0，
 
 ```bash
 activamoe --version                          # 版本号 + 许可证标识
-python -m pytest -q tests                    # 231 项标准回归（或 python -m unittest discover -s tests）
+python -m pytest -q tests                    # 236 项标准回归（或 python -m unittest discover -s tests）
 python -m activamoe.cli verify --model ./served_model
 python -m activamoe.cli selftest --model ./served_model   # 48 项真 HTTP 端到端自检
 ```
@@ -187,6 +187,11 @@ curl -s localhost:8080/metrics      # Prometheus 0.0.4 文本
   置 `draining`（`/ready` 返回 503 摘流量、新业务请求 503、探活与
   `/metrics` 仍可访问），等在途请求跑完再关服务/停 worker；超时不会死等。
   单进程与池口径一致。由 `tests/test_disconnect_and_drain.py` 守护。
+- **worker 自动恢复**：池的后台 supervisor 每 0.5s 探活，worker 被
+  `kill -9`/OOM 后按原启动参数重建并等就绪，同时解绑指向旧进程的粘性
+  会话（旧 KV 已随进程消失，续写会明确 404 而不是卡住）。记
+  `activamoe_worker_restarts_total` 与失败数；停机时先停 supervisor 再停
+  worker，不会和 SIGTERM 拉锯。由 `tests/test_worker_supervisor.py` 守护。
 - 凭据优先读 `ACTIVAMOE_API_KEY` 环境变量；显式 `--api-key` 仍兼容但
   会出现在 `ps` / 容器 inspect 里，不推荐。
 - Docker / Compose / K8s 基线见 `Dockerfile`、`docker-compose.yml`、

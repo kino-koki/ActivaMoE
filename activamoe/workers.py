@@ -124,8 +124,16 @@ class _PoolState:
 
     def __init__(self, workers, api_key, rate_limit, max_concurrency,
                  session_ttl=600.0, session_limit=64,
-                 log_json=False, shutdown_timeout=30.0):
+                 log_json=False, shutdown_timeout=30.0,
+                 spawn_worker=None, supervisor_interval=0.5):
         self.workers = workers
+        # idx -> 可重新构造该 worker 的零参工厂（保存全部启动参数）
+        self.spawn_worker = spawn_worker
+        self.supervisor_interval = float(supervisor_interval)
+        self._supervisor_stop = threading.Event()
+        self._supervisor = None
+        self.n_restarts = 0
+        self.n_restart_failures = 0
         self.api_key = api_key
         self.rate_limit = int(rate_limit)
         self.max_concurrency = int(max_concurrency)
@@ -214,6 +222,8 @@ class _PoolState:
             inflight, peak = self.in_flight, self.in_flight_peak
             cancelled = self.n_cancelled
             draining = self.draining
+            restarts = self.n_restarts
+            restart_failures = self.n_restart_failures
         with self.metrics_lock:
             lat = list(self.latencies)
             total_tokens = self.total_tokens
@@ -223,6 +233,8 @@ class _PoolState:
             "ready": int(self.ready()),
             "draining": int(draining),
             "cancelled_total": cancelled,
+            "worker_restarts_total": restarts,
+            "worker_restart_failures_total": restart_failures,
             "requests_total": reqs,
             "errors_total": errors,
             "tokens_total": total_tokens,
@@ -240,6 +252,78 @@ class _PoolState:
                 "sum_ms": round(lat_sum, 3),
             },
         }
+
+    def _unbind_worker(self, idx):
+        """worker 换过进程后，旧 KV 已不存在：解绑指向它的粘性会话。
+
+        否则后续请求仍被路由到新进程，worker 返回 404，客户端只能删会话
+        重来。解绑后这些 sid 会重新分配到存活 worker（会话内容确实丢了，
+        但 404 会变成明确的「会话不存在」，且新会话可正常建立）。
+        """
+        with self.owner_lock:
+            dead = [sid for sid, w in self.sid_owner.items()
+                    if w == idx]
+            for sid in dead:
+                self.sid_owner.pop(sid, None)
+                self.sid_seen.pop(sid, None)
+            return len(dead)
+
+    def _supervise(self):
+        # 首次进入前先不探活，避免与 serve_pool 的 wait_ready 竞争
+        while not self._supervisor_stop.wait(self.supervisor_interval):
+            if self.draining or self.spawn_worker is None:
+                continue
+            with self.rr_lock:
+                snapshot = list(enumerate(self.workers))
+            for idx, w in snapshot:
+                if self._supervisor_stop.is_set() or self.draining:
+                    break
+                if w.alive():
+                    continue
+                try:
+                    w.stop(timeout=2)          # 回收僵尸进程与管道
+                except Exception:
+                    pass
+                fresh = None
+                try:
+                    fresh = self.spawn_worker[idx]()
+                    fresh.wait_ready(timeout=15)
+                except Exception as e:
+                    with self.counter_lock:
+                        self.n_restart_failures += 1
+                    if getattr(self, "verbose", False):
+                        print(f"[activamoe] worker {idx} 重启失败: {e!r}",
+                              file=sys.stderr, flush=True)
+                    if fresh is not None:
+                        try: fresh.stop(timeout=2)
+                        except Exception: pass
+                    continue
+                with self.rr_lock:
+                    # 停机已开始就不要再把新进程塞回去
+                    if self._supervisor_stop.is_set() or self.draining:
+                        fresh.stop(timeout=2)
+                        break
+                    self.workers[idx] = fresh
+                self._unbind_worker(idx)
+                with self.counter_lock:
+                    self.n_restarts += 1
+                if getattr(self, "verbose", False):
+                    print(f"[activamoe] worker {idx} 已自动重启",
+                          file=sys.stderr, flush=True)
+
+    def start_supervisor(self):
+        if self.spawn_worker is None or self._supervisor is not None:
+            return
+        self._supervisor = threading.Thread(
+            target=self._supervise, name="activamoe-supervisor",
+            daemon=True)
+        self._supervisor.start()
+
+    def stop_supervisor(self):
+        self._supervisor_stop.set()
+        t = self._supervisor
+        if t is not None and t is not threading.current_thread():
+            t.join(timeout=3)
 
     def note_cancelled(self):
         with self.counter_lock:
@@ -337,6 +421,8 @@ class _PoolState:
         with self.counter_lock:
             inflight, peak = self.in_flight, self.in_flight_peak
             cancelled = self.n_cancelled
+            restarts = self.n_restarts
+            restart_failures = self.n_restart_failures
         with self.metrics_lock:
             lat = list(self.latencies)
             return {
@@ -354,6 +440,8 @@ class _PoolState:
                 "sid_bindings": bindings,
                 "workers_alive": self.workers_alive(),
                 "cancelled": cancelled,
+                "worker_restarts": restarts,
+                "worker_restart_failures": restart_failures,
                 "ready": self.ready(),
                 "draining": self.draining,
                 "in_flight": inflight,
@@ -955,8 +1043,13 @@ class _PoolServer(ThreadingHTTPServer):
         self.verbose = verbose
 
     def shutdown(self):
-        """关服务前先停 worker，避免嵌入式/SIGTERM 路径留下子进程。"""
+        """关服务前先停 supervisor 与 worker，避免留下子进程。
+
+        必须先停 supervisor：否则停机过程中它会把刚停掉的 worker
+        重新拉起，SIGTERM 反而变成「杀不完」。
+        """
         self.state.drain()
+        self.state.stop_supervisor()
         stopped = []
         for w in self.state.workers:
             try:
@@ -981,19 +1074,25 @@ def serve_pool(model_dir, backend="mmap", budget=1.0, workers=2,
                shutdown_timeout=30.0):
     assert workers >= 1, "workers 至少 1"
     env = dict(os.environ)
-    ws = [_Worker(i, model_dir, backend, budget, env, weight_mode,
-                  gemm_backend, cache_policy, dynamic_batch,
-                  batch_window_ms, batch_max, scheduler, join_window_ms,
-                  session_ttl, session_limit)
-          for i in range(workers)]
+    # 工厂保留全部启动参数，supervisor 才能在 worker 崩溃后原样重建
+    import functools
+    spawn = [functools.partial(
+        _Worker, i, model_dir, backend, budget, env, weight_mode,
+        gemm_backend, cache_policy, dynamic_batch, batch_window_ms,
+        batch_max, scheduler, join_window_ms, session_ttl, session_limit)
+        for i in range(workers)]
+    ws = [f() for f in spawn]
     for w in ws:
         w.wait_ready()
     state = _PoolState(ws, api_key, rate_limit, max_concurrency,
                        session_ttl=session_ttl,
                        session_limit=session_limit,
                        log_json=log_json,
-                       shutdown_timeout=shutdown_timeout)
+                       shutdown_timeout=shutdown_timeout,
+                       spawn_worker=spawn)
+    state.verbose = verbose
     srv = _PoolServer((host, port), state, verbose=verbose)
+    state.start_supervisor()
 
     def _stop(signum, frame):
         threading.Thread(target=srv.shutdown, daemon=True).start()
