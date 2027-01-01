@@ -39,7 +39,7 @@ wheel 内附 `LICENSE` 全文与 `METADATA` 许可证声明（MITNC-1.0，
 
 ```bash
 activamoe --version                          # 版本号 + 许可证标识
-python -m pytest -q tests                    # 105 项标准回归（或 python -m unittest discover -s tests）
+python -m pytest -q tests                    # 116 项标准回归（或 python -m unittest discover -s tests）
 python -m activamoe.cli verify --model ./served_model
 python -m activamoe.cli selftest --model ./served_model   # 48 项真 HTTP 端到端自检
 ```
@@ -216,6 +216,12 @@ SSE 流式与批量流式**实际发出**的 token（命中 EOS 提前停止时�
 `BatchEngine.batch_generate` 库 API 同样不再静默钳制
 `max_new_tokens`（统一要求 1..1024），`seeds` 会在进入任何路径之前
 校验等长与元素取值，避免 `strict` 路径抛 `IndexError`。
+
+CLI 的 `-n` / `--temperature` 与 HTTP 同范围（1..1024、0..5），越界
+exit 2；`-n 0` 不再静默返回空文本。`eos_token_id` 无论来自 CLI、
+HTTP 还是 `runtime_config.json` 都必须落在词表大小内，`stop` 不能含
+空串——这两类值以前会被静默忽略，让客户端误以为设了停止条件。
+由 `tests/test_cli_and_stop_bounds.py` 守护。
 
 `temperature` / `top_p` / `repetition_penalty` 等数值字段只接受
 **JSON 数字**：`true` 会被 `float(True)` 当成 1.0、字符串 `"0.8"` 会被

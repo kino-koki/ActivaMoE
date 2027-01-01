@@ -18,7 +18,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 
-def _parse_eos(raw, field="eos_token_id"):
+def _parse_eos(raw, field="eos_token_id", vocab_size=None):
     if raw is None:
         return ()
     vals = raw if isinstance(raw, (list, tuple)) else [raw]
@@ -34,6 +34,10 @@ def _parse_eos(raw, field="eos_token_id"):
             raise ValueError(f"{field} 必须是整数（当前 {v!r}）")
         if i < 0:
             raise ValueError(f"{field} 不能为负（当前 {i}）")
+        if vocab_size is not None and i >= vocab_size:
+            # 越界 id 永不命中，会静默变成「没有停止条件」
+            raise ValueError(
+                f"{field} 超出词表大小 {vocab_size}（当前 {i}）")
         out.append(i)
     return tuple(sorted(set(out)))
 
@@ -46,8 +50,10 @@ def _parse_stop(raw):
     for v in vals:
         if not isinstance(v, str):
             raise ValueError(f"stop 必须是字符串或字符串数组（当前 {v!r}）")
-        if v:
-            out.append(v)
+        if not v:
+            # 空串永不匹配（或处处匹配），以前被静默丢弃，客户端以为设了
+            raise ValueError("stop 不能是空字符串")
+        out.append(v)
     return tuple(dict.fromkeys(out))
 
 
@@ -66,12 +72,14 @@ class StopCondition:
         raw_eos = d.get("eos_token_id", d.get("eos_token_ids"))
         if raw_eos is None and cfg is not None:
             raw_eos = getattr(cfg, "eos_token_id", None)
-        return cls(eos_ids=_parse_eos(raw_eos),
+        vocab = getattr(cfg, "vocab_size", None)
+        return cls(eos_ids=_parse_eos(raw_eos, vocab_size=vocab),
                    stop_strings=_parse_stop(d.get("stop")))
 
     @classmethod
-    def from_cli(cls, eos_ids=(), stops=()):
-        return cls(eos_ids=_parse_eos(list(eos_ids)),
+    def from_cli(cls, eos_ids=(), stops=(), vocab_size=None):
+        return cls(eos_ids=_parse_eos(list(eos_ids),
+                                     vocab_size=vocab_size),
                    stop_strings=_parse_stop(list(stops)))
 
     def hit_eos(self, token: int) -> bool:

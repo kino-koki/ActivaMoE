@@ -51,7 +51,8 @@ def cmd_generate(a):
     try:
         stop = StopCondition.from_cli(
             getattr(a, "eos_token_id", ()) or (),
-            getattr(a, "stop", ()) or ())
+            getattr(a, "stop", ()) or (),
+            vocab_size=m.config.vocab_size)
         if a.stream:
             if stop.stop_strings:
                 raise ValueError("流式不支持 --stop，请用 --eos-token-id")
@@ -392,12 +393,12 @@ def build_parser():
 
 
 # 允许为 0 的参数（0 有明确语义：不缓存 / greedy / 不限流 …）
-_NONNEGATIVE = ("budget", "temperature", "max_new_tokens", "rate_limit",
+_NONNEGATIVE = ("budget", "temperature", "rate_limit",
                 "max_concurrency", "batch_window_ms", "join_window_ms",
                 "warmup", "repeats", "seeds", "seed")
 # 必须 >= 1 的参数
 _POSITIVE = ("workers", "batch_max", "requests", "concurrency",
-             "tokens", "batch_size", "port")
+             "tokens", "batch_size", "port", "max_new_tokens")
 
 
 def _validate(a):
@@ -405,7 +406,9 @@ def _validate(a):
 
     以前 ``-n -3`` 会因 ``range(-3)`` 为空而静默返回空文本（exit 0），
     ``--temperature -1`` 被 runtime 的 ``max(0.0, ...)`` 悄悄钳成 greedy。
-    两者都让用户以为模型坏了，其实只是参数非法。
+    两者都让用户以为模型坏了，其实只是参数非法。本轮补齐 ``-n 0`` /
+    ``-n 99999`` / ``--temperature 99`` 与 HTTP 侧一致的 1..1024、
+    0..5 范围。
     """
     for name in _NONNEGATIVE:
         v = getattr(a, name, None)
@@ -418,6 +421,16 @@ def _validate(a):
     port = getattr(a, "port", None)
     if port is not None and port > 65535:
         raise ValueError(f"--port 超出范围 1..65535（当前 {port}）")
+    n = getattr(a, "max_new_tokens", None)
+    if n is not None and n > 1024:
+        # CLI 以前没有上限：99999 会真的跑 99999 步，HTTP 侧是 1..1024
+        raise ValueError(
+            f"--max-new-tokens 必须在 [1, 1024] 内（当前 {n}）")
+    temp = getattr(a, "temperature", None)
+    if temp is not None and temp > 5.0:
+        # HTTP 契约是 0..5；CLI 之前静默接受 99 并把它送进 softmax
+        raise ValueError(
+            f"--temperature 必须在 [0, 5] 内（当前 {temp}）")
     ttl = getattr(a, "session_ttl", None)
     if ttl is not None and ttl <= 0:
         raise ValueError(f"--session-ttl 必须 > 0（当前 {ttl}）")

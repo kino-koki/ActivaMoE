@@ -94,9 +94,9 @@ class TestSessionLifecycle(unittest.TestCase):
 class TestConfigValidation(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        self.base = json.load(open(os.path.join(MODEL,
-                                               "runtime_config.json"),
-                                  encoding="utf-8"))
+        with open(os.path.join(MODEL, "runtime_config.json"),
+                  encoding="utf-8") as f:
+            self.base = json.load(f)
 
     def tearDown(self):
         self.tmp.cleanup()

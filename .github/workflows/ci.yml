@@ -84,6 +84,11 @@ jobs:
             -H 'Content-Type: application/json' \
             -d '{"prompt":"x","temperature":true}')
           if [ "$code" != 400 ]; then echo "布尔型数值应返回 400，实际 $code"; cat /tmp/temp.json; exit 1; fi
+          code=$(curl -s -o /tmp/eos.json -w '%{http_code}' \
+            -X POST http://127.0.0.1:18080/v1/generate \
+            -H 'Content-Type: application/json' \
+            -d '{"prompt":"x","eos_token_id":999}')
+          if [ "$code" != 400 ]; then echo "越界 eos 应返回 400，实际 $code"; cat /tmp/eos.json; exit 1; fi
           curl -sf -X POST http://127.0.0.1:18080/v1/generate \
             -H 'Content-Type: application/json' \
             -d '{"prompt":"ROMEO: ","max_new_tokens":16,"eos_token_id":1}' > /tmp/stop.json

@@ -189,7 +189,7 @@ class TestCLI(unittest.TestCase):
 
     def test_invalid_params_not_silently_swallowed(self):
         for args, hint in (
-            (("-n", "-3"), "不能为负"),
+            (("-n", "-3"), "必须 >= 1"),
             (("--temperature", "-1"), "不能为负"),
             (("--budget", "-1"), "不能为负"),
         ):
@@ -199,10 +199,15 @@ class TestCLI(unittest.TestCase):
                 self.assertNotIn("Traceback", r.stderr)
                 self.assertIn(hint, r.stderr)
 
-    def test_zero_tokens_is_valid(self):
+    def test_zero_tokens_is_rejected(self):
+        # 与 HTTP 侧的 1..1024 一致：0 以前静默返回空文本（exit 0）
         r = _cli("generate", "--model", MODEL, "--prompt", "hi", "-n", "0")
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(r.stdout.strip(), "")
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("必须 >= 1", r.stderr)
+        r2 = _cli("generate", "--model", MODEL, "--prompt", "hi",
+                  "-n", "99999")
+        self.assertEqual(r2.returncode, 2, r2.stderr)
+        self.assertIn("[1, 1024]", r2.stderr)
 
     def test_generate_json_is_machine_readable(self):
         r = _cli("generate", "--model", MODEL, "--prompt", "ROMEO: ",

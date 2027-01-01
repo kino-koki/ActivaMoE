@@ -54,10 +54,13 @@ class TestStopConditionUnit(unittest.TestCase):
     def test_parse_and_defaults(self):
         self.assertTrue(StopCondition().empty)
         c = StopCondition.from_dict({"eos_token_id": [3, 1, 3],
-                                    "stop": ["END", "END", ""]})
+                                    "stop": ["END", "END"]})
         self.assertEqual(c.eos_ids, (1, 3))
         self.assertEqual(c.stop_strings, ("END",))
         self.assertFalse(c.empty)
+        # 空串以前被静默丢弃，客户端以为设了停止条件
+        with self.assertRaises(ValueError):
+            StopCondition.from_dict({"stop": [""]})
 
     def test_config_default_can_be_overridden(self):
         class Cfg:
