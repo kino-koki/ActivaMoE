@@ -74,6 +74,11 @@ jobs:
             -H 'Content-Type: application/json' \
             -d '{"prompt":"x","max_new_tokens":-3}')
           if [ "$code" != 400 ]; then echo "非法参数应返回 400，实际 $code"; cat /tmp/bad.json; exit 1; fi
+          code=$(curl -s -o /tmp/bool.json -w '%{http_code}' \
+            -X POST http://127.0.0.1:18080/v1/generate \
+            -H 'Content-Type: application/json' \
+            -d '{"prompt":"x","stream":"false"}')
+          if [ "$code" != 400 ]; then echo "字符串布尔应返回 400，实际 $code"; cat /tmp/bool.json; exit 1; fi
           curl -sf -X POST http://127.0.0.1:18080/v1/generate \
             -H 'Content-Type: application/json' \
             -d '{"prompt":"ROMEO: ","max_new_tokens":16,"eos_token_id":1}' > /tmp/stop.json

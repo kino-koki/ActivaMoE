@@ -59,6 +59,19 @@ def _percentile(vals, q):
     return round(a[i], 2)
 
 
+def _bool_field(req, name, default=False):
+    """布尔字段只接受真正的 JSON true/false。
+
+    此前 ``bool(req.get("stream", False))`` 把字符串 ``"false"``、
+    数字 ``1``、空对象都当成 True，客户端一个类型错误就 silently 切到
+    SSE 或绕过攒批，且没有任何提示。
+    """
+    raw = req.get(name, default)
+    if not isinstance(raw, bool):
+        raise ValueError(f"{name} 必须是布尔值（当前 {raw!r}）")
+    return raw
+
+
 def _int_field(req, name, default, lo, hi, aliases=()):
     """解析请求里的整数字段：非法值抛 ValueError（HTTP 层转成 400）。
 
@@ -102,12 +115,18 @@ class _Handler(BaseHTTPRequestHandler):
 
     def _json(self, obj, code=200):
         body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
-        self.send_response(code)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Content-Length", str(len(body)))
-        self._cors()
-        self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.send_response(code)
+            self.send_header("Content-Type",
+                             "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self._cors()
+            self.end_headers()
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            # 客户端（探活、超时、短读）提前断开是正常现象：安静收尾，
+            # 不让 socketserver 打一屏 traceback，也不影响其它线程。
+            self.close_connection = True
 
     def _err(self, msg, code=400):
         # 所有 4xx/5xx 统一计入错误率；此前 401/429/404 在 _gate 里直接
@@ -140,7 +159,19 @@ class _Handler(BaseHTTPRequestHandler):
             return {}
         if n > 1 << 20:
             raise ValueError("请求体过大（上限 1 MiB）")
-        raw = self.rfile.read(n)
+        # 声明了 Content-Length 却不发完的客户端会永久占住一个线程；
+        # 只在读 body 期间设超时，读完恢复，不影响 keep-alive 空闲连接。
+        sock = self.connection
+        prev_timeout = sock.gettimeout()
+        sock.settimeout(30.0)
+        try:
+            raw = self.rfile.read(n)
+        except (TimeoutError, OSError):
+            raise ValueError("请求体读取超时或不完整") from None
+        finally:
+            sock.settimeout(prev_timeout)
+        if len(raw) != n:
+            raise ValueError("请求体不完整")
         try:
             obj = json.loads(raw.decode("utf-8"))
         except Exception as e:
@@ -390,10 +421,10 @@ class _Handler(BaseHTTPRequestHandler):
             if p == "/v1/sessions":
                 try:
                     req = self._body()
+                    seed = _int_field(req, "seed", 0, 0, MAX_SEED)
                 except ValueError as e:
-                    self._err(e, 400); return
-                sid = self.server.model.create_session(
-                    seed=_int_field(req, "seed", 0, 0, MAX_SEED))
+                    self._err(f"参数非法: {e}", 400); return
+                sid = self.server.model.create_session(seed=seed)
                 self._json({"session_id": sid, "object": "session"})
                 ok = True
                 return
@@ -416,6 +447,8 @@ class _Handler(BaseHTTPRequestHandler):
                                     MAX_NEW_TOKENS, aliases=("max_tokens",))
                     bsp = SamplingParams.from_dict(req, strict=True)
                     bsp.seed = _int_field(req, "seed", 0, 0, MAX_SEED)
+                    bstrict = _bool_field(req, "strict")
+                    bstream = _bool_field(req, "stream")
                     bseeds = req.get("seeds")
                     if bseeds is not None:
                         if (not isinstance(bseeds, list)
@@ -426,8 +459,6 @@ class _Handler(BaseHTTPRequestHandler):
                                              MAX_SEED) for x in bseeds]
                 except (TypeError, ValueError) as e:
                     self._err(f"参数非法: {e}", 400); return
-                bstrict = bool(req.get("strict", False))
-                bstream = bool(req.get("stream", False))
                 if bstream and bstrict:
                     self._err("strict 与 stream 互斥", 400); return
                 if bstream:
@@ -466,8 +497,15 @@ class _Handler(BaseHTTPRequestHandler):
                 for x in msgs:
                     if not isinstance(x, dict):
                         self._err("message 必须是对象", 400); return
-                    chunks.append(f"{x.get('role', 'user')}: "
-                                  f"{x.get('content', '')}")
+                    role = x.get("role", "user")
+                    content = x.get("content", "")
+                    # 未校验时 dict/list 会被 f-string 悄悄 str() 化，
+                    # 混进 prompt 还返回 200，客户端完全看不到类型错误
+                    if not isinstance(role, str) or \
+                            not isinstance(content, str):
+                        self._err("message 的 role/content 必须是字符串",
+                                  400); return
+                    chunks.append(f"{role}: {content}")
                 prompt = "\n".join(chunks) + "\nassistant: "
             else:
                 prompt = req.get("prompt", "")
@@ -480,11 +518,12 @@ class _Handler(BaseHTTPRequestHandler):
                 seed = _int_field(req, "seed", 0, 0, MAX_SEED)
                 sp = SamplingParams.from_dict(req, strict=True)
                 sp.seed = seed
+                stream = _bool_field(req, "stream")
+                strict_flag = _bool_field(req, "strict")
                 stop_cond = StopCondition.from_dict(
                     req, self.server.model.config)
             except (TypeError, ValueError) as e:
                 self._err(f"参数非法: {e}", 400); return
-            stream = bool(req.get("stream", False))
             if stream and stop_cond.stop_strings:
                 # SSE 已发出的 piece 无法撤回，文本 stop 只在非流式精确生效
                 self._err("流式不支持 stop 字符串，请用 eos_token_id", 400)
@@ -504,10 +543,13 @@ class _Handler(BaseHTTPRequestHandler):
             # 带停止条件的请求必须走逐请求路径，否则攒批器会静默忽略它
             db = self.server.dynamic_batch
             if (db is not None and not stream and not sid
-                    and not req.get("strict") and stop_cond.empty):
+                    and not strict_flag and stop_cond.empty):
                 try:
                     g2 = db.submit(prompt, n, sp, seed)
-                except Exception:
+                except Exception as e:
+                    if getattr(self.server, "verbose", False):
+                        print(f"[activamoe] 攒批降级: {e!r}",
+                              file=sys.stderr, flush=True)
                     g2 = None          # 攒批失败静默降级到逐请求
                 if g2 is not None:
                     tokens = len(g2.tokens)

@@ -39,7 +39,7 @@ wheel 内附 `LICENSE` 全文与 `METADATA` 许可证声明（MITNC-1.0，
 
 ```bash
 activamoe --version                          # 版本号 + 许可证标识
-python -m pytest -q tests                    # 50 项标准回归（或 python -m unittest discover -s tests）
+python -m pytest -q tests                    # 58 项标准回归（或 python -m unittest discover -s tests）
 python -m activamoe.cli verify --model ./served_model
 python -m activamoe.cli selftest --model ./served_model   # 48 项真 HTTP 端到端自检
 ```
@@ -198,7 +198,13 @@ curl -s -X POST http://127.0.0.1:8080/v1/chat/completions \
 `seed` 为 0..2147483647；`temperature` 0..5、`top_p` 0..1、
 `repetition_penalty` 1..3。`NaN` / `Infinity`、非整数小数、
 布尔型整数、非 JSON 对象的请求体都会被拒绝。`session_id` 必须是字符串。
-这些由 `tests/test_http_validation.py` 在 CI 中守护。
+
+`stream` / `strict` 只接受 JSON 布尔值（字符串 `"false"` 会返回 400，
+不会被当成 true）；chat `messages` 的 `role` / `content` 必须是字符串，
+`POST /v1/sessions` 的 `seed` 同样严格校验。请求体声明
+`Content-Length` 却不发完会安静收尾，不会挂住线程或在服务端打
+traceback。这些由 `tests/test_http_validation.py` 与
+`tests/test_request_hygiene.py` 在 CI 中守护。
 
 ## 5a0. 透明自动攒批（默认开）
 
