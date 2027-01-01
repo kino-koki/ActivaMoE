@@ -39,7 +39,7 @@ wheel 内附 `LICENSE` 全文与 `METADATA` 许可证声明（MITNC-1.0，
 
 ```bash
 activamoe --version                          # 版本号 + 许可证标识
-python -m pytest -q tests                    # 70 项标准回归（或 python -m unittest discover -s tests）
+python -m pytest -q tests                    # 82 项标准回归（或 python -m unittest discover -s tests）
 python -m activamoe.cli verify --model ./served_model
 python -m activamoe.cli selftest --model ./served_model   # 48 项真 HTTP 端到端自检
 ```
@@ -153,6 +153,16 @@ activamoe bench --model ./served_model --workers 2 --requests 60 --concurrency 8
 无状态请求轮询分发，有状态会话按 `session_id` 粘性路由到同一
 worker（KV 在进程内，不能随机分发）。会话绑定表在 master 内存里，
 master/worker 重启即丢。
+
+池模式与单进程共用同一套对外契约：`/v1/health` 也带 `version` /
+`license` / 完整 `features`；`/v1/health`、`/health`、`/` 一律免鉴权
+免限流；`stream` 等布尔字段只接受 JSON 布尔；`DELETE` 不存在的会话
+返回 404；`requests` / `errors` / `error_rate` 口径一致；`--session-ttl`
+与 `--session-limit` 会转发给每个 worker，`GET /v1/sessions` 聚合展示。
+只有 worker 真的返回 `text/event-stream` 时 proxy 才按 SSE 透传，错误
+响应始终带 `Content-Length` 正常返回。`serve_pool(blocking=False)` 的
+`shutdown()` 会级联停掉 worker。池契约由 `tests/test_worker_pool.py`
+与 `activamoe/e2e_pool.py` 的 24 项池自检守护。
 
 ```bash
 curl -s http://127.0.0.1:8080/v1/health | python -m json.tool

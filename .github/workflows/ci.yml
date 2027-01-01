@@ -146,6 +146,8 @@ jobs:
               print('server_log tail:', str(d['server_log'])[-1200:].replace('\n', ' | '))
           sys.exit(1 if bad else 0)
           PY
+      - name: 多 worker 池自检（24 项）
+        run: python -m activamoe.cli selftest-pool --model served_model --workers 2
       - name: 保留自检结果
         if: always()
         uses: actions/upload-artifact@v4

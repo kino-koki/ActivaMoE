@@ -30,7 +30,7 @@
 > 许可证；生成支持 `eos_token_id` 与文本 `stop`（`finish_reason` 会如实
 > 返回 `stop` 而非恒为 `length`）；服务契约含唯一响应 id、完整 `usage`
 > 与覆盖 4xx/5xx 的错误率；会话 TTL/LRU 与配置快速失败生效；
-> `tests/` 提供 70 项标准回归测试
+> `tests/` 提供 82 项标准回归测试
 > （含 HTTP 参数契约：非法输入一律 400 而非静默钳制或 500），
 > `.github/workflows/ci.yml` 在
 > Python 3.9 / 3.12 上守护「三后端逐 token 一致、真 HTTP 冒烟、

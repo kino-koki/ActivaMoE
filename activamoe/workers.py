@@ -35,7 +35,8 @@ import time
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from .server import GENERATE_PATHS, _percentile
+from .server import GENERATE_PATHS, HEALTH_PATHS, _bool_field, _percentile
+from .version import VERSION, LICENSE_ID
 
 
 def _free_port():
@@ -128,11 +129,26 @@ class _PoolState:
         self.sid_owner = {}          # session_id -> worker idx（粘性）
         self.owner_lock = threading.Lock()
         self.metrics_lock = threading.Lock()
+        self.counter_lock = threading.Lock()
         self.latencies = deque(maxlen=4000)
         self.total_tokens = 0
+        # 与单进程服务保持同一口径：requests=总 HTTP 请求数，
+        # errors=所有 4xx/5xx（含鉴权/未知路径/限流），error_rate 才在 0..1
         self.n_requests = 0
         self.n_errors = 0
         self.started = time.time()
+
+    def note_request(self):
+        with self.counter_lock:
+            self.n_requests += 1
+
+    def note_error(self):
+        with self.counter_lock:
+            self.n_errors += 1
+
+    def counters(self):
+        with self.counter_lock:
+            return self.n_requests, self.n_errors
 
     def pick(self):
         with self.rr_lock:
@@ -162,7 +178,7 @@ class _PoolState:
     def gate(self, path, ip):
         # 鉴权在 handler 里做（需要读 Authorization header）；
         # 这里只管限流，不能因为开了 api_key 就把限流整段跳过
-        if self.rate_limit > 0 and path != "/v1/health":
+        if self.rate_limit > 0 and path not in HEALTH_PATHS:
             now = time.time()
             with self.gate_lock:
                 dq = self.rate_bucket.setdefault(ip, deque())
@@ -181,21 +197,19 @@ class _PoolState:
                             self.rate_bucket.pop(k, None)
         return None
 
-    def record(self, ok, ms, tokens=0):
+    def record(self, ms, tokens=0):
         with self.metrics_lock:
             self.latencies.append(ms)
             self.total_tokens += tokens
-            if not ok:
-                self.n_errors += 1
 
     def metrics(self):
+        reqs, errors = self.counters()
         with self.metrics_lock:
             lat = list(self.latencies)
             return {
                 "uptime_s": round(time.time() - self.started, 1),
-                "requests": self.n_requests, "errors": self.n_errors,
-                "error_rate": round(self.n_errors
-                                    / max(self.n_requests, 1), 4),
+                "requests": reqs, "errors": errors,
+                "error_rate": round(errors / max(reqs, 1), 4),
                 "total_tokens": self.total_tokens,
                 "latency_ms": {"count": len(lat),
                                "p50": _percentile(lat, .5),
@@ -224,19 +238,43 @@ class _ProxyHandler(BaseHTTPRequestHandler):
 
     def _json(self, obj, code=200):
         b = json.dumps(obj, ensure_ascii=False).encode()
-        self.send_response(code)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Content-Length", str(len(b)))
-        self._cors(); self.end_headers(); self.wfile.write(b)
+        try:
+            self.send_response(code)
+            self.send_header("Content-Type",
+                             "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(b)))
+            self._cors(); self.end_headers(); self.wfile.write(b)
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            self.close_connection = True
 
     def _err(self, msg, code=400):
+        if code >= 400:
+            self.server.state.note_error()
         self._json({"error": {"message": str(msg), "code": code}}, code)
 
     def _read_body(self):
-        n = int(self.headers.get("Content-Length", "0") or 0)
-        if n <= 0: return b""
-        if n > 1 << 20: raise ValueError("请求体过大（上限 1 MiB）")
-        return self.rfile.read(n)
+        try:
+            n = int(self.headers.get("Content-Length", "0") or 0)
+        except (TypeError, ValueError):
+            raise ValueError("Content-Length 必须是非负整数") from None
+        if n < 0:
+            raise ValueError("Content-Length 不能为负")
+        if n == 0:
+            return b""
+        if n > 1 << 20:
+            raise ValueError("请求体过大（上限 1 MiB）")
+        sock = self.connection
+        prev = sock.gettimeout()
+        sock.settimeout(30.0)
+        try:
+            data = self.rfile.read(n)
+        except (TimeoutError, OSError):
+            raise ValueError("请求体读取超时或不完整") from None
+        finally:
+            sock.settimeout(prev)
+        if len(data) != n:
+            raise ValueError("请求体不完整")
+        return data
 
     def _worker_call(self, idx, method, path, body=b"",
                      headers=None, stream=False, timeout=90):
@@ -262,7 +300,17 @@ class _ProxyHandler(BaseHTTPRequestHandler):
         return r.status, json.loads(data) if data else {}
 
     def _pipe(self, c, r, stream):
-        """把 worker 响应透传回客户端；SSE 按行 flush。"""
+        """把 worker 响应透传回客户端；SSE 按行 flush。
+
+        只有 worker 真的返回 ``text/event-stream`` 才走流式分支。此前只要
+        客户端请求里声明 stream 就按行读，worker 返回 400 JSON 时会被当成
+        流：跳过 Content-Length、readline() 等不到换行而挂住线程，客户端
+        还可能收到错位/残留内容。
+        """
+        is_sse = (stream and r.status == 200 and
+                  "text/event-stream" in (r.getheader("Content-Type") or ""))
+        if r.status >= 400:
+            self.server.state.note_error()
         self.send_response(r.status)
         for k, v in r.getheaders():
             kl = k.lower()
@@ -271,7 +319,7 @@ class _ProxyHandler(BaseHTTPRequestHandler):
                 continue
             self.send_header(k, v)
         self._cors()
-        if stream:
+        if is_sse:
             self.send_header("Connection", "close")
             self.close_connection = True
             self.end_headers()
@@ -294,15 +342,17 @@ class _ProxyHandler(BaseHTTPRequestHandler):
         return data
 
     def do_OPTIONS(self):
+        self.server.state.note_request()
         self.send_response(204); self._cors()
         self.send_header("Content-Length", "0"); self.end_headers()
 
     def do_GET(self):
         path = self.path.split("?")[0].rstrip("/") or "/"
         st = self.server.state
+        st.note_request()
         g = st.gate(path, self.client_address[0])
         if g: self._err(g[1], g[0]); return
-        if st.api_key and path != "/v1/health":
+        if st.api_key and path not in HEALTH_PATHS:
             if self.headers.get("Authorization") != f"Bearer {st.api_key}":
                 self._err("需要 Authorization: Bearer <api-key>", 401)
                 return
@@ -319,12 +369,14 @@ class _ProxyHandler(BaseHTTPRequestHandler):
                 except Exception as e:
                     ws.append({"idx": i, "alive": False, "error": str(e)})
             self._json({"status": "ok", "mode": "worker-pool",
+                        "version": VERSION, "license": LICENSE_ID,
                         "workers": len(st.workers),
                         "worker_health": ws,
                         "backend": ws[0].get("backend") if ws else None,
                         "features": ["stream", "sessions", "sticky-session",
                                      "top_k", "top_p", "batch_generate",
-                                     "repetition_penalty", "temperature"],
+                                     "repetition_penalty", "temperature",
+                                     "eos_token_id", "stop"],
                         "max_batch": 64,
                         "dynamic_batch": "per-worker",
                         "scheduler": (ws[0].get("scheduler")
@@ -369,6 +421,7 @@ class _ProxyHandler(BaseHTTPRequestHandler):
     def do_DELETE(self):
         path = self.path.split("?")[0].rstrip("/")
         st = self.server.state
+        st.note_request()
         g = st.gate(path, self.client_address[0])
         if g: self._err(g[1], g[0]); return
         if st.api_key and self.headers.get("Authorization") != \
@@ -378,13 +431,21 @@ class _ProxyHandler(BaseHTTPRequestHandler):
             sid = path.rsplit("/", 1)[-1]
             idx = st.owner(sid)
             if idx is None:
-                # 未绑定的 sid 也尝试让各 worker 删（兼容外部创建的会话）
+                # 未绑定的 sid 也尝试让各 worker 删（兼容外部创建的会话），
+                # 但只有真的删掉了才返回成功，否则与单进程一样是 404。
+                deleted = False
                 for i in range(len(st.workers)):
                     try:
                         c, r = self._worker_call(i, "DELETE", path,
                                                  timeout=5)
-                        r.read(); c.close()
+                        d = json.loads(r.read() or b"{}")
+                        c.close()
+                        if r.status == 200 and d.get("deleted"):
+                            deleted = True
                     except Exception: pass
+                if not deleted:
+                    self._err(f"会话不存在或已过期: {sid}", 404)
+                    return
                 self._json({"deleted": True, "session_id": sid})
                 return
             try:
@@ -399,9 +460,11 @@ class _ProxyHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         path = self.path.split("?")[0].rstrip("/")
         st = self.server.state
+        st.note_request()
         g = st.gate(path, self.client_address[0])
         if g: self._err(g[1], g[0]); return
-        if st.api_key and self.headers.get("Authorization") != \
+        if st.api_key and path not in HEALTH_PATHS and \
+                self.headers.get("Authorization") != \
                 f"Bearer {st.api_key}":
             self._err("需要 Authorization: Bearer <api-key>", 401); return
         if path not in GENERATE_PATHS + ("/v1/sessions",):
@@ -420,8 +483,14 @@ class _ProxyHandler(BaseHTTPRequestHandler):
                     req = json.loads(body.decode("utf-8"))
                 except Exception as e:
                     self._err(f"JSON 解析失败: {e}", 400); return
+                if not isinstance(req, dict):
+                    self._err("请求体必须是 JSON 对象", 400); return
+            try:
+                # 与单进程一致：字符串 "false" 不能静默切成 SSE
+                stream = _bool_field(req, "stream")
+            except ValueError as e:
+                self._err(f"参数非法: {e}", 400); return
             sid = req.get("session_id")
-            stream = bool(req.get("stream", False))
 
             if path == "/v1/sessions":
                 # 创建会话：选一个 worker，绑定粘性路由
@@ -503,7 +572,6 @@ class _ProxyHandler(BaseHTTPRequestHandler):
                     return
             else:
                 idx = st.pick()
-            st.n_requests += 1
 
             c, r = self._worker_call(idx, "POST", path, body,
                                      stream=stream)
@@ -526,7 +594,7 @@ class _ProxyHandler(BaseHTTPRequestHandler):
             except Exception: pass
             ok = False
         finally:
-            st.record(ok, (time.perf_counter() - t0) * 1000, tokens)
+            st.record((time.perf_counter() - t0) * 1000, tokens)
             if st.sem: st.sem.release()
 
 
@@ -538,6 +606,18 @@ class _PoolServer(ThreadingHTTPServer):
         super().__init__(addr, _ProxyHandler)
         self.state = state
         self.verbose = verbose
+
+    def shutdown(self):
+        """关服务前先停 worker，避免嵌入式/SIGTERM 路径留下子进程。"""
+        stopped = []
+        for w in self.state.workers:
+            try:
+                stopped.append(w.stop())
+            except Exception:
+                pass
+        if self.verbose and stopped:
+            print("worker 退出码:", stopped)
+        super().shutdown()
 
 
 def serve_pool(model_dir, backend="mmap", budget=1.0, workers=2,
