@@ -39,7 +39,7 @@ wheel 内附 `LICENSE` 全文与 `METADATA` 许可证声明（MITNC-1.0，
 
 ```bash
 activamoe --version                          # 版本号 + 许可证标识
-python -m pytest -q tests                    # 93 项标准回归（或 python -m unittest discover -s tests）
+python -m pytest -q tests                    # 105 项标准回归（或 python -m unittest discover -s tests）
 python -m activamoe.cli verify --model ./served_model
 python -m activamoe.cli selftest --model ./served_model   # 48 项真 HTTP 端到端自检
 ```
@@ -194,7 +194,9 @@ curl -s -X POST http://127.0.0.1:8080/v1/chat/completions \
 `completion_tokens`、`total_tokens`。`GET /v1/models` 会带
 `engine_version` 与 `license`。`/v1/stats` 与 `/v1/metrics` 的 `requests`
 是**总 HTTP 请求数**，`errors` 覆盖所有 4xx/5xx（含鉴权失败、未知路径、
-并发/限流超限），所以 `error_rate` 始终在 0..1。5xx 只回通用错误文案，
+并发/限流超限），所以 `error_rate` 始终在 0..1。`total_tokens` 也计入
+SSE 流式与批量流式**实际发出**的 token（命中 EOS 提前停止时只算已发出的），
+单进程与 `--workers` 池口径一致。5xx 只回通用错误文案，
 内部异常仅在 `--quiet` 未开启时打服务端日志，不回传客户端。
 `DELETE /v1/sessions/<id>` 删不存在的会话返回 404，成功返回
 `{"deleted": true}`。这些由 `tests/test_service_contract.py` 守护。
@@ -207,7 +209,13 @@ curl -s -X POST http://127.0.0.1:8080/v1/chat/completions \
 也不会漏成 500。`max_new_tokens`（或 `max_tokens`）范围 **1..1024**；
 `seed` 为 0..2147483647；`temperature` 0..5、`top_p` 0..1、
 `repetition_penalty` 1..3。`NaN` / `Infinity`、非整数小数、
-布尔型整数、非 JSON 对象的请求体都会被拒绝。`session_id` 必须是字符串。
+布尔型整数、非 JSON 对象的请求体都会被拒绝。`session_id` 必须是
+**非空字符串**（空串以前会被静默当成无状态请求），`/v1/batch_generate`
+的 `split` 只接受 JSON 布尔值。
+
+`BatchEngine.batch_generate` 库 API 同样不再静默钳制
+`max_new_tokens`（统一要求 1..1024），`seeds` 会在进入任何路径之前
+校验等长与元素取值，避免 `strict` 路径抛 `IndexError`。
 
 `temperature` / `top_p` / `repetition_penalty` 等数值字段只接受
 **JSON 数字**：`true` 会被 `float(True)` 当成 1.0、字符串 `"0.8"` 会被

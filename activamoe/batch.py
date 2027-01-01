@@ -138,7 +138,35 @@ class BatchEngine:
         if not all(isinstance(p, str) for p in prompts):
             raise ValueError("prompts 元素必须是字符串")
         B = len(prompts)
-        n = max(1, min(int(max_new_tokens), 1024))
+        # 库 API 原先静默把 0 钳成 1、把 99999 钳成 1024；与 HTTP / CLI
+        # 的严格口径不一致。统一快速失败。
+        if isinstance(max_new_tokens, bool) or \
+                not isinstance(max_new_tokens, (int, float)):
+            raise ValueError("max_new_tokens 必须是整数")
+        n = int(max_new_tokens)
+        if isinstance(max_new_tokens, float) and \
+                max_new_tokens != n:
+            raise ValueError("max_new_tokens 必须是整数")
+        if not (1 <= n <= 1024):
+            raise ValueError(
+                f"max_new_tokens 必须在 [1, 1024] 内（当前 {n}）")
+        # seeds 必须在两条路径之前校验：strict 路径以前直接 seeds[i]，
+        # 长度不足会 IndexError、元素非整数会抛裸 int() 报错
+        if seeds is not None:
+            if not isinstance(seeds, (list, tuple)) or \
+                    len(seeds) != B:
+                raise ValueError("seeds 必须是与 prompts 等长的数组")
+            checked = []
+            for x in seeds:
+                if isinstance(x, bool) or not isinstance(x, (int, float)):
+                    raise ValueError(f"seeds 元素必须是整数（当前 {x!r}）")
+                v = int(x)
+                if isinstance(x, float) and x != v:
+                    raise ValueError(f"seeds 元素必须是整数（当前 {x!r}）")
+                if not (0 <= v <= 2**31 - 1):
+                    raise ValueError(f"seeds 元素超出范围（当前 {x!r}）")
+                checked.append(v)
+            seeds = checked
         sp = sampling or SamplingParams(seed=int(seed))
 
         if strict or B == 1:
@@ -166,10 +194,8 @@ class BatchEngine:
         t0 = time.perf_counter()
         # 逐请求独立 rng（seeds 给定）或共享随机流（旧行为）
         rng = None if seeds is not None else np.random.default_rng(sp.seed)
-        rngs = ([np.random.default_rng(int(x)) for x in seeds]
+        rngs = ([np.random.default_rng(x) for x in seeds]
                 if seeds is not None else None)
-        if seeds is not None and len(rngs) != B:
-            raise ValueError("seeds 长度必须等于 prompts 长度")
         ids_list = [m._ctx(p, n) for p in prompts]
         states = [{l: {"K": [], "V": []} for l in range(c.L)}
                   for _ in range(B)]

@@ -319,6 +319,7 @@ class _ProxyHandler(BaseHTTPRequestHandler):
                 continue
             self.send_header(k, v)
         self._cors()
+        self.emitted_tokens = 0
         if is_sse:
             self.send_header("Connection", "close")
             self.close_connection = True
@@ -328,6 +329,10 @@ class _ProxyHandler(BaseHTTPRequestHandler):
                     line = r.fp.readline()
                     if not line:
                         break
+                    # 顺带数出真正发出去的 token，供 master 的
+                    # total_tokens 使用（SSE 没有响应体 data 可解析）
+                    if line.startswith(b"data: {\"token\""):
+                        self.emitted_tokens += 1
                     self.wfile.write(line)
                     self.wfile.flush()
             except (BrokenPipeError, ConnectionResetError):
@@ -488,9 +493,13 @@ class _ProxyHandler(BaseHTTPRequestHandler):
             try:
                 # 与单进程一致：字符串 "false" 不能静默切成 SSE
                 stream = _bool_field(req, "stream")
+                if path == "/v1/batch_generate":
+                    _bool_field(req, "split")
             except ValueError as e:
                 self._err(f"参数非法: {e}", 400); return
             sid = req.get("session_id")
+            if sid is not None and (not isinstance(sid, str) or not sid):
+                self._err("session_id 必须是非空字符串", 400); return
 
             if path == "/v1/sessions":
                 # 创建会话：选一个 worker，绑定粘性路由
@@ -577,7 +586,9 @@ class _ProxyHandler(BaseHTTPRequestHandler):
                                      stream=stream)
             data = self._pipe(c, r, stream)
             ok = r.status == 200
-            if not stream and data:
+            if stream and not data:
+                tokens = getattr(self, "emitted_tokens", 0)
+            elif not stream and data:
                 try:
                     j = json.loads(data)
                     tokens = len(j.get("tokens", []))

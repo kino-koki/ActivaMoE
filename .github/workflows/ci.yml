@@ -90,6 +90,11 @@ jobs:
           python -c "import json;d=json.load(open('/tmp/stop.json'));assert d['finish_reason']=='stop' and d['text']=='the',d;print('eos stop ok:',d['text'])"
           curl -sf http://127.0.0.1:18080/v1/sessions > /tmp/sess.json
           python -c "import json;d=json.load(open('/tmp/sess.json'));assert d['ttl_s']==600.0 and d['limit']==64,d;print('session options ok:',d['ttl_s'],d['limit'])"
+          curl -sfN -X POST http://127.0.0.1:18080/v1/generate \
+            -H 'Content-Type: application/json' \
+            -d '{"prompt":"ROMEO: ","max_new_tokens":8,"stream":true}' > /tmp/sse.txt
+          curl -sf http://127.0.0.1:18080/v1/metrics > /tmp/metrics.json
+          python -c "import json;d=json.load(open('/tmp/metrics.json'));assert d['total_tokens']>=8,d;print('sse tokens counted:',d['total_tokens'])"
 
       - name: 结构化输出与非法参数回归
         run: |

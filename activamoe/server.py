@@ -226,12 +226,14 @@ class _Handler(BaseHTTPRequestHandler):
         if self.server.sem is not None:
             self.server.sem.release()
 
-    def _record(self, ok, wall_ms, tokens=0):
+    def _record(self, wall_ms, tokens=0):
         srv = self.server
         with srv.metrics_lock:
             srv.latencies.append(wall_ms)
             if len(srv.latencies) > 4000:
                 srv.latencies = srv.latencies[-4000:]
+            # tokens 必须包含 SSE 流式实际发出的 token，否则 total_tokens
+            # 会把整个流式接口漏掉（此前 _stream 只返回 bool，这里恒为 0）
             srv.total_tokens += tokens
 
     # ---------------- 路由 ----------------
@@ -329,9 +331,11 @@ class _Handler(BaseHTTPRequestHandler):
         self._cors()
         self.end_headers()
         steps = [0]
+        emitted = [0]
 
         def on_step(t, nxts):
             steps[0] += 1
+            emitted[0] += len(nxts)
             payload = json.dumps({
                 "object": "batch.chunk", "step": t,
                 "tokens": [int(x) for x in nxts]},
@@ -351,10 +355,10 @@ class _Handler(BaseHTTPRequestHandler):
             self.wfile.write(f"data: {tail}\n\n".encode("utf-8"))
             self.wfile.write(b"data: [DONE]\n\n")
             self.wfile.flush()
-            return True
+            return True, emitted[0]
         except (BrokenPipeError, ConnectionResetError):
             self._note_error()
-            return False
+            return False, emitted[0]
         except Exception as e:
             if getattr(self.server, "verbose", False):
                 print(f"[activamoe] 批量流式生成失败: {e!r}",
@@ -367,7 +371,7 @@ class _Handler(BaseHTTPRequestHandler):
                 self.wfile.flush()
             except OSError:
                 pass
-            return False
+            return False, emitted[0]
 
     def _completion(self, m, p, prompt, g2, sid=None, rid=None,
                     prompt_tokens=None):
@@ -415,7 +419,6 @@ class _Handler(BaseHTTPRequestHandler):
             self._err("并发上限已满，请稍后重试", 429)
             return
         t0 = time.perf_counter()
-        ok = False
         tokens = 0
         try:
             if p == "/v1/sessions":
@@ -426,7 +429,6 @@ class _Handler(BaseHTTPRequestHandler):
                     self._err(f"参数非法: {e}", 400); return
                 sid = self.server.model.create_session(seed=seed)
                 self._json({"session_id": sid, "object": "session"})
-                ok = True
                 return
             try:
                 req = self._body()
@@ -449,6 +451,7 @@ class _Handler(BaseHTTPRequestHandler):
                     bsp.seed = _int_field(req, "seed", 0, 0, MAX_SEED)
                     bstrict = _bool_field(req, "strict")
                     bstream = _bool_field(req, "stream")
+                    _bool_field(req, "split")  # 池模式用 truthy 触发拆分
                     bseeds = req.get("seeds")
                     if bseeds is not None:
                         if (not isinstance(bseeds, list)
@@ -462,9 +465,8 @@ class _Handler(BaseHTTPRequestHandler):
                 if bstream and bstrict:
                     self._err("strict 与 stream 互斥", 400); return
                 if bstream:
-                    ok = self._batch_sse(
+                    _, tokens = self._batch_sse(
                         prompts, bn, bsp, bseeds, self.server.model)
-                    tokens = len(prompts) * bn if ok else 0
                     return
                 try:
                     br = self.server.batch_engine.batch_generate(
@@ -485,7 +487,6 @@ class _Handler(BaseHTTPRequestHandler):
                                  "prompt": x.prompt, "stats": x.stats}
                                 for x in br.results],
                 })
-                ok = True
                 return
 
             # chat 风格：messages -> prompt
@@ -529,8 +530,10 @@ class _Handler(BaseHTTPRequestHandler):
                 self._err("流式不支持 stop 字符串，请用 eos_token_id", 400)
                 return
             sid = req.get("session_id")
-            if sid is not None and not isinstance(sid, str):
-                self._err("session_id 必须是字符串", 400); return
+            if sid is not None and (not isinstance(sid, str) or not sid):
+                # 空串之前因 `if sid:` 为假被静默当成无状态请求，
+                # 客户端以为开了会话其实没有
+                self._err("session_id 必须是非空字符串", 400); return
             m = self.server.model
 
             if sid:
@@ -557,11 +560,11 @@ class _Handler(BaseHTTPRequestHandler):
                     tokens = len(g2.tokens)
                     self._completion(m, p, prompt, g2, sid, rid,
                                      len(m._ctx(prompt, n)))
-                    ok = True
                     return
 
             if stream:
-                ok = self._stream(m, prompt, n, sp, seed, sid, stop_cond)
+                _, tokens = self._stream(m, prompt, n, sp, seed, sid,
+                                         stop_cond)
             else:
                 try:
                     g2 = (m.session_generate(sid, prompt, n, sp,
@@ -574,9 +577,8 @@ class _Handler(BaseHTTPRequestHandler):
                 ptok = (max(1, len(m.encode(prompt))) if sid
                         else len(m._ctx(prompt, n)))
                 self._completion(m, p, prompt, g2, sid, rid, ptok)
-                ok = True
         finally:
-            self._record(ok, (time.perf_counter() - t0) * 1000, tokens)
+            self._record((time.perf_counter() - t0) * 1000, tokens)
             self._release()
 
     def _stream(self, m, prompt, n, sp, seed, sid, stop=None):
@@ -592,10 +594,12 @@ class _Handler(BaseHTTPRequestHandler):
             it, done = (m.session_stream(sid, prompt, n, sp, stop=stop)
                         if sid else m.stream_generate(
                             prompt, n, sampling=sp, stop=stop))
+            emitted = 0
             for ch in it:
                 payload = json.dumps(ch.to_dict(), ensure_ascii=False)
                 self.wfile.write(f"data: {payload}\n\n".encode("utf-8"))
                 self.wfile.flush()
+                emitted += 1
             stats = done()
             tail = json.dumps({"done": True, "stats": stats,
                                "finish_reason": stats.get("finish_reason",
@@ -604,10 +608,10 @@ class _Handler(BaseHTTPRequestHandler):
             self.wfile.write(f"data: {tail}\n\n".encode("utf-8"))
             self.wfile.write(b"data: [DONE]\n\n")
             self.wfile.flush()
-            return True
+            return True, emitted
         except (BrokenPipeError, ConnectionResetError):
             self._note_error()
-            return False
+            return False, 0
         except Exception as e:
             if getattr(self.server, "verbose", False):
                 print(f"[activamoe] 流式生成失败: {e!r}",
@@ -620,7 +624,7 @@ class _Handler(BaseHTTPRequestHandler):
                 self.wfile.flush()
             except OSError:
                 pass
-            return False
+            return False, 0
 
 
 class ActivaMoEServer(ThreadingHTTPServer):

@@ -104,7 +104,7 @@ class TestHTTPValidation(unittest.TestCase):
                 code, text = self._post({"prompt": "ROMEO: ",
                                         "max_new_tokens": 4, **extra})
                 self.assertEqual(code, 400, f"{extra} -> {code}: {text[:200]}")
-                hint = ("session_id 必须是字符串"
+                hint = ("session_id 必须是非空字符串"
                         if "session_id" in extra else "参数非法")
                 self.assertIn(hint, text)
 
