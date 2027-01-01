@@ -25,6 +25,13 @@
 > 装与用见 **[QUICKSTART.md](QUICKSTART.md)**，证据与边界见
 > **[DEPLOYMENT.md](DEPLOYMENT.md)**。
 
+> **工程化状态（0.1α 收口后）**：`--version`、`/v1/health` 上报版本与
+> 许可证；`tests/` 提供标准回归测试，`.github/workflows/ci.yml` 在
+> Python 3.9 / 3.12 上守护「三后端逐 token 一致、48 项 HTTP 自检、
+> wheel 脱离源码树可安装可运行」；wheel 随包分发 `LICENSE` 全文，
+> 版本与许可证统一由 `activamoe/version.py` 给出。这些是**可用性护栏**，
+> 不改变上面「无 GPU 实测、无真实大模型权重、非生产引擎」的定性。
+
 
 一个独立实现的 MoE 推理框架原型：**显存里只保留固定数量的专家槽位，把路由选中的专家动态映射进来**，而不是把整个模型权重加载进 GPU。
 

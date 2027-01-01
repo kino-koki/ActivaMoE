@@ -21,3 +21,6 @@ activamoe = "activamoe.cli:main"
 
 [tool.setuptools]
 packages = ["activamoe"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

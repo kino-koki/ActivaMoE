@@ -11,11 +11,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 
 from .runtime import ActivaMoE
 from .converter import convert, verify
 from .server import serve
+from .version import VERSION, DISPLAY_VERSION, LICENSE_ID
 
 
 def _model(args):
@@ -57,9 +59,15 @@ def cmd_generate(a):
                 print(json.dumps(done(), ensure_ascii=False, indent=2))
         else:
             g = m.generate(a.prompt, a.max_new_tokens, a.temperature, a.seed)
-            print(g.text, end="" if a.raw else "\n")
-            if a.stats:
-                print(json.dumps(g.stats, ensure_ascii=False, indent=2))
+            if getattr(a, "json", False):
+                print(json.dumps({"version": VERSION, "text": g.text,
+                                  "tokens": g.tokens, "prompt": g.prompt,
+                                  "stats": g.stats},
+                                 ensure_ascii=False))
+            else:
+                print(g.text, end="" if a.raw else "\n")
+                if a.stats:
+                    print(json.dumps(g.stats, ensure_ascii=False, indent=2))
     finally:
         m.close()
 
@@ -193,6 +201,9 @@ def build_parser():
     ap = argparse.ArgumentParser(
         prog="activamoe",
         description="只加载激活专家的 MoE 推理引擎（CPU / numpy）")
+    ap.add_argument("--version", action="version",
+                    version=(f"ActivaMoE {DISPLAY_VERSION} "
+                             f"(PEP 440 {VERSION}, {LICENSE_ID})"))
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     def common(p):
@@ -239,6 +250,8 @@ def build_parser():
     g.add_argument("--stream", action="store_true")
     g.add_argument("--raw", action="store_true", help="不追加换行")
     g.add_argument("--stats", action="store_true", help="打印运行统计")
+    g.add_argument("--json", action="store_true",
+                   help="单行 JSON 输出（text/tokens/prompt/stats），便于脚本调用")
     g.set_defaults(fn=cmd_generate)
 
     bs = sub.add_parser(
@@ -358,11 +371,67 @@ def build_parser():
     return ap
 
 
+# 允许为 0 的参数（0 有明确语义：不缓存 / greedy / 不限流 …）
+_NONNEGATIVE = ("budget", "temperature", "max_new_tokens", "rate_limit",
+                "max_concurrency", "batch_window_ms", "join_window_ms",
+                "warmup", "repeats", "seeds")
+# 必须 >= 1 的参数
+_POSITIVE = ("workers", "batch_max", "requests", "concurrency",
+             "tokens", "batch_size", "port")
+
+
+def _validate(a):
+    """把静默吞掉的错误参数变成明确的报错。
+
+    以前 ``-n -3`` 会因 ``range(-3)`` 为空而静默返回空文本（exit 0），
+    ``--temperature -1`` 被 runtime 的 ``max(0.0, ...)`` 悄悄钳成 greedy。
+    两者都让用户以为模型坏了，其实只是参数非法。
+    """
+    for name in _NONNEGATIVE:
+        v = getattr(a, name, None)
+        if v is not None and v < 0:
+            raise ValueError(f"--{name.replace('_', '-')} 不能为负（当前 {v}）")
+    for name in _POSITIVE:
+        v = getattr(a, name, None)
+        if v is not None and v < 1:
+            raise ValueError(f"--{name.replace('_', '-')} 必须 >= 1（当前 {v}）")
+    port = getattr(a, "port", None)
+    if port is not None and port > 65535:
+        raise ValueError(f"--port 超出范围 1..65535（当前 {port}）")
+
+
+def _check_model(a):
+    """模型目录预检：给出可操作的中文错误，而不是一屏 traceback。"""
+    if a.cmd == "convert":
+        return
+    d = getattr(a, "model", None)
+    if not d:
+        return
+    if not os.path.isdir(d):
+        raise ValueError(
+            f"模型目录不存在: {d}\n"
+            "  先生成: activamoe convert --checkpoint ... --config ... "
+            "--corpus ... --out ./served_model")
+    rc = os.path.join(d, "runtime_config.json")
+    if not os.path.isfile(rc):
+        raise ValueError(
+            f"模型目录缺少 runtime_config.json: {d}\n"
+            "  该目录不是有效的部署目录；用 activamoe convert 生成，"
+            "或检查 --model 是否指到了仓库根目录。")
+
+
 def main(argv=None):
     a = build_parser().parse_args(argv)
     if a.cmd == "verify":
         a.backend, a.budget = "mmap", 0.0
-    a.fn(a)
+    try:
+        _validate(a)
+        _check_model(a)
+        a.fn(a)
+    except (FileNotFoundError, OSError, ValueError, KeyError,
+            json.JSONDecodeError) as e:
+        print(f"activamoe: 错误: {e}", file=sys.stderr)
+        return 2
     return 0
 
 

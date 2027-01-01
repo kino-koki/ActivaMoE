@@ -31,6 +31,24 @@ activamoe --help
 ```
 
 wheel 也可以自己重建：`python -m activamoe.build_wheel --out ./dist`。
+wheel 内附 `LICENSE` 全文与 `METADATA` 许可证声明（MITNC-1.0，
+**不是**纯 MIT）；版本、展示版本、许可证标识统一由
+`activamoe/version.py` 一处给出，`--version` 与 `/v1/health` 都会上报。
+
+## 1a. 版本、测试与 CI
+
+```bash
+activamoe --version                          # 版本号 + 许可证标识
+python -m pytest -q tests                    # 12 项标准回归（或 python -m unittest discover -s tests）
+python -m activamoe.cli verify --model ./served_model
+python -m activamoe.cli selftest --model ./served_model   # 48 项真 HTTP 端到端自检
+```
+
+`.github/workflows/ci.yml` 在每次 push / PR 上对 Python 3.9 与 3.12
+跑完整链路：标准测试 → 三后端校验 → 48 项自检 → 构建 wheel →
+**脱离源码树安装 wheel 再跑一遍 verify**。所以「装得上、起得来、
+逐 token 一致」是持续被守护的，不靠发版前手工记得跑。
+CI 会排除 `.weights/`（700+ MiB 的离线评测缓存），不下载大模型权重。
 
 ## 2. 把真实权重转成可部署目录
 
@@ -80,7 +98,12 @@ activamoe serve   --model ./model_int4 --backend mmap --budget 1
 activamoe generate --model ./served_model --prompt "ROMEO: " -n 16 --stats
 # 流式
 activamoe generate --model ./served_model --prompt "ROMEO: " -n 16 --stream
+# 脚本化：单行 JSON（version / text / tokens / prompt / stats）
+activamoe generate --model ./served_model --prompt "ROMEO: " -n 16 --json
 ```
+
+非法参数（`-n -3`、`--temperature -1`、`--budget -1`）会明确报错退出 2，
+不再被静默钳成 0；模型目录写错会给可操作的中文提示而不是 traceback。
 
 ## 5. 起 HTTP 服务
 

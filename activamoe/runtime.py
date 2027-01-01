@@ -27,6 +27,8 @@ from dataclasses import dataclass, field
 from typing import Iterator
 
 from .sampling import SamplingParams, sample
+from .version import (VERSION as PKG_VERSION, DISPLAY_VERSION,
+                      LICENSE_ID)
 
 import numpy as np
 
@@ -492,8 +494,11 @@ class ActivaMoE:
         dense = load_dense(model_dir, cfg)
         if manifest is None:
             mp = os.path.join(model_dir, "manifest.json")
-            manifest = json.load(open(mp, encoding="utf-8")) \
-                if os.path.exists(mp) else {}
+            if os.path.exists(mp):
+                with open(mp, encoding="utf-8") as f:
+                    manifest = json.load(f)
+            else:
+                manifest = {}
         store = ExpertStore(model_dir, cfg, backend=backend,
                             budget_mib=budget_mib, manifest=manifest,
                             weight_mode=weight_mode,
@@ -788,6 +793,9 @@ class ActivaMoE:
     def health(self):
         return {
             "status": "ok",
+            "version": PKG_VERSION,
+            "display_version": DISPLAY_VERSION,
+            "license": LICENSE_ID,
             "model_dir": self.model_dir,
             "model_type": self.config.model_type,
             "params": {

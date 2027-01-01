@@ -15,11 +15,12 @@ import io
 import os
 import zipfile
 
+from .version import (VERSION, DISPLAY_VERSION, LICENSE_ID,
+                      LICENSE_NAME)
+
 NAME = "activamoe"
-VERSION = "0.1a0"
-DISPLAY_VERSION = "0.1α"
 HERE = os.path.dirname(os.path.abspath(__file__))
-MODULES = ["__init__.py", "runtime.py", "converter.py", "server.py",
+MODULES = ["version.py", "__init__.py", "runtime.py", "converter.py", "server.py",
            "cli.py", "e2e.py", "build_wheel.py", "memory_probe.py",
            "test_product.py", "sampling.py", "bench.py",
            "workers.py", "e2e_pool.py", "quant.py", "batch.py",
@@ -43,10 +44,13 @@ Provides-Extra: convert
 Requires-Dist: safetensors>=0.4; extra == "convert"
 Provides-Extra: dev
 Requires-Dist: pytest; extra == "dev"
-License: MIT
+License: {LICENSE_NAME}
+License-File: LICENSE
 
 EXPERIMENTAL ALPHA. NOT GPU-TESTED. NOT PRODUCTION-READY.
-Display version: 0.1alpha (PEP 440: 0.1a0).
+Display version: {DISPLAY_VERSION} (PEP 440: {VERSION}).
+Licensed under {LICENSE_NAME} ({LICENSE_ID}); NOT the plain MIT license.
+See the bundled LICENSE file for the NO CLAUDE exclusion and flow-down terms.
 All measurements are CPU-only / simulation / tiny-model.
 
 ActivaMoE runtime: resident / sharded / mmap backends,
@@ -79,7 +83,19 @@ def build(out_dir: str) -> str:
         HERE, "..", "native", "amoe_gemm.c"))
     if not os.path.isfile(native_src):
         raise RuntimeError(f"C 源码缺失: {native_src}")
-    files[f"{NAME}/native/amoe_gemm.c"] = open(native_src, "rb").read()
+    with open(native_src, "rb") as f:
+        files[f"{NAME}/native/amoe_gemm.c"] = f.read()
+
+    # 许可证必须随 wheel 分发：MITNC-1.0 第 1 条要求 NOTICE 与
+    # NO CLAUDE 排除条款随所有副本流转，仅靠 METADATA 一行不够。
+    license_src = os.path.abspath(os.path.join(HERE, "..", "LICENSE"))
+    if not os.path.isfile(license_src):
+        raise RuntimeError(f"LICENSE 缺失: {license_src}")
+    with open(license_src, "rb") as f:
+        license_text = f.read()
+    if LICENSE_ID not in license_text.decode("utf-8"):
+        raise RuntimeError("LICENSE 与 LICENSE_ID 不一致")
+    files[f"{dist}/LICENSE"] = license_text
 
     for m in MODULES:
         with open(os.path.join(HERE, m), "rb") as f:

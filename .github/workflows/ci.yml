@@ -1,0 +1,91 @@
+name: CI
+
+# 每次 push / PR 都用同一套真实模型目录跑完整验收：
+# 标准测试 -> 三后端校验 -> 48 项 HTTP 端到端自检 -> wheel 可安装性。
+# 目的不是「跑个 lint」，而是守住「装得上、起得来、逐 token 一致」这三条
+# 对外承诺，避免后续改动悄悄把研究原型弄成不可用。
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.9", "3.12"]
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # .weights/ 是 700+ MiB 的评测缓存，只有 research/ 离线脚本用得到，
+          # CI 不需要；排除后 checkout 快一个数量级。
+          sparse-checkout: |
+            /*
+            !.weights/
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+
+      - name: 安装依赖
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "numpy>=1.23" pytest
+
+      - name: 版本与依赖自检
+        run: |
+          python -m activamoe.cli --version
+          python -c "import numpy; print('numpy', numpy.__version__)"
+
+      - name: 标准回归测试
+        run: python -m pytest -q tests
+
+      - name: 三后端分片校验
+        run: python -m activamoe.cli verify --model served_model
+
+      - name: 端到端 HTTP 自检（48 项）
+        run: python -m activamoe.cli selftest --model served_model
+
+      - name: 结构化输出与非法参数回归
+        run: |
+          python -m activamoe.cli generate --model served_model \
+            --prompt "ROMEO: " -n 8 --json > /tmp/gen.json
+          python -c "import json;d=json.load(open('/tmp/gen.json'));assert len(d['tokens'])==8"
+          if python -m activamoe.cli generate --model served_model -n -3; then
+            echo '非法参数没有被拦住'; exit 1
+          fi
+
+      - name: 构建并验证 wheel
+        run: |
+          python -m activamoe.build_wheel --out ./dist-ci
+          python - <<'PY'
+          import glob, zipfile
+          p = glob.glob('dist-ci/*.whl')[0]
+          z = zipfile.ZipFile(p)
+          meta = z.read('activamoe-0.1a0.dist-info/METADATA').decode()
+          assert 'License: MITNC-1.0' in meta, meta
+          assert 'activamoe-0.1a0.dist-info/LICENSE' in z.namelist()
+          assert 'activamoe/version.py' in z.namelist()
+          print('wheel metadata OK:', p)
+          PY
+
+      - name: wheel 真的能装、能跑（脱离源码树）
+        run: |
+          python -m pip install --no-deps --force-reinstall dist-ci/*.whl
+          cd /tmp
+          activamoe --version
+          activamoe verify --model "$GITHUB_WORKSPACE/served_model"
