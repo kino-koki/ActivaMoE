@@ -224,8 +224,12 @@ class TestSingleProcess(_ProbeMixin, unittest.TestCase):
 class TestWorkerPool(_ProbeMixin, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        # 本类测的是「所有 worker 都挂掉时 readiness 必须摘流量」这一
+        # 降级契约；默认 supervisor 会在 1~2s 内把 worker 拉回来，使
+        # 状态变成 ready 而掩盖探针行为。显式关闭自动重启，恢复能力由
+        # tests/test_worker_supervisor.py 单独覆盖，两者互不顶替。
         cls.proc, cls.base = _start(
-            pool=True, extra=("--log-json",),
+            pool=True, extra=("--log-json", "--no-worker-supervisor"),
             env={"ACTIVAMOE_API_KEY": "sk-prod"})
 
     @classmethod

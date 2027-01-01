@@ -190,7 +190,8 @@ def cmd_serve(a):
                    session_ttl=a.session_ttl,
                    session_limit=a.session_limit,
                    log_json=log_json,
-                   shutdown_timeout=a.shutdown_timeout)
+                   shutdown_timeout=a.shutdown_timeout,
+                   worker_supervisor=not a.no_worker_supervisor)
         return
     m = _model(a)
     try:
@@ -367,6 +368,8 @@ def build_parser():
                    help="每行一条结构化 JSON 访问日志（不含 prompt/文本）")
     s.add_argument("--shutdown-timeout", type=float, default=30.0,
                    help="SIGTERM 排空在途请求的最长等待秒数（默认 30）")
+    s.add_argument("--no-worker-supervisor", action="store_true",
+                   help="关闭池 worker 崩溃自动重启（交给外部编排器接管）")
     s.add_argument("--rate-limit", type=int, default=0,
                    help="每 IP 每分钟请求上限，0=不限")
     s.add_argument("--max-concurrency", type=int, default=0,

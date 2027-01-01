@@ -1071,7 +1071,7 @@ def serve_pool(model_dir, backend="mmap", budget=1.0, workers=2,
                batch_max=32, scheduler="dynamic",
                join_window_ms=2.0,
                session_ttl=600.0, session_limit=64, log_json=False,
-               shutdown_timeout=30.0):
+               shutdown_timeout=30.0, worker_supervisor=True):
     assert workers >= 1, "workers 至少 1"
     env = dict(os.environ)
     # 工厂保留全部启动参数，supervisor 才能在 worker 崩溃后原样重建
@@ -1089,7 +1089,7 @@ def serve_pool(model_dir, backend="mmap", budget=1.0, workers=2,
                        session_limit=session_limit,
                        log_json=log_json,
                        shutdown_timeout=shutdown_timeout,
-                       spawn_worker=spawn)
+                       spawn_worker=(spawn if worker_supervisor else None))
     state.verbose = verbose
     srv = _PoolServer((host, port), state, verbose=verbose)
     state.start_supervisor()

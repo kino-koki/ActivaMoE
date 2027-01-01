@@ -191,7 +191,8 @@ curl -s localhost:8080/metrics      # Prometheus 0.0.4 文本
   `kill -9`/OOM 后按原启动参数重建并等就绪，同时解绑指向旧进程的粘性
   会话（旧 KV 已随进程消失，续写会明确 404 而不是卡住）。记
   `activamoe_worker_restarts_total` 与失败数；停机时先停 supervisor 再停
-  worker，不会和 SIGTERM 拉锯。由 `tests/test_worker_supervisor.py` 守护。
+  worker，不会和 SIGTERM 拉锯。外部编排器（K8s 重启容器）接管时可用
+  `--no-worker-supervisor` 关闭。由 `tests/test_worker_supervisor.py` 守护。
 - 凭据优先读 `ACTIVAMOE_API_KEY` 环境变量；显式 `--api-key` 仍兼容但
   会出现在 `ps` / 容器 inspect 里，不推荐。
 - Docker / Compose / K8s 基线见 `Dockerfile`、`docker-compose.yml`、
