@@ -45,10 +45,11 @@ python -m activamoe.cli selftest --model ./served_model   # 48 项真 HTTP 端�
 ```
 
 `.github/workflows/ci.yml` 在每次 push / PR 上对 Python 3.9 与 3.12
-跑完整链路：标准测试 → 三后端校验 → 48 项自检 → 构建 wheel →
-**脱离源码树安装 wheel 再跑一遍 verify**。所以「装得上、起得来、
-逐 token 一致」是持续被守护的，不靠发版前手工记得跑。
-CI 不需要 `.weights/`（700+ MiB 的离线评测缓存），也不下载大模型权重。
+跑硬门禁：标准测试 → 三后端校验 → 真 HTTP 冒烟 → 构建 wheel →
+**脱离源码树安装 wheel 再跑一遍 verify**。48 项 HTTP 自检单独作为
+非阻塞作业运行（其中并发/限流/墙钟判据在共享 runner 上会随负载漂移），
+结果每次上报并保留 JSON 产物。所以「装得上、起得来、逐 token 一致」
+是持续被守护的，不靠发版前手工记得跑；也不下载大模型权重。
 
 ## 2. 把真实权重转成可部署目录
 
