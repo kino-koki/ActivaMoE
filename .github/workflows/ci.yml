@@ -89,6 +89,11 @@ jobs:
             -H 'Content-Type: application/json' \
             -d '{"prompt":"x","eos_token_id":999}')
           if [ "$code" != 400 ]; then echo "越界 eos 应返回 400，实际 $code"; cat /tmp/eos.json; exit 1; fi
+          code=$(curl -s -o /dev/null -w '%{http_code}' -I http://127.0.0.1:18080/v1/health)
+          if [ "$code" != 200 ]; then echo "HEAD 探活应返回 200，实际 $code"; exit 1; fi
+          code=$(curl -s -o /tmp/put.json -w '%{http_code}' -X PUT http://127.0.0.1:18080/v1/generate)
+          if [ "$code" != 501 ]; then echo "未知方法应返回 501，实际 $code"; cat /tmp/put.json; exit 1; fi
+          python -c "import json;d=json.load(open('/tmp/put.json'));assert d['error']['code']==501,d"
           curl -sf -X POST http://127.0.0.1:18080/v1/generate \
             -H 'Content-Type: application/json' \
             -d '{"prompt":"ROMEO: ","max_new_tokens":16,"eos_token_id":1}' > /tmp/stop.json

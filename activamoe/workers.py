@@ -35,7 +35,8 @@ import time
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from .server import GENERATE_PATHS, HEALTH_PATHS, _bool_field, _percentile
+from .server import (GENERATE_PATHS, HEALTH_PATHS, _auth_ok,
+                     _bool_field, _percentile)
 from .version import VERSION, LICENSE_ID
 
 
@@ -252,6 +253,32 @@ class _ProxyHandler(BaseHTTPRequestHandler):
             self.server.state.note_error()
         self._json({"error": {"message": str(msg), "code": code}}, code)
 
+    def send_error(self, code, message=None, explain=None):
+        """未知方法/畸形请求行也走统一 JSON 错误契约并计入 metrics。"""
+        self.server.state.note_request()
+        if message and getattr(self.server, "verbose", False):
+            print(f"[activamoe] {code}: {message}", file=sys.stderr,
+                  flush=True)
+        self._err("不支持的 HTTP 方法或请求格式", code)
+
+    def do_HEAD(self):
+        """HEAD 探活：与 GET 相同的状态码，不带响应体。"""
+        self.server.state.note_request()
+        p = self.path.split("?")[0].rstrip("/") or "/"
+        code = 200 if p in HEALTH_PATHS else 405
+        try:
+            self.send_response(code)
+            self._cors()
+            if code == 405:
+                self.send_header("Allow",
+                                 "GET, POST, DELETE, OPTIONS, HEAD")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            self.close_connection = True
+        if code >= 400:
+            self.server.state.note_error()
+
     def _read_body(self):
         try:
             n = int(self.headers.get("Content-Length", "0") or 0)
@@ -358,7 +385,8 @@ class _ProxyHandler(BaseHTTPRequestHandler):
         g = st.gate(path, self.client_address[0])
         if g: self._err(g[1], g[0]); return
         if st.api_key and path not in HEALTH_PATHS:
-            if self.headers.get("Authorization") != f"Bearer {st.api_key}":
+            if not _auth_ok(self.headers.get("Authorization", ""),
+                            st.api_key):
                 self._err("需要 Authorization: Bearer <api-key>", 401)
                 return
         if path in ("/v1/health", "/health", "/"):
@@ -381,6 +409,7 @@ class _ProxyHandler(BaseHTTPRequestHandler):
                         "features": ["stream", "sessions", "sticky-session",
                                      "top_k", "top_p", "batch_generate",
                                      "repetition_penalty", "temperature",
+                                     "batch_stream", "strict", "split",
                                      "eos_token_id", "stop"],
                         "max_batch": 64,
                         "dynamic_batch": "per-worker",
@@ -429,8 +458,8 @@ class _ProxyHandler(BaseHTTPRequestHandler):
         st.note_request()
         g = st.gate(path, self.client_address[0])
         if g: self._err(g[1], g[0]); return
-        if st.api_key and self.headers.get("Authorization") != \
-                f"Bearer {st.api_key}":
+        if st.api_key and not _auth_ok(
+                self.headers.get("Authorization", ""), st.api_key):
             self._err("需要 Authorization: Bearer <api-key>", 401); return
         if path.startswith("/v1/sessions/"):
             sid = path.rsplit("/", 1)[-1]
@@ -468,9 +497,8 @@ class _ProxyHandler(BaseHTTPRequestHandler):
         st.note_request()
         g = st.gate(path, self.client_address[0])
         if g: self._err(g[1], g[0]); return
-        if st.api_key and path not in HEALTH_PATHS and \
-                self.headers.get("Authorization") != \
-                f"Bearer {st.api_key}":
+        if st.api_key and path not in HEALTH_PATHS and not _auth_ok(
+                self.headers.get("Authorization", ""), st.api_key):
             self._err("需要 Authorization: Bearer <api-key>", 401); return
         if path not in GENERATE_PATHS + ("/v1/sessions",):
             self._err(f"未知路径 {path}", 404); return

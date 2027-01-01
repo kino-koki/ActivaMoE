@@ -963,8 +963,8 @@ class ActivaMoE:
                          "ttl_s": self.session_ttl},
             "features": ["stream", "sessions", "top_k", "top_p",
                          "repetition_penalty", "temperature",
-                         "batch_generate", "batch_stream",
-                         "eos_token_id", "stop"],
+                         "batch_generate", "batch_stream", "strict",
+                         "split", "eos_token_id", "stop"],
             "max_batch": 64,
         }
 

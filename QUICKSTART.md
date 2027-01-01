@@ -39,7 +39,7 @@ wheel 内附 `LICENSE` 全文与 `METADATA` 许可证声明（MITNC-1.0，
 
 ```bash
 activamoe --version                          # 版本号 + 许可证标识
-python -m pytest -q tests                    # 116 项标准回归（或 python -m unittest discover -s tests）
+python -m pytest -q tests                    # 132 项标准回归（或 python -m unittest discover -s tests）
 python -m activamoe.cli verify --model ./served_model
 python -m activamoe.cli selftest --model ./served_model   # 48 项真 HTTP 端到端自检
 ```
@@ -202,8 +202,14 @@ SSE 流式与批量流式**实际发出**的 token（命中 EOS 提前停止时�
 `{"deleted": true}`。这些由 `tests/test_service_contract.py` 守护。
 
 护栏（可选）：`--api-key KEY`、`--rate-limit 120`、`--max-concurrency 16`。
-鉴权用 `Authorization: Bearer KEY`；探活路径 `/v1/health`、`/health`、`/`
-一律免检且不消耗限流额度，其余路径仍需鉴权。
+鉴权用 `Authorization: Bearer KEY`（常量时间比较）；探活路径
+`/v1/health`、`/health`、`/` 一律免检且不消耗限流额度，其余路径仍需鉴权。
+
+`HEAD` 可用于这三个探活路径（200、无响应体），其余路径返回 405 并带
+`Allow` 头。未知方法（PUT/PATCH/…）不再回标准库的 HTML 501，而是统一
+的 JSON 错误 + CORS，并计入 `requests` / `errors`，所以错误率能看到它们。
+`health.features` 列全了 `strict`、`split`、`batch_stream` 等实际能力。
+由 `tests/test_http_methods.py` 守护。
 
 **请求参数契约**：非法值一律返回 400 并带中文原因，不会静默钳制、
 也不会漏成 500。`max_new_tokens`（或 `max_tokens`）范围 **1..1024**；

@@ -28,6 +28,7 @@
 """
 from __future__ import annotations
 
+import hmac
 import itertools
 import json
 import math
@@ -49,6 +50,19 @@ MAX_NEW_TOKENS = 1024
 MAX_SEED = 2**31 - 1
 # 探活别名统一免鉴权、免限流（文档一直承诺 "health 免检"）
 HEALTH_PATHS = ("/v1/health", "/health", "/")
+
+
+def _auth_ok(header, key):
+    """常量时间比较 Bearer 令牌，避免逐字符短路带来的时序侧信道。"""
+    if not key:
+        return True
+    expected = f"Bearer {key}"
+    # compare_digest 要求同类型；非 ASCII 头值直接判失败
+    try:
+        return hmac.compare_digest(header.encode("latin-1"),
+                                   expected.encode("latin-1"))
+    except UnicodeEncodeError:
+        return False
 
 
 def _percentile(vals, q):
@@ -136,6 +150,37 @@ class _Handler(BaseHTTPRequestHandler):
                 self.server.n_errors += 1
         self._json({"error": {"message": str(msg), "code": code}}, code)
 
+    def send_error(self, code, message=None, explain=None):
+        """未知方法/畸形请求行也走统一 JSON 错误契约。
+
+        标准库默认回一段 HTML 501，既没有 CORS、也不进 metrics，
+        log_message 又被静默，等于整个错误对外不可见。
+        """
+        self.server.note_request()
+        if message and getattr(self.server, "verbose", False):
+            print(f"[activamoe] {code}: {message}", file=sys.stderr,
+                  flush=True)
+        # 不把标准库的内部文案（如 "Unsupported method ('PUT')"）回给客户端
+        self._err("不支持的 HTTP 方法或请求格式", code)
+
+    def do_HEAD(self):
+        """HEAD 探活：与 GET 相同的状态码，但不带响应体。"""
+        self.server.note_request()
+        p = self.path.split("?")[0].rstrip("/") or "/"
+        code = 200 if p in HEALTH_PATHS else 405
+        try:
+            self.send_response(code)
+            self._cors()
+            if code == 405:
+                self.send_header("Allow",
+                                 "GET, POST, DELETE, OPTIONS, HEAD")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            self.close_connection = True
+        if code >= 400:
+            self._note_error()
+
     def _note_error(self):
         """流式路径没有 _err（响应头已发出），单独补记错误数。"""
         with self.server.counter_lock:
@@ -192,7 +237,7 @@ class _Handler(BaseHTTPRequestHandler):
         key = srv.api_key
         if key and path not in HEALTH_PATHS:
             auth = self.headers.get("Authorization", "")
-            if auth != f"Bearer {key}":
+            if not _auth_ok(auth, key):
                 return (401, "需要 Authorization: Bearer <api-key>")
         # 探活不消耗限流额度（生产惯例），否则健康检查会先把自己挡掉
         if srv.rate_limit > 0 and path not in HEALTH_PATHS:
