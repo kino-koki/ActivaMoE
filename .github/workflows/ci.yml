@@ -123,6 +123,12 @@ jobs:
           if python -m activamoe.cli generate --model served_model -n -3; then
             echo '非法参数没有被拦住'; exit 1
           fi
+          if python -m activamoe.cli quality --fp32 served_model --quant served_model --seeds 1 --tokens 2; then
+            echo 'quality 自比没有拦住'; exit 1
+          fi
+          if python -m activamoe.cli quality --fp32 served_model --quant served_model --seeds 0 --tokens 2 2>&1 | grep -q RuntimeWarning; then
+            echo 'seeds=0 触发了 numpy 警告'; exit 1
+          fi
 
       - name: 构建并验证 wheel
         run: |

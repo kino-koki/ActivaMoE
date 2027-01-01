@@ -364,9 +364,28 @@ def quality_report(fp32_dir: str, quant_dir: str, seeds: int = 8,
     不包装成「几乎无损」：报告最差 seed、分岔点分布、是否能回到同轨。
     """
     from .runtime import ActivaMoE, _gelu
-    a = ActivaMoE.from_pretrained(fp32_dir, backend="resident")
-    b = ActivaMoE.from_pretrained(quant_dir, backend="resident")
+    a = b = None
     try:
+        a = ActivaMoE.from_pretrained(fp32_dir, backend="resident")
+        b = ActivaMoE.from_pretrained(quant_dir, backend="resident")
+        # 不校验的话，把 fp32 目录当 --quant 传会输出「质量报告 fp32/None」
+        # cos=1.0 / 一致率 1.0 的假报告（其实是在跟自己比）；反过来传
+        # 同样静默给出无意义数字；不同模型的目录也会算出误导性结论。
+        if a.store.quantized:
+            raise ValueError(
+                f"--fp32 目录是量化模型（quant_dtype="
+                f"{a.store.quant_dtype}）: {fp32_dir}\n"
+                "  请把 fp32 原目录传给 --fp32")
+        if not b.store.quantized:
+            raise ValueError(
+                f"--quant 目录不是量化模型（quant_dtype="
+                f"{b.store.quant_dtype}）: {quant_dir}\n"
+                "  先用 activamoe quantize --model <fp32目录> "
+                "--out <量化目录> 生成")
+        if a.config != b.config:
+            raise ValueError(
+                "--fp32 与 --quant 的 runtime_config.json 不一致，"
+                "无法比较不同模型的量化质量")
         # 1) 单专家输出误差（同一隐状态喂给两个版本）
         rng = np.random.default_rng(0)
         h = rng.standard_normal(a.config.d).astype(np.float32) * .2
@@ -451,4 +470,7 @@ def quality_report(fp32_dir: str, quant_dir: str, seeds: int = 8,
                   f"回轨 {rep['rejoin_seeds']} seeds")
         return rep
     finally:
-        a.close(); b.close()
+        if a is not None:
+            a.close()
+        if b is not None:
+            b.close()

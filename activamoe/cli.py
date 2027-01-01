@@ -395,10 +395,11 @@ def build_parser():
 # 允许为 0 的参数（0 有明确语义：不缓存 / greedy / 不限流 …）
 _NONNEGATIVE = ("budget", "temperature", "rate_limit",
                 "max_concurrency", "batch_window_ms", "join_window_ms",
-                "warmup", "repeats", "seeds", "seed")
+                "warmup", "repeats", "seed")
 # 必须 >= 1 的参数
 _POSITIVE = ("workers", "batch_max", "requests", "concurrency",
-             "tokens", "batch_size", "port", "max_new_tokens")
+             "tokens", "batch_size", "port", "max_new_tokens",
+             "seeds")
 
 
 def _validate(a):
@@ -443,20 +444,28 @@ def _check_model(a):
     """模型目录预检：给出可操作的中文错误，而不是一屏 traceback。"""
     if a.cmd == "convert":
         return
-    d = getattr(a, "model", None)
-    if not d:
-        return
-    if not os.path.isdir(d):
-        raise ValueError(
-            f"模型目录不存在: {d}\n"
-            "  先生成: activamoe convert --checkpoint ... --config ... "
-            "--corpus ... --out ./served_model")
-    rc = os.path.join(d, "runtime_config.json")
-    if not os.path.isfile(rc):
-        raise ValueError(
-            f"模型目录缺少 runtime_config.json: {d}\n"
-            "  该目录不是有效的部署目录；用 activamoe convert 生成，"
-            "或检查 --model 是否指到了仓库根目录。")
+    # quality 用的是 --fp32 / --quant 双目录，以前完全没预检，目录不存在
+    # 时抛裸 OSError 路径，没有任何「去哪里生成」的提示
+    if a.cmd == "quality":
+        dirs = [("--fp32", a.fp32), ("--quant", a.quant)]
+    else:
+        dirs = [("--model", getattr(a, "model", None))]
+    for flag, d in dirs:
+        if not d:
+            continue
+        # --model 沿用历史措辞（既有测试/文档依赖它），双目录则带 flag
+        label = "模型目录" if flag == "--model" else f"{flag} 目录"
+        if not os.path.isdir(d):
+            raise ValueError(
+                f"{label}不存在: {d}\n"
+                "  先生成: activamoe convert --checkpoint ... --config ... "
+                "--corpus ... --out ./served_model")
+        rc = os.path.join(d, "runtime_config.json")
+        if not os.path.isfile(rc):
+            raise ValueError(
+                f"{label}缺少 runtime_config.json: {d}\n"
+                "  该目录不是有效的部署目录；用 activamoe convert 生成，"
+                "量化目录用 activamoe quantize 生成。")
 
 
 def main(argv=None):

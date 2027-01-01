@@ -39,7 +39,7 @@ wheel 内附 `LICENSE` 全文与 `METADATA` 许可证声明（MITNC-1.0，
 
 ```bash
 activamoe --version                          # 版本号 + 许可证标识
-python -m pytest -q tests                    # 173 项标准回归（或 python -m unittest discover -s tests）
+python -m pytest -q tests                    # 183 项标准回归（或 python -m unittest discover -s tests）
 python -m activamoe.cli verify --model ./served_model
 python -m activamoe.cli selftest --model ./served_model   # 48 项真 HTTP 端到端自检
 ```
@@ -89,6 +89,13 @@ activamoe serve   --model ./model_int4 --backend mmap --budget 1
 
 分片 68 → 20(int8) / 12(int4) KiB。**量化有损、不承诺与 fp32 目录
 逐 token 一致**。
+
+`quality` 会校验 `--fp32` 必须是 fp32 目录、`--quant` 必须是量化目录、
+且两者 `runtime_config.json` 一致；误以前把 fp32 目录当 `--quant` 传会
+输出 `cos=1.0` 的假「几乎无损」报告（其实在跟自己比），现在一律 exit 2
+中文提示。`--seeds` 必须 ≥ 1（0 以前会触发 numpy 的 zero-size
+reduction 报错），两个目录也走与 `--model` 同样的预检提示。
+由 `tests/test_quality_guard.py` 守护。
 
 `--weight-mode auto`（默认）让量化权重以 int8/int4 字节常驻、
 做矩阵乘时临时展开：`resident` 后端常驻从 35.4 降到 **6.9 MiB**
