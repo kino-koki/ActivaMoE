@@ -50,7 +50,14 @@ jobs:
           python -c "import numpy; print('numpy', numpy.__version__)"
 
       - name: 标准回归测试
-        run: python -m pytest -q tests
+        run: |
+          python -m pytest -q tests 2>&1 | tee /tmp/pytest.txt
+          rc=${PIPESTATUS[0]}
+          if [ "$rc" != 0 ]; then
+            grep -E '^(FAILED|ERROR|E   )' /tmp/pytest.txt \
+              | head -40 | sed 's/^/::error::/' || true
+          fi
+          exit $rc
 
       - name: 三后端分片校验
         run: python -m activamoe.cli verify --model served_model

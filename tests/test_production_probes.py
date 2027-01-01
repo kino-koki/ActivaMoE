@@ -68,9 +68,12 @@ def _start(extra=(), env=None, pool=False):
     e = dict(os.environ)
     if env:
         e.update(env)
+    # 绝不用 PIPE：--log-json 会把每个请求的访问日志写 stderr，
+    # 测试里没人读管道，日志量一大就会填满 64KB 内核缓冲把服务线程
+    # 卡死（CI 上表现为随机超时/失败）。DEVNULL 彻底消除这类干扰。
     proc = subprocess.Popen(cmd, cwd=ROOT, env=e,
                             stdout=subprocess.DEVNULL,
-                            stderr=subprocess.PIPE)
+                            stderr=subprocess.DEVNULL)
     base = f"http://127.0.0.1:{port}"
     for _ in range(120):
         try:
