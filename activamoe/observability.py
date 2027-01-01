@@ -21,7 +21,8 @@ _COUNTERS = ("requests_total", "errors_total", "tokens_total",
              "cancelled_total", "worker_restarts_total")
 _GAUGES = ("up", "ready", "requests_in_flight",
            "requests_in_flight_peak", "uptime_seconds",
-           "workers_total", "workers_alive", "scheduler_tasks_waiting")
+           "workers_total", "workers_alive", "workers_responsive",
+           "scheduler_tasks_waiting")
 _HELP = {
     "up": "服务进程是否存活 (1)",
     "ready": "服务是否可承接流量 (1/0)",
@@ -35,6 +36,7 @@ _HELP = {
     "uptime_seconds": "进程运行秒数",
     "workers_total": "worker 总数（单进程为 1）",
     "workers_alive": "存活 worker 数（单进程为 1）",
+    "workers_responsive": "最近一次短超时探活有响应的 worker 数",
     "scheduler_tasks_waiting": "调度器等待中的任务数",
     "request_latency_ms": "请求端到端延迟（毫秒）分位",
 }

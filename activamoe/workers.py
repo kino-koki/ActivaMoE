@@ -134,6 +134,13 @@ class _PoolState:
         self._supervisor = None
         self.n_restarts = 0
         self.n_restart_failures = 0
+        # idx -> 最近一次短超时探活是否有响应；probe_ms 记该轮耗时。
+        # 「进程活着」不等于「能接流量」：SIGSTOP / 线程池卡死 / 死锁时
+        # poll() 仍是 None，但 HTTP 无响应，此时必须摘流量。
+        self.probe_lock = threading.Lock()
+        self.responsive = {}
+        self.probe_ms = {}
+        self.probe_timeout = 0.4
         self.api_key = api_key
         self.rate_limit = int(rate_limit)
         self.max_concurrency = int(max_concurrency)
@@ -209,11 +216,13 @@ class _PoolState:
         """至少有一个 worker 存活才承接流量。
 
         以前 /v1/health 的 status 硬编码 "ok"：实测把两个 worker 都
-        kill -9 后 health 仍 200，而 generate 全部 502，K8s readiness
-        永远不会摘流量，变成僵尸服务。
+        kill -9 后 health 仍 200，而 generate 全部 502；再后来改成看
+        workers_alive，但对 SIGSTOP / 线程池打满 / 死锁仍无效——进程
+        poll() 是 None 却完全不响应，/ready 依旧 200 而 /v1/health
+        串行等 90s。现在用后台并发短超时探活的 responsive 判据。
         """
         return (not self.draining and len(self.workers) > 0
-                and self.workers_alive() > 0)
+                and self.responsive_count() > 0)
 
     def metrics_snapshot(self):
         """供 /metrics（Prometheus）与 /v1/metrics（JSON）共用的口径。"""
@@ -243,6 +252,7 @@ class _PoolState:
             "requests_in_flight_peak": peak,
             "workers_total": len(self.workers),
             "workers_alive": alive,
+            "workers_responsive": self.responsive_count(),
             "latency_ms": {
                 "count": len(lat),
                 "p50": _percentile(lat, .50),
@@ -268,10 +278,58 @@ class _PoolState:
                 self.sid_seen.pop(sid, None)
             return len(dead)
 
+    def ping_worker(self, idx, timeout=None):
+        """短超时探活单个 worker，把结果写入 state 并返回 (ok, ms)。"""
+        t0 = time.perf_counter()
+        ok = False
+        try:
+            with self.rr_lock:
+                w = self.workers[idx]
+                port = w.port
+            c = http.client.HTTPConnection(
+                "127.0.0.1", port,
+                timeout=self.probe_timeout if timeout is None else timeout)
+            c.request("GET", "/v1/health")
+            r = c.getresponse()
+            r.read()
+            c.close()
+            ok = r.status == 200
+        except Exception:
+            ok = False
+        ms = (time.perf_counter() - t0) * 1000
+        with self.probe_lock:
+            self.responsive[idx] = ok
+            self.probe_ms[idx] = round(ms, 2)
+        return ok, ms
+
+    def responsive_count(self):
+        with self.probe_lock:
+            flags = dict(self.responsive)
+        with self.rr_lock:
+            alive_idx = {i for i, w in enumerate(self.workers)
+                         if w.alive()}
+        # 尚未探测过的 worker（启动瞬间）按 alive 计，避免冷启动误摘流量
+        return sum(1 for i in alive_idx if flags.get(i, True))
+
+    def probe_all(self):
+        """并发探测全部 worker：N 个卡死 worker 不会串行累加超时。"""
+        with self.rr_lock:
+            idxs = list(range(len(self.workers)))
+        if not idxs:
+            return
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=len(idxs)) as ex:
+            list(ex.map(self.ping_worker, idxs))
+
     def _supervise(self):
         # 首次进入前先不探活，避免与 serve_pool 的 wait_ready 竞争
         while not self._supervisor_stop.wait(self.supervisor_interval):
-            if self.draining or self.spawn_worker is None:
+            if self.draining:
+                continue
+            # 探测始终运行（即使关闭了自动重启）：/ready 必须知道
+            # worker 是「活着」还是「真的能响应」，而不只是 poll()。
+            self.probe_all()
+            if self.spawn_worker is None:
                 continue
             with self.rr_lock:
                 snapshot = list(enumerate(self.workers))
@@ -312,8 +370,11 @@ class _PoolState:
                           file=sys.stderr, flush=True)
 
     def start_supervisor(self):
-        if self.spawn_worker is None or self._supervisor is not None:
+        if self._supervisor is not None:
             return
+        # 服务开始接流量前先填好 responsive 标志，避免首个请求落到
+        # 「尚未探测」的宽容窗口里。
+        self.probe_all()
         self._supervisor = threading.Thread(
             target=self._supervise, name="activamoe-supervisor",
             daemon=True)
@@ -338,14 +399,20 @@ class _PoolState:
             return self.n_requests, self.n_errors
 
     def pick(self):
+        # 轮询也要看探活结果：把请求发给 SIGSTOP / 死锁中的 worker 会
+        # 让客户端挂到 90s 超时，哪怕池里还有健康的 worker 闲置。
+        with self.probe_lock:
+            flags = dict(self.responsive)
         with self.rr_lock:
             n = len(self.workers)
-            for _ in range(n):
-                i = self.rr % n
-                self.rr += 1
-                if self.workers[i].alive():
-                    return i
-            raise RuntimeError("所有 worker 都已退出")
+            order = [(self.rr + j) % n for j in range(n)]
+            alive = [i for i in order if self.workers[i].alive()]
+            if not alive:
+                raise RuntimeError("所有 worker 都已退出")
+            healthy = [i for i in alive if flags.get(i, True)]
+            chosen = healthy[0] if healthy else alive[0]
+            self.rr = (chosen + 1) % n
+            return chosen
 
     def _prune_bindings_locked(self, now=None):
         """调用方必须持有 ``owner_lock``：回收超时未访问的粘性绑定。
@@ -439,6 +506,7 @@ class _PoolState:
                 "workers_total": len(self.workers),
                 "sid_bindings": bindings,
                 "workers_alive": self.workers_alive(),
+                "workers_responsive": self.responsive_count(),
                 "cancelled": cancelled,
                 "worker_restarts": restarts,
                 "worker_restart_failures": restart_failures,
@@ -627,8 +695,21 @@ class _ProxyHandler(BaseHTTPRequestHandler):
         return data
 
     def _worker_call(self, idx, method, path, body=b"",
-                     headers=None, stream=False, timeout=90):
-        """转发到 worker，返回 (status, headers, data 或 fp)。"""
+                     headers=None, stream=False, timeout=1.0,
+                     check_responsive=True,
+                     body_timeout=30.0):
+        """转发到 worker，返回 (status, headers, data 或 fp)。
+
+        check_responsive=True 时先查最近探活结果，避免把请求发到
+        SIGSTOP / 死锁中的 worker 后挂到 90s（尤其是粘性会话路径，
+        owner() 返回的 idx 是固定的，没有轮询可以绕开）。探活调用
+        本身显式传 False，否则就永远探不出「无响应」了。
+        """
+        if check_responsive:
+            with self.server.state.probe_lock:
+                ok = self.server.state.responsive.get(idx, True)
+            if not ok:
+                raise RuntimeError(f"worker {idx} 探活无响应")
         w = self.server.state.workers[idx]
         if not w.alive():
             raise RuntimeError(f"worker {idx} 已退出")
@@ -648,9 +729,16 @@ class _ProxyHandler(BaseHTTPRequestHandler):
             hs["Content-Length"] = str(len(body))
         c.request(method, path, body=body or None, headers=hs)
         r = c.getresponse()
+        # timeout 只用来卡「等响应头」：worker 卡死时 1s 内就失败，
+        # 不会让客户端挂到 90s。拿到响应头后放宽，供非流式大响应体
+        # 与 SSE 逐 token 读取（每次 recv 独立计时）。
+        try:
+            c.sock.settimeout(body_timeout)
+        except (AttributeError, OSError):
+            pass
         return c, r
 
-    def _worker_json(self, idx, method, path, body=b"", timeout=90):
+    def _worker_json(self, idx, method, path, body=b"", timeout=5):
         """取 worker 的 JSON 响应（供拆分子请求并发使用，不碰 wfile）。"""
         c, r = self._worker_call(idx, method, path, body, timeout=timeout)
         data = r.read()
@@ -747,6 +835,10 @@ class _ProxyHandler(BaseHTTPRequestHandler):
             self._json({"status": "alive"})
             return
         if path == "/ready":
+            # readiness 必须是实时判据，不等后台 0.5s 周期；并发短超时
+            # 保证 N 个卡死 worker 也不会把探活本身拖成挂死。
+            st.probe_all()
+            snap = st.metrics_snapshot()
             ok = st.ready()
             if not ok:
                 self.server.state.note_error()
@@ -754,33 +846,49 @@ class _ProxyHandler(BaseHTTPRequestHandler):
                         "ready": ok,
                         "checks": {
                             "workers_alive": snap["workers_alive"],
+                            "workers_responsive": snap["workers_responsive"],
                             "draining": bool(snap["draining"])},
                         "workers_alive": snap["workers_alive"],
                         "workers_total": snap["workers_total"]},
                        200 if ok else 503)
             return
         if path in ("/v1/health", "/health", "/"):
-            ws = []
-            for i, w in enumerate(st.workers):
+            from concurrent.futures import ThreadPoolExecutor
+
+            def probe(i):
+                t0 = time.perf_counter()
                 try:
-                    c, r = self._worker_call(i, "GET", "/v1/health")
+                    c, r = self._worker_call(
+                        i, "GET", "/v1/health", timeout=0.6,
+                        check_responsive=False)
                     h = json.loads(r.read()); c.close()
-                    ws.append({"idx": i, "alive": True,
-                               "pid": w.proc.pid,
-                               "backend": h.get("backend"),
-                               "scheduler": h.get("scheduler"),
-                               "sessions": h.get("sessions", {})})
+                    return {"idx": i, "alive": True, "responsive": True,
+                            "pid": st.workers[i].proc.pid,
+                            "probe_ms": round(
+                                (time.perf_counter() - t0) * 1000, 2),
+                            "backend": h.get("backend"),
+                            "scheduler": h.get("scheduler"),
+                            "sessions": h.get("sessions", {})}
                 except Exception as e:
-                    ws.append({"idx": i, "alive": False,
-                               "pid": w.proc.pid, "error": str(e)})
+                    return {"idx": i, "alive": False,
+                            "responsive": False,
+                            "pid": st.workers[i].proc.pid,
+                            "probe_ms": round(
+                                (time.perf_counter() - t0) * 1000, 2),
+                            "error": str(e)[:120]}
+
+            # 并发：N 个卡死 worker 不会串行累出 90s × N 的探活挂死
+            with ThreadPoolExecutor(max_workers=max(1, len(st.workers))) as ex:
+                ws = list(ex.map(probe, range(len(st.workers))))
             alive = snap["workers_alive"]
-            self._json({"status": "ok" if alive else "degraded",
+            self._json({"status": "ok" if snap["ready"] else "degraded",
                         "mode": "worker-pool",
                         "version": VERSION, "license": LICENSE_ID,
                         "workers": len(st.workers),
                         "workers_total": len(st.workers),
                         "workers_alive": alive,
-                        "ready": alive > 0,
+                        "workers_responsive": snap["workers_responsive"],
+                        "ready": bool(snap["ready"]),
                         "in_flight": snap["requests_in_flight"],
                         "in_flight_peak": snap["requests_in_flight_peak"],
                         "worker_health": ws,
@@ -796,38 +904,67 @@ class _ProxyHandler(BaseHTTPRequestHandler):
                                       if ws else None),
                         "blas_threads_per_worker": 1})
         elif path == "/v1/metrics":
-            per = []
-            for i, w in enumerate(st.workers):
+            from concurrent.futures import ThreadPoolExecutor
+
+            def one(i):
                 try:
                     c, r = self._worker_call(i, "GET", "/v1/metrics",
-                                             timeout=5)
-                    per.append({"idx": i, **json.loads(r.read())})
+                                             timeout=0.6,
+                                             check_responsive=False)
+                    d = {"idx": i, **json.loads(r.read())}
                     c.close()
+                    return d
                 except Exception as e:
-                    per.append({"idx": i, "error": str(e)})
+                    return {"idx": i, "error": str(e)[:120]}
+
+            with ThreadPoolExecutor(max_workers=max(1, len(st.workers))) as ex:
+                per = list(ex.map(one, range(len(st.workers))))
             self._json({**st.metrics(), "per_worker": per})
         elif path in ("/v1/models", "/v1/stats", "/v1/sessions"):
             # 聚合：models/stats 取 worker0；sessions 合并全部
+            from concurrent.futures import ThreadPoolExecutor
             if path == "/v1/sessions":
-                all_s, limits = [], None
-                for i, w in enumerate(st.workers):
+                def one(i):
                     try:
-                        c, r = self._worker_call(i, "GET", path, timeout=5)
+                        c, r = self._worker_call(i, "GET", path,
+                                                 timeout=0.6,
+                                                 check_responsive=False)
                         j = json.loads(r.read()); c.close()
-                        for s in j.get("data", []):
-                            all_s.append({**s, "worker": i})
-                        limits = {"limit": j.get("limit"),
-                                  "ttl_s": j.get("ttl_s")}
+                        return j
                     except Exception:
-                        pass
+                        return None
+                with ThreadPoolExecutor(
+                        max_workers=max(1, len(st.workers))) as ex:
+                    got = list(ex.map(one, range(len(st.workers))))
+                all_s, limits = [], None
+                for i, j in enumerate(got):
+                    if j is None:
+                        continue
+                    for s in j.get("data", []):
+                        all_s.append({**s, "worker": i})
+                    limits = {"limit": j.get("limit"),
+                              "ttl_s": j.get("ttl_s")}
                 self._json({"object": "list", "data": all_s,
                             **(limits or {}), "workers": len(st.workers)})
             else:
-                try:
-                    c, r = self._worker_call(0, "GET", path, timeout=5)
-                    self._pipe(c, r, False)
-                except Exception as e:
-                    self._err(f"worker 不可用: {e}", 502)
+                # 别死盯 worker0：它可能正被 SIGSTOP / 线程打满，
+                # 而其它 worker 完全健康。按最近探活结果挑一个可用的。
+                with st.probe_lock:
+                    order = sorted(
+                        range(len(st.workers)),
+                        key=lambda i: not st.responsive.get(i, True))
+                last = None
+                for i in order:
+                    # check_responsive 默认开启：卡死的 worker 立刻跳过，
+                    # 不去等 0.6s
+                    try:
+                        c, r = self._worker_call(i, "GET", path,
+                                                 timeout=0.6)
+                        self._pipe(c, r, False)
+                        return
+                    except Exception as e:
+                        last = e
+                self._err(f"worker 不可用: {last}", 502)
         else:
             self._err(f"未知路径 {path}", 404)
 
