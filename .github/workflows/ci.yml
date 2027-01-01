@@ -184,6 +184,23 @@ jobs:
           PY
       - name: 多 worker 池自检（24 项）
         run: python -m activamoe.cli selftest-pool --model served_model --workers 2
+      - name: 池粘性绑定过期回收冒烟
+        run: |
+          python -m activamoe.cli serve --model served_model --workers 2 \
+            --port 18081 --quiet --session-ttl 0.5 --session-limit 8 &
+          PID=$!
+          trap 'kill $PID 2>/dev/null || true' EXIT
+          for i in $(seq 1 60); do
+            curl -sf http://127.0.0.1:18081/v1/health > /dev/null && break
+            sleep 0.25
+          done
+          for i in 1 2 3; do
+            curl -sf -X POST http://127.0.0.1:18081/v1/sessions \
+              -H 'Content-Type: application/json' -d '{}' > /dev/null
+          done
+          python -c "import json,urllib.request;d=json.load(urllib.request.urlopen('http://127.0.0.1:18081/v1/metrics'));assert d['sid_bindings']>=3,d"
+          sleep 2
+          python -c "import json,urllib.request;d=json.load(urllib.request.urlopen('http://127.0.0.1:18081/v1/metrics'));assert d['sid_bindings']==0,d;print('bindings reclaimed')"
       - name: 保留自检结果
         if: always()
         uses: actions/upload-artifact@v4

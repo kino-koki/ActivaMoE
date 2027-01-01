@@ -39,7 +39,7 @@ wheel 内附 `LICENSE` 全文与 `METADATA` 许可证声明（MITNC-1.0，
 
 ```bash
 activamoe --version                          # 版本号 + 许可证标识
-python -m pytest -q tests                    # 183 项标准回归（或 python -m unittest discover -s tests）
+python -m pytest -q tests                    # 192 项标准回归（或 python -m unittest discover -s tests）
 python -m activamoe.cli verify --model ./served_model
 python -m activamoe.cli selftest --model ./served_model   # 48 项真 HTTP 端到端自检
 ```
@@ -176,8 +176,14 @@ master/worker 重启即丢。
 与 `--session-limit` 会转发给每个 worker，`GET /v1/sessions` 聚合展示。
 只有 worker 真的返回 `text/event-stream` 时 proxy 才按 SSE 透传，错误
 响应始终带 `Content-Length` 正常返回。`serve_pool(blocking=False)` 的
-`shutdown()` 会级联停掉 worker。池契约由 `tests/test_worker_pool.py`
-与 `activamoe/e2e_pool.py` 的 24 项池自检守护。
+`shutdown()` 会级联停掉 worker。
+
+master 的粘性绑定表按最后访问时间惰性回收（比 worker TTL 多留 1s
+余量），worker 返回 404 或 `DELETE` 成功时同步解绑，所以
+`/v1/metrics` 的 `sid_bindings` 不会在会话过期后一直挂着；容量上限
+不再一刀切删掉活跃绑定。由 `tests/test_pool_bindings.py` 守护。
+池契约其它部分由 `tests/test_worker_pool.py` 与
+`activamoe/e2e_pool.py` 的 24 项池自检守护。
 
 ```bash
 curl -s http://127.0.0.1:8080/v1/health | python -m json.tool

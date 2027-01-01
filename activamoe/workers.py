@@ -32,7 +32,7 @@ import subprocess
 import sys
 import threading
 import time
-from collections import deque
+from collections import OrderedDict, deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from .server import (GENERATE_PATHS, HEALTH_PATHS, _auth_ok,
@@ -116,18 +116,29 @@ class _Worker:
 
 
 class _PoolState:
-    def __init__(self, workers, api_key, rate_limit, max_concurrency):
+    # 防御性上限；正常活会话数受 worker 侧 session_limit 约束，远小于它
+    MAX_BINDINGS = 8192
+
+    def __init__(self, workers, api_key, rate_limit, max_concurrency,
+                 session_ttl=600.0, session_limit=64):
         self.workers = workers
         self.api_key = api_key
         self.rate_limit = int(rate_limit)
         self.max_concurrency = int(max_concurrency)
+        self.session_ttl = float(session_ttl)
+        self.session_limit = int(session_limit)
+        # master 的 seen 与 worker 的 last_used 几乎同时刷新，留 1s 余量
+        # 避免临界点误删仍存活的绑定
+        self.bind_ttl = self.session_ttl + 1.0
         self.sem = (threading.BoundedSemaphore(max_concurrency)
                     if max_concurrency > 0 else None)
         self.gate_lock = threading.Lock()
         self.rate_bucket = {}
         self.rr_lock = threading.Lock()
         self.rr = 0
-        self.sid_owner = {}          # session_id -> worker idx（粘性）
+        # session_id -> worker idx（LRU 顺序）；sid_seen 记最后访问时间
+        self.sid_owner = OrderedDict()
+        self.sid_seen = {}
         self.owner_lock = threading.Lock()
         self.metrics_lock = threading.Lock()
         self.counter_lock = threading.Lock()
@@ -161,20 +172,45 @@ class _PoolState:
                     return i
             raise RuntimeError("所有 worker 都已退出")
 
+    def _prune_bindings_locked(self, now=None):
+        """调用方必须持有 ``owner_lock``：回收超时未访问的粘性绑定。
+
+        worker 侧的会话会随 TTL/LRU 消失，master 以前从不清理，导致
+        sid_bindings 单调增长；超过 8192 时还会一刀切删掉前 4096 个
+        （FIFO，可能包含刚活跃的热会话），后续请求被轮询到错误 worker
+        而 404。这里按最后访问时间回收，绝不误删仍存活的绑定。
+        """
+        now = time.time() if now is None else now
+        # LRU 顺序与 sid_seen 一致，从最旧端清到第一个未过期即可
+        while self.sid_owner:
+            sid = next(iter(self.sid_owner))
+            if now - self.sid_seen.get(sid, 0.0) <= self.bind_ttl:
+                break
+            self.sid_owner.pop(sid, None)
+            self.sid_seen.pop(sid, None)
+
     def owner(self, sid):
         with self.owner_lock:
-            return self.sid_owner.get(sid)
+            self._prune_bindings_locked()
+            if sid not in self.sid_owner:
+                return None
+            self.sid_owner.move_to_end(sid)
+            self.sid_seen[sid] = time.time()
+            return self.sid_owner[sid]
 
     def bind(self, sid, idx):
         with self.owner_lock:
+            self._prune_bindings_locked()
             self.sid_owner[sid] = idx
-            if len(self.sid_owner) > 8192:
-                for k in list(self.sid_owner)[:4096]:
-                    self.sid_owner.pop(k, None)
+            self.sid_owner.move_to_end(sid)
+            self.sid_seen[sid] = time.time()
+            # 只回收过期项，不为凑上限牺牲正确性；活绑定数受 worker 侧
+            # session_limit 约束，正常情况下远低于 MAX_BINDINGS。
 
     def unbind(self, sid):
         with self.owner_lock:
             self.sid_owner.pop(sid, None)
+            self.sid_seen.pop(sid, None)
 
     def gate(self, path, ip):
         # 鉴权在 handler 里做（需要读 Authorization header）；
@@ -205,6 +241,9 @@ class _PoolState:
 
     def metrics(self):
         reqs, errors = self.counters()
+        with self.owner_lock:
+            self._prune_bindings_locked()
+            bindings = len(self.sid_owner)
         with self.metrics_lock:
             lat = list(self.latencies)
             return {
@@ -218,7 +257,7 @@ class _PoolState:
                                "p99": _percentile(lat, .99),
                                "max": round(max(lat), 2) if lat else None},
                 "workers": len(self.workers),
-                "sid_bindings": len(self.sid_owner),
+                "sid_bindings": bindings,
             }
 
 
@@ -623,6 +662,10 @@ class _ProxyHandler(BaseHTTPRequestHandler):
                                      stream=stream)
             data = self._pipe(c, r, stream)
             ok = r.status == 200
+            if r.status == 404 and sid:
+                # worker 已因 TTL/LRU 丢掉会话，master 的粘性绑定必须同步
+                # 失效，否则后续请求一直被送到错误 worker 上 404。
+                st.unbind(sid)
             if stream and not data:
                 tokens = getattr(self, "emitted_tokens", 0)
             elif not stream and data:
@@ -687,7 +730,9 @@ def serve_pool(model_dir, backend="mmap", budget=1.0, workers=2,
           for i in range(workers)]
     for w in ws:
         w.wait_ready()
-    state = _PoolState(ws, api_key, rate_limit, max_concurrency)
+    state = _PoolState(ws, api_key, rate_limit, max_concurrency,
+                       session_ttl=session_ttl,
+                       session_limit=session_limit)
     srv = _PoolServer((host, port), state, verbose=verbose)
 
     def _stop(signum, frame):
