@@ -124,7 +124,7 @@ class _PoolState:
 
     def __init__(self, workers, api_key, rate_limit, max_concurrency,
                  session_ttl=600.0, session_limit=64,
-                 log_json=False):
+                 log_json=False, shutdown_timeout=30.0):
         self.workers = workers
         self.api_key = api_key
         self.rate_limit = int(rate_limit)
@@ -151,11 +151,14 @@ class _PoolState:
         self.latency_sum_ms = 0.0
         self.in_flight = 0
         self.in_flight_peak = 0
+        self.draining = False
+        self.shutdown_timeout = float(shutdown_timeout)
         self.access_log = JsonAccessLogger(log_json)
         # 与单进程服务保持同一口径：requests=总 HTTP 请求数，
         # errors=所有 4xx/5xx（含鉴权/未知路径/限流），error_rate 才在 0..1
         self.n_requests = 0
         self.n_errors = 0
+        self.n_cancelled = 0
         self.started = time.time()
 
     def begin_request(self):
@@ -182,6 +185,18 @@ class _PoolState:
     def workers_alive(self):
         return sum(1 for w in self.workers if w.alive())
 
+    def drain(self, timeout=None):
+        """SIGTERM 排空：停止接新请求，等在途完成，再停 worker 子进程。"""
+        self.draining = True
+        limit = self.shutdown_timeout if timeout is None else float(timeout)
+        deadline = time.monotonic() + max(0.0, limit)
+        while time.monotonic() < deadline:
+            with self.counter_lock:
+                left = self.in_flight
+            if left <= 0:
+                break
+            time.sleep(0.05)
+
     def ready(self):
         """至少有一个 worker 存活才承接流量。
 
@@ -189,13 +204,16 @@ class _PoolState:
         kill -9 后 health 仍 200，而 generate 全部 502，K8s readiness
         永远不会摘流量，变成僵尸服务。
         """
-        return len(self.workers) > 0 and self.workers_alive() > 0
+        return (not self.draining and len(self.workers) > 0
+                and self.workers_alive() > 0)
 
     def metrics_snapshot(self):
         """供 /metrics（Prometheus）与 /v1/metrics（JSON）共用的口径。"""
         reqs, errors = self.counters()
         with self.counter_lock:
             inflight, peak = self.in_flight, self.in_flight_peak
+            cancelled = self.n_cancelled
+            draining = self.draining
         with self.metrics_lock:
             lat = list(self.latencies)
             total_tokens = self.total_tokens
@@ -203,6 +221,8 @@ class _PoolState:
         alive = self.workers_alive()
         return {
             "ready": int(self.ready()),
+            "draining": int(draining),
+            "cancelled_total": cancelled,
             "requests_total": reqs,
             "errors_total": errors,
             "tokens_total": total_tokens,
@@ -220,6 +240,10 @@ class _PoolState:
                 "sum_ms": round(lat_sum, 3),
             },
         }
+
+    def note_cancelled(self):
+        with self.counter_lock:
+            self.n_cancelled += 1
 
     def note_error(self):
         with self.counter_lock:
@@ -281,7 +305,10 @@ class _PoolState:
 
     def gate(self, path, ip):
         # 鉴权在 handler 里做（需要读 Authorization header）；
-        # 这里只管限流，不能因为开了 api_key 就把限流整段跳过
+        # 这里只管限流与排空，不能因为开了 api_key 就把限流整段跳过。
+        # 排空期探活/抓取仍可访问（/ready 报 503），新业务请求快速失败。
+        if self.draining and path not in HEALTH_PATHS:
+            return (503, "服务正在排空，请稍后重试")
         if self.rate_limit > 0 and path not in HEALTH_PATHS:
             now = time.time()
             with self.gate_lock:
@@ -309,6 +336,7 @@ class _PoolState:
             bindings = len(self.sid_owner)
         with self.counter_lock:
             inflight, peak = self.in_flight, self.in_flight_peak
+            cancelled = self.n_cancelled
         with self.metrics_lock:
             lat = list(self.latencies)
             return {
@@ -325,7 +353,9 @@ class _PoolState:
                 "workers_total": len(self.workers),
                 "sid_bindings": bindings,
                 "workers_alive": self.workers_alive(),
+                "cancelled": cancelled,
                 "ready": self.ready(),
+                "draining": self.draining,
                 "in_flight": inflight,
                 "in_flight_peak": peak,
             }
@@ -346,14 +376,68 @@ class _ProxyHandler(BaseHTTPRequestHandler):
         self._begun = True
         self._status = None
         self._tokens = 0
-        self._method = self.command or "-"
-        self._log_path = (self.path.split("?", 1)[0].rstrip("/")
-                          or "/")
+        self._method = "-"
+        self._log_path = "/"
         self._extra_headers = {}
-        fallback = st.begin_request()
-        upstream = normalize_request_id(
-            self.headers.get(REQUEST_ID_HEADER))
-        self._rid = upstream or fallback
+        self._cancelled = False
+        self._rid = None
+        self._fallback_rid = None
+        # 空闲 keep-alive 连接不占 in_flight（见单进程同口径说明）
+        self._active = False
+
+    def _start_request(self):
+        if getattr(self, "_active", False):
+            return
+        self._active = True
+        self._t0 = time.perf_counter()
+        self._fallback_rid = self.server.state.begin_request()
+        self._rid = self._fallback_rid
+
+    def parse_request(self):
+        ok = super().parse_request()
+        if getattr(self, "raw_requestline", b""):
+            self._start_request()
+            if ok:
+                self._late_init()
+        return ok
+
+    def _late_init(self):
+        self._method = getattr(self, "command", None) or "-"
+        self._log_path = (getattr(self, "path", "/").split("?", 1)[0]
+                          .rstrip("/") or "/")
+        headers = getattr(self, "headers", None)
+        upstream = (normalize_request_id(headers.get(REQUEST_ID_HEADER))
+                    if headers is not None else None)
+        if upstream:
+            self._rid = upstream
+        elif self._log_path == "/v1/chat/completions":
+            self._rid = "chatcmpl-" + self._fallback_rid.split("-", 1)[-1]
+
+    def handle_one_request(self):
+        """与单进程同口径：keep-alive 上按请求配对 _begin/_finish_one。"""
+        self._begin()
+        try:
+            super().handle_one_request()
+        finally:
+            self._finish_one()
+
+    def _finish_one(self):
+        if not getattr(self, "_active", False):
+            return
+        self._active = False
+        self._begun = False
+        st = self.server.state
+        dur = (time.perf_counter() - self._t0) * 1000
+        tokens = getattr(self, "_tokens", 0)
+        st.end_request()
+        st.record_latency(dur, tokens)
+        st.access_log.log(
+            method=getattr(self, "_method", self.command),
+            path=getattr(self, "_log_path", self.path),
+            status=getattr(self, "_status", None) or 0,
+            duration_ms=dur, tokens=tokens,
+            request_id=getattr(self, "_rid", None),
+            cancelled=bool(getattr(self, "_cancelled", False)))
 
     def log_request(self, code="-", size="-"):
         try:
@@ -363,21 +447,15 @@ class _ProxyHandler(BaseHTTPRequestHandler):
         if getattr(self.server, "verbose", False):
             super().log_request(code, size)
 
-    def finish(self):
+    def _peer_closed(self):
+        """与单进程同口径：窥探客户端 FIN，及时取消上游 worker 生成。"""
         try:
-            if getattr(self, "_begun", False):
-                st = self.server.state
-                dur = (time.perf_counter() - self._t0) * 1000
-                tokens = getattr(self, "_tokens", 0)
-                st.end_request()
-                st.access_log.log(
-                    method=getattr(self, "_method", self.command),
-                    path=getattr(self, "_log_path", self.path),
-                    status=getattr(self, "_status", None) or 0,
-                    duration_ms=dur, tokens=tokens,
-                    request_id=getattr(self, "_rid", None))
-        finally:
-            super().finish()
+            return self.connection.recv(
+                1, socket.MSG_PEEK | socket.MSG_DONTWAIT) == b""
+        except (BlockingIOError, InterruptedError):
+            return False
+        except (OSError, ValueError):
+            return True
 
     def _cors(self):
         self.send_header("Access-Control-Allow-Origin", "*")
@@ -413,7 +491,7 @@ class _ProxyHandler(BaseHTTPRequestHandler):
 
     def send_error(self, code, message=None, explain=None):
         """未知方法/畸形请求行也走统一 JSON 错误契约并计入 metrics。"""
-        self._begin()
+        self._start_request()
         if message and getattr(self.server, "verbose", False):
             print(f"[activamoe] {code}: {message}", file=sys.stderr,
                   flush=True)
@@ -421,7 +499,6 @@ class _ProxyHandler(BaseHTTPRequestHandler):
 
     def do_HEAD(self):
         """HEAD 探活：与 GET 相同的状态码，不带响应体。"""
-        self._begin()
         p = self.path.split("?")[0].rstrip("/") or "/"
         code = 200 if p in HEALTH_PATHS else 405
         try:
@@ -522,6 +599,13 @@ class _ProxyHandler(BaseHTTPRequestHandler):
             self.end_headers()
             try:
                 while True:
+                    if self._peer_closed():
+                        # 客户端已走：立刻断开到 worker 的连接，让
+                        # worker 自己的 _peer_closed 取消生成，避免
+                        # 上游继续白跑满 max_new_tokens。
+                        self.server.state.note_cancelled()
+                        self._cancelled = True
+                        break
                     line = r.fp.readline()
                     if not line:
                         break
@@ -532,7 +616,8 @@ class _ProxyHandler(BaseHTTPRequestHandler):
                     self.wfile.write(line)
                     self.wfile.flush()
             except (BrokenPipeError, ConnectionResetError):
-                pass
+                self.server.state.note_cancelled()
+                self._cancelled = True
             data = b""
         else:
             data = r.read()
@@ -543,14 +628,12 @@ class _ProxyHandler(BaseHTTPRequestHandler):
         return data
 
     def do_OPTIONS(self):
-        self._begin()
         self.send_response(204); self._cors()
         self.send_header("Content-Length", "0"); self.end_headers()
 
     def do_GET(self):
         path = self.path.split("?")[0].rstrip("/") or "/"
         st = self.server.state
-        self._begin()
         g = st.gate(path, self.client_address[0])
         if g:
             if len(g) > 2 and g[0] == 429:
@@ -581,7 +664,9 @@ class _ProxyHandler(BaseHTTPRequestHandler):
                 self.server.state.note_error()
             self._json({"status": "ready" if ok else "not_ready",
                         "ready": ok,
-                        "checks": {"workers_alive": snap["workers_alive"]},
+                        "checks": {
+                            "workers_alive": snap["workers_alive"],
+                            "draining": bool(snap["draining"])},
                         "workers_alive": snap["workers_alive"],
                         "workers_total": snap["workers_total"]},
                        200 if ok else 503)
@@ -661,7 +746,6 @@ class _ProxyHandler(BaseHTTPRequestHandler):
     def do_DELETE(self):
         path = self.path.split("?")[0].rstrip("/")
         st = self.server.state
-        self._begin()
         g = st.gate(path, self.client_address[0])
         if g:
             if len(g) > 2 and g[0] == 429:
@@ -703,7 +787,6 @@ class _ProxyHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         path = self.path.split("?")[0].rstrip("/")
         st = self.server.state
-        self._begin()
         g = st.gate(path, self.client_address[0])
         if g:
             if len(g) > 2 and g[0] == 429:
@@ -859,8 +942,6 @@ class _ProxyHandler(BaseHTTPRequestHandler):
             ok = False
         finally:
             self._tokens = tokens
-            st.record_latency((time.perf_counter() - t0) * 1000,
-                              tokens)
             if st.sem: st.sem.release()
 
 
@@ -875,6 +956,7 @@ class _PoolServer(ThreadingHTTPServer):
 
     def shutdown(self):
         """关服务前先停 worker，避免嵌入式/SIGTERM 路径留下子进程。"""
+        self.state.drain()
         stopped = []
         for w in self.state.workers:
             try:
@@ -895,7 +977,8 @@ def serve_pool(model_dir, backend="mmap", budget=1.0, workers=2,
                batch_window_ms=4.0,
                batch_max=32, scheduler="dynamic",
                join_window_ms=2.0,
-               session_ttl=600.0, session_limit=64, log_json=False):
+               session_ttl=600.0, session_limit=64, log_json=False,
+               shutdown_timeout=30.0):
     assert workers >= 1, "workers 至少 1"
     env = dict(os.environ)
     ws = [_Worker(i, model_dir, backend, budget, env, weight_mode,
@@ -908,7 +991,8 @@ def serve_pool(model_dir, backend="mmap", budget=1.0, workers=2,
     state = _PoolState(ws, api_key, rate_limit, max_concurrency,
                        session_ttl=session_ttl,
                        session_limit=session_limit,
-                       log_json=log_json)
+                       log_json=log_json,
+                       shutdown_timeout=shutdown_timeout)
     srv = _PoolServer((host, port), state, verbose=verbose)
 
     def _stop(signum, frame):

@@ -77,6 +77,7 @@ jobs:
           curl -sf http://127.0.0.1:18080/live > /dev/null
           curl -sf http://127.0.0.1:18080/metrics > /tmp/prom.txt
           grep -q '^# TYPE activamoe_requests_total counter' /tmp/prom.txt
+          grep -q '^# TYPE activamoe_cancelled_total counter' /tmp/prom.txt
           grep -q '^activamoe_ready 1' /tmp/prom.txt
           curl -sf -D /tmp/rid.txt -o /dev/null \
             -H 'X-Request-Id: ci-smoke-1' http://127.0.0.1:18080/ready

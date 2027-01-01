@@ -189,7 +189,8 @@ def cmd_serve(a):
                    join_window_ms=a.join_window_ms,
                    session_ttl=a.session_ttl,
                    session_limit=a.session_limit,
-                   log_json=log_json)
+                   log_json=log_json,
+                   shutdown_timeout=a.shutdown_timeout)
         return
     m = _model(a)
     try:
@@ -201,7 +202,8 @@ def cmd_serve(a):
               batch_max=a.batch_max, scheduler=a.scheduler,
               join_window_ms=a.join_window_ms,
               session_ttl=a.session_ttl,
-              session_limit=a.session_limit, log_json=log_json)
+              session_limit=a.session_limit, log_json=log_json,
+              shutdown_timeout=a.shutdown_timeout)
     finally:
         m.close()
 
@@ -363,6 +365,8 @@ def build_parser():
                         "避免凭据出现在命令行）")
     s.add_argument("--log-json", action="store_true",
                    help="每行一条结构化 JSON 访问日志（不含 prompt/文本）")
+    s.add_argument("--shutdown-timeout", type=float, default=30.0,
+                   help="SIGTERM 排空在途请求的最长等待秒数（默认 30）")
     s.add_argument("--rate-limit", type=int, default=0,
                    help="每 IP 每分钟请求上限，0=不限")
     s.add_argument("--max-concurrency", type=int, default=0,
@@ -441,6 +445,10 @@ def _validate(a):
         # HTTP 契约是 0..5；CLI 之前静默接受 99 并把它送进 softmax
         raise ValueError(
             f"--temperature 必须在 [0, 5] 内（当前 {temp}）")
+    st = getattr(a, "shutdown_timeout", None)
+    if st is not None and not (0 <= st <= 3600):
+        raise ValueError(
+            "--shutdown-timeout 必须是 0~3600 之间的有限数")
     ttl = getattr(a, "session_ttl", None)
     if ttl is not None and ttl <= 0:
         raise ValueError(f"--session-ttl 必须 > 0（当前 {ttl}）")

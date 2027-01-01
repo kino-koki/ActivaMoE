@@ -17,7 +17,8 @@ import time
 
 PROM_CONTENT_TYPE = "text/plain; version=0.0.4; charset=utf-8"
 
-_COUNTERS = ("requests_total", "errors_total", "tokens_total")
+_COUNTERS = ("requests_total", "errors_total", "tokens_total",
+             "cancelled_total")
 _GAUGES = ("up", "ready", "requests_in_flight",
            "requests_in_flight_peak", "uptime_seconds",
            "workers_total", "workers_alive", "scheduler_tasks_waiting")
@@ -26,6 +27,7 @@ _HELP = {
     "ready": "服务是否可承接流量 (1/0)",
     "requests_total": "累计 HTTP 请求数",
     "errors_total": "累计 4xx/5xx 响应数",
+    "cancelled_total": "客户端断连后主动取消的生成数",
     "tokens_total": "累计生成的 token 数（含流式）",
     "requests_in_flight": "当前在途请求数",
     "requests_in_flight_peak": "在途请求数历史峰值",
@@ -120,7 +122,7 @@ class JsonAccessLogger:
         self.enabled = bool(enabled)
 
     def log(self, *, method, path, status, duration_ms, request_id=None,
-            tokens=0, worker=None, error=None):
+            tokens=0, worker=None, error=None, cancelled=False):
         if not self.enabled:
             return
         rec = {
@@ -141,6 +143,8 @@ class JsonAccessLogger:
             rec["worker"] = int(worker)
         if error:
             rec["error"] = str(error)[:200]
+        if cancelled:
+            rec["cancelled"] = True
         # prompt / 文本 / Authorization 一律不入日志
         try:
             print(json.dumps(rec, ensure_ascii=False, sort_keys=True),

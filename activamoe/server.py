@@ -33,6 +33,7 @@ import itertools
 import json
 import math
 import signal
+import socket
 import sys
 import threading
 import time
@@ -172,7 +173,7 @@ class _Handler(BaseHTTPRequestHandler):
         标准库默认回一段 HTML 501，既没有 CORS、也不进 metrics，
         log_message 又被静默，等于整个错误对外不可见。
         """
-        self._begin()
+        self._start_request()
         if message and getattr(self.server, "verbose", False):
             print(f"[activamoe] {code}: {message}", file=sys.stderr,
                   flush=True)
@@ -181,7 +182,6 @@ class _Handler(BaseHTTPRequestHandler):
 
     def do_HEAD(self):
         """HEAD 探活：与 GET 相同的状态码，但不带响应体。"""
-        self._begin()
         p = self.path.split("?")[0].rstrip("/") or "/"
         code = 200 if p in HEALTH_PATHS else 405
         try:
@@ -248,23 +248,89 @@ class _Handler(BaseHTTPRequestHandler):
 
     # ---------------- 请求生命周期 / 生产可观测性 ----------------
     def _begin(self, method=None):
-        """每个请求开头：登记在途、分配 request id。"""
+        """每个 HTTP 请求开头：登记在途、分配兜底 request id。
+
+        此时标准库还没 parse_request，``headers`` / ``path`` /
+        ``command`` 都不存在，因此请求上下文在 _late_init 里补齐。
+        """
         srv = self.server
         self._t0 = time.perf_counter()
         self._begun = True
         self._status = None
         self._tokens = 0
-        self._method = method or self.command or "-"
-        self._log_path = (self.path.split("?", 1)[0].rstrip("/")
-                          or "/")
+        self._method = "-"
+        self._log_path = "/"
         self._extra_headers = {}
-        rid = srv.begin_request(
-            chat=(self._log_path == "/v1/chat/completions"))
-        # 网关/上游可用 X-Request-Id 透传链路 id；服务端生成值兜底
-        upstream = normalize_request_id(
-            self.headers.get(REQUEST_ID_HEADER))
-        self._rid = upstream or rid
-        return self._rid
+        self._cancelled = False
+        self._rid = None
+        self._fallback_rid = None
+        # 关键：此时只是阻塞等待下一个请求（keep-alive），还没有
+        # 真正开始处理任何请求，不能计入 in_flight，否则每个空闲
+        # keep-alive 连接都会占住计数，SIGTERM 排空永远等不到归零。
+        self._active = False
+        return None
+
+    def _start_request(self):
+        if getattr(self, "_active", False):
+            return
+        self._active = True
+        self._t0 = time.perf_counter()
+        self._fallback_rid = self.server.begin_request()
+        self._rid = self._fallback_rid
+
+    def parse_request(self):
+        ok = super().parse_request()
+        # raw_requestline 非空才算读到一个请求；EOF 只是连接关闭
+        if getattr(self, "raw_requestline", b""):
+            self._start_request()
+            if ok:
+                self._late_init()
+        return ok
+
+    def _late_init(self):
+        """parse_request 成功后补齐 method/path 与上游 request id。"""
+        self._method = getattr(self, "command", None) or "-"
+        self._log_path = (getattr(self, "path", "/").split("?", 1)[0]
+                          .rstrip("/") or "/")
+        headers = getattr(self, "headers", None)
+        upstream = (normalize_request_id(headers.get(REQUEST_ID_HEADER))
+                    if headers is not None else None)
+        if upstream:
+            self._rid = upstream
+        elif self._log_path == "/v1/chat/completions":
+            self._rid = "chatcmpl-" + self._fallback_rid.split("-", 1)[-1]
+
+    def handle_one_request(self):
+        """覆盖标准库：keep-alive 连接上每个请求都完整记账。
+
+        标准库 finish() 只在整条连接关闭时调用一次，而 HTTP/1.1
+        keep-alive 会在同一连接上跑多个请求。之前把 end_request 放在
+        finish() 里，导致 in_flight 单调累加永不归零（进而让 SIGTERM
+        排空死等到超时）。这里按请求粒度配对 _begin / _finish_one。
+        """
+        self._begin()
+        try:
+            super().handle_one_request()
+        finally:
+            self._finish_one()
+
+    def _finish_one(self):
+        if not getattr(self, "_active", False):
+            return
+        self._active = False
+        self._begun = False
+        srv = self.server
+        dur = (time.perf_counter() - self._t0) * 1000
+        tokens = getattr(self, "_tokens", 0)
+        srv.end_request()
+        srv.record_latency(dur, tokens)
+        srv.access_log.log(
+            method=getattr(self, "_method", self.command),
+            path=getattr(self, "_log_path", self.path),
+            status=getattr(self, "_status", None) or 0,
+            duration_ms=dur, request_id=getattr(self, "_rid", None),
+            tokens=tokens,
+            cancelled=bool(getattr(self, "_cancelled", False)))
 
     def log_request(self, code="-", size="-"):
         """send_response 的标准钩子：所有响应路径（含 SSE / OPTIONS）都过。"""
@@ -275,32 +341,15 @@ class _Handler(BaseHTTPRequestHandler):
         if getattr(self.server, "verbose", False):
             super().log_request(code, size)
 
-    def finish(self):
-        """统一收尾：在途计数、延迟累计、结构化访问日志。
-
-        放在 finish() 而不是各个 _json/_err 分支，是因为 SSE、OPTIONS、
-        send_error 与异常路径都会经过它，不会出现漏记的僵尸在途请求。
-        """
-        try:
-            if getattr(self, "_begun", False):
-                srv = self.server
-                dur = (time.perf_counter() - self._t0) * 1000
-                tokens = getattr(self, "_tokens", 0)
-                srv.end_request()
-                srv.access_log.log(
-                    method=getattr(self, "_method", self.command),
-                    path=getattr(self, "_log_path", self.path),
-                    status=getattr(self, "_status", None) or 0,
-                    duration_ms=dur, request_id=getattr(self, "_rid", None),
-                    tokens=tokens)
-        finally:
-            super().finish()
-
     # ---------------- 护栏 ----------------
     def _gate(self, path):
         """返回 None 表示放行，否则返回 (code, message)。"""
         srv = self.server
         key = srv.api_key
+        # 排空期：探活/抓取仍可访问（/ready 会报 503 摘流量），
+        # 新业务请求快速失败，让在途请求独占资源尽快跑完。
+        if srv.draining and path not in HEALTH_PATHS:
+            return (503, "服务正在排空，请稍后重试")
         if key and path not in HEALTH_PATHS:
             auth = self.headers.get("Authorization", "")
             if not _auth_ok(auth, key):
@@ -339,24 +388,37 @@ class _Handler(BaseHTTPRequestHandler):
         if self.server.sem is not None:
             self.server.sem.release()
 
+    def _peer_closed(self):
+        """非阻塞窥探客户端 socket：对端 FIN 时立即返回 True。
+
+        仅靠 wfile.write 的 BrokenPipeError 不够——内核发送缓冲会把已
+        关闭连接的前若干次写全部收下，等 RST 抵达时 generator 可能已经
+        跑完 n 个 token（幽灵生成）。MSG_PEEK 不消费数据、不阻塞，
+        返回 b'' 即表示对端已 orderly shutdown。
+        """
+        try:
+            return self.connection.recv(
+                1, socket.MSG_PEEK | socket.MSG_DONTWAIT) == b""
+        except (BlockingIOError, InterruptedError):
+            return False
+        except (OSError, ValueError):
+            return True
+
     def _record(self, wall_ms, tokens=0):
         # 延迟与 token 统一在 finish() -> end_request() 里累计，避免重复
         # 计数；这里只把本次实际发出的 token 数交给访问日志/指标。
         # tokens 必须包含 SSE 流式实际发出的 token，否则 total_tokens
         # 会把整个流式接口漏掉（此前 _stream 只返回 bool，这里恒为 0）。
         self._tokens = tokens
-        self.server.record_latency(wall_ms, tokens)
 
     # ---------------- 路由 ----------------
     def do_OPTIONS(self):
-        self._begin()
         self.send_response(204)
         self._cors()
         self.send_header("Content-Length", "0")
         self.end_headers()
 
     def do_GET(self):
-        self._begin()
         p = self.path.split("?")[0].rstrip("/") or "/"
         g = self._gate(p)
         if g:
@@ -386,7 +448,9 @@ class _Handler(BaseHTTPRequestHandler):
                 self._note_error()   # 5xx 口径与其余端点一致
             self._json(
                 {"status": "ready" if ok else "not_ready",
-                 "ready": ok, "checks": {"model": ok},
+                 "ready": ok,
+                 "checks": {"model": self.server.model is not None,
+                            "draining": bool(snap["draining"])},
                  "workers_alive": snap["workers_alive"],
                  "workers_total": snap["workers_total"]},
                 200 if ok else 503)
@@ -434,6 +498,8 @@ class _Handler(BaseHTTPRequestHandler):
                 "in_flight": snap["requests_in_flight"],
                 "in_flight_peak": snap["requests_in_flight_peak"],
                 "ready": bool(snap["ready"]),
+                "draining": bool(snap["draining"]),
+                "cancelled": snap["cancelled_total"],
                 "workers_alive": snap["workers_alive"],
                 "workers_total": snap["workers_total"],
                 "store": m.store.snapshot(),
@@ -450,7 +516,6 @@ class _Handler(BaseHTTPRequestHandler):
             self._err(f"未知路径 {p}", 404)
 
     def do_DELETE(self):
-        self._begin()
         p = self.path.split("?")[0].rstrip("/")
         g = self._gate(p)
         if g:
@@ -478,6 +543,8 @@ class _Handler(BaseHTTPRequestHandler):
         emitted = [0]
 
         def on_step(t, nxts):
+            if self._peer_closed():
+                raise ConnectionResetError("client disconnected")
             steps[0] += 1
             emitted[0] += len(nxts)
             payload = json.dumps({
@@ -501,7 +568,8 @@ class _Handler(BaseHTTPRequestHandler):
             self.wfile.flush()
             return True, emitted[0]
         except (BrokenPipeError, ConnectionResetError):
-            self._note_error()
+            self.server.note_cancelled()
+            self._cancelled = True
             return False, emitted[0]
         except Exception as e:
             if getattr(self.server, "verbose", False):
@@ -551,7 +619,6 @@ class _Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         p = self.path.split("?")[0].rstrip("/")
-        self._begin()
         rid = self._rid
         g = self._gate(p)
         if g:
@@ -741,12 +808,16 @@ class _Handler(BaseHTTPRequestHandler):
         self.close_connection = True
         self._cors()
         self.end_headers()
+        emitted = 0
         try:
             it, done = (m.session_stream(sid, prompt, n, sp, stop=stop)
                         if sid else m.stream_generate(
                             prompt, n, sampling=sp, stop=stop))
-            emitted = 0
             for ch in it:
+                if self._peer_closed():
+                    self.server.note_cancelled()
+                    self._cancelled = True
+                    return False, emitted
                 payload = json.dumps(ch.to_dict(), ensure_ascii=False)
                 self.wfile.write(f"data: {payload}\n\n".encode("utf-8"))
                 self.wfile.flush()
@@ -761,8 +832,11 @@ class _Handler(BaseHTTPRequestHandler):
             self.wfile.flush()
             return True, emitted
         except (BrokenPipeError, ConnectionResetError):
-            self._note_error()
-            return False, 0
+            # 客户端断连是正常现象：计为「取消」，不是服务端错误，
+            # 已发出的 token 仍要计入 total_tokens。
+            self.server.note_cancelled()
+            self._cancelled = True
+            return False, emitted
         except Exception as e:
             if getattr(self.server, "verbose", False):
                 print(f"[activamoe] 流式生成失败: {e!r}",
@@ -788,7 +862,7 @@ class ActivaMoEServer(ThreadingHTTPServer):
                  batch_max=32, scheduler="dynamic",
                  join_window_ms=2.0,
                  session_ttl=600.0, session_limit=64,
-                 log_json=False):
+                 log_json=False, shutdown_timeout=30.0):
         super().__init__(addr, _Handler)
         from .batch import BatchEngine
         from .dynamic import DynamicBatcher
@@ -816,6 +890,9 @@ class ActivaMoEServer(ThreadingHTTPServer):
         self.started = time.time()
         self.n_requests = 0
         self.n_errors = 0
+        self.n_cancelled = 0
+        self.draining = False
+        self.shutdown_timeout = float(shutdown_timeout)
         # 之前响应 id 取自 ``n_requests`` 的当前值，并发下 24 个请求只
         # 有 12 个不同 id；计数也是无锁的 += 。统一收进 counter_lock。
         self.counter_lock = threading.Lock()
@@ -868,12 +945,35 @@ class ActivaMoEServer(ThreadingHTTPServer):
         with self.counter_lock:
             self.in_flight = max(0, self.in_flight - 1)
 
+    def note_cancelled(self):
+        with self.counter_lock:
+            self.n_cancelled += 1
+
     def counters(self):
         with self.counter_lock:
             return self.n_requests, self.n_errors
 
+    def drain(self, timeout=None):
+        """SIGTERM 排空：先停止接新请求，等在途请求跑完再关服务。
+
+        daemon_threads=True 会让进程退出时直接杀掉在途线程；排空期间
+        /ready 返回 503（编排层摘流量）、新业务请求返回 503，已在途的
+        生成可以正常完成。超时后不再死等，避免卡住容器停机流程。
+        """
+        self.draining = True
+        limit = self.shutdown_timeout if timeout is None else float(timeout)
+        deadline = time.monotonic() + max(0.0, limit)
+        while time.monotonic() < deadline:
+            with self.counter_lock:
+                left = self.in_flight
+            if left <= 0:
+                break
+            time.sleep(0.05)
+
     def ready(self):
         """单进程：模型已加载即 ready；调度器停止则明确不可承接流量。"""
+        if self.draining:
+            return False
         db = getattr(self, "dynamic_batch", None)
         if db is not None and hasattr(db, "_stop") and db._stop:
             return False
@@ -884,6 +984,8 @@ class ActivaMoEServer(ThreadingHTTPServer):
         reqs, errors = self.counters()
         with self.counter_lock:
             inflight, peak = self.in_flight, self.in_flight_peak
+            cancelled = self.n_cancelled
+            draining = self.draining
         with self.metrics_lock:
             lat = list(self.latencies)
             total_tokens = self.total_tokens
@@ -899,13 +1001,16 @@ class ActivaMoEServer(ThreadingHTTPServer):
                 pass
         return {
             "ready": int(self.ready()),
+            "draining": int(draining),
+            "cancelled_total": cancelled,
             "requests_total": reqs,
             "errors_total": errors,
             "tokens_total": total_tokens,
             "uptime_seconds": round(time.time() - self.started, 3),
             "requests_in_flight": inflight,
             "requests_in_flight_peak": peak,
-            "workers_total": 1, "workers_alive": 1 if self.ready() else 0,
+            "workers_total": 1,
+            "workers_alive": 1 if self.model is not None else 0,
             "scheduler_tasks_waiting": max(0, waiting),
             "latency_ms": {
                 "count": len(lat),
@@ -925,6 +1030,7 @@ class ActivaMoEServer(ThreadingHTTPServer):
         （``serve(blocking=False)``）用法会留下线程与在途任务。stop()
         会唤醒等待攒批结果的请求，让它们降级到逐请求路径。
         """
+        self.drain()
         db = getattr(self, "dynamic_batch", None)
         if db is not None and hasattr(db, "stop"):
             try:
@@ -948,7 +1054,8 @@ def serve(model: ActivaMoE, host="127.0.0.1", port=8080,
           rate_limit=0, max_concurrency=0,
           dynamic_batch=True, batch_window_ms=4.0, batch_max=32,
           scheduler="dynamic", join_window_ms=2.0,
-          session_ttl=600.0, session_limit=64, log_json=False):
+          session_ttl=600.0, session_limit=64, log_json=False,
+          shutdown_timeout=30.0):
     srv = ActivaMoEServer((host, port), model, verbose=verbose,
                           api_key=api_key, rate_limit=rate_limit,
                           max_concurrency=max_concurrency,
@@ -958,7 +1065,8 @@ def serve(model: ActivaMoE, host="127.0.0.1", port=8080,
                           join_window_ms=join_window_ms,
                           session_ttl=session_ttl,
                           session_limit=session_limit,
-                          log_json=log_json)
+                          log_json=log_json,
+                          shutdown_timeout=shutdown_timeout)
 
     def _stop(signum, frame):
         threading.Thread(target=srv.shutdown, daemon=True).start()
