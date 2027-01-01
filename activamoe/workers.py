@@ -569,11 +569,13 @@ class _ProxyHandler(BaseHTTPRequestHandler):
                     c, r = self._worker_call(i, "GET", "/v1/health")
                     h = json.loads(r.read()); c.close()
                     ws.append({"idx": i, "alive": True,
+                               "pid": w.proc.pid,
                                "backend": h.get("backend"),
                                "scheduler": h.get("scheduler"),
                                "sessions": h.get("sessions", {})})
                 except Exception as e:
-                    ws.append({"idx": i, "alive": False, "error": str(e)})
+                    ws.append({"idx": i, "alive": False,
+                               "pid": w.proc.pid, "error": str(e)})
             alive = snap["workers_alive"]
             self._json({"status": "ok" if alive else "degraded",
                         "mode": "worker-pool",

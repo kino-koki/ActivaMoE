@@ -206,8 +206,10 @@ master/worker 重启即丢。
 响应始终带 `Content-Length` 正常返回。`serve_pool(blocking=False)` 的
 `shutdown()` 会级联停掉 worker。
 
-master 的粘性绑定表按最后访问时间惰性回收（比 worker TTL 多留 1s
-余量），worker 返回 404 或 `DELETE` 成功时同步解绑，所以
+`/v1/health` 的 `worker_health[]` 带每个 worker 的 `pid`，便于运维
+与故障注入精确定位进程。master 的粘性绑定表按最后访问时间惰性回收
+（比 worker TTL 多留 1s 余量），worker 返回 404 或 `DELETE` 成功时
+同步解绑，所以
 `/v1/metrics` 的 `sid_bindings` 不会在会话过期后一直挂着；容量上限
 不再一刀切删掉活跃绑定。由 `tests/test_pool_bindings.py` 守护。
 池契约其它部分由 `tests/test_worker_pool.py` 与

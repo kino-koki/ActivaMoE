@@ -234,19 +234,20 @@ class TestWorkerPool(_ProbeMixin, unittest.TestCase):
 
     def test_zz_all_workers_dead_makes_ready_503(self):
         """核心生产缺陷：僵尸服务必须被 readiness 探针摘掉流量。"""
-        # 找出本池的 worker 进程（父进程为 master 的 serve 子进程）
-        out = subprocess.check_output(
-            ["ps", "-eo", "pid,ppid,args"], text=True)
-        master = str(self.proc.pid)
-        wpids = []
-        for line in out.splitlines()[1:]:
-            parts = line.strip().split(None, 2)
-            if len(parts) == 3 and parts[1] == master and \
-                    "activamoe.cli serve" in parts[2]:
-                wpids.append(int(parts[0]))
-        self.assertGreaterEqual(len(wpids), 1, out)
+        # 用 /v1/health 的 worker_health[].pid 精确定位 worker。
+        # 以前靠 `ps -eo pid,ppid,args` 过滤命令行，CI runner 上 ps 的
+        # COMMAND 列会被截断，导致一个 worker 都找不到（两个矩阵腿同时
+        # 红，而本地全绿）。健康端点直接暴露 pid 也便于生产排查。
+        code, _, hb = _req("GET", self.base + "/v1/health")
+        self.assertEqual(code, 200, hb)
+        winfo = json.loads(hb)["worker_health"]
+        wpids = [w["pid"] for w in winfo if w.get("pid")]
+        self.assertGreaterEqual(len(wpids), 1, winfo)
         for p in wpids:
-            os.kill(p, 9)
+            try:
+                os.kill(p, 9)
+            except ProcessLookupError:
+                pass
         time.sleep(1.0)
         code, _, body = _req("GET", self.base + "/ready")
         self.assertEqual(code, 503, body)
