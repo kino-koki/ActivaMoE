@@ -48,7 +48,7 @@ python -m activamoe.cli selftest --model ./served_model   # 48 项真 HTTP 端�
 跑完整链路：标准测试 → 三后端校验 → 48 项自检 → 构建 wheel →
 **脱离源码树安装 wheel 再跑一遍 verify**。所以「装得上、起得来、
 逐 token 一致」是持续被守护的，不靠发版前手工记得跑。
-CI 会排除 `.weights/`（700+ MiB 的离线评测缓存），不下载大模型权重。
+CI 不需要 `.weights/`（700+ MiB 的离线评测缓存），也不下载大模型权重。
 
 ## 2. 把真实权重转成可部署目录
 

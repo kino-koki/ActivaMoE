@@ -29,12 +29,6 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
-        with:
-          # .weights/ 是 700+ MiB 的评测缓存，只有 research/ 离线脚本用得到，
-          # CI 不需要；排除后 checkout 快一个数量级。
-          sparse-checkout: |
-            /*
-            !.weights/
 
       - uses: actions/setup-python@v5
         with:
