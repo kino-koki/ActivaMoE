@@ -115,8 +115,20 @@ jobs:
       - run: python -m pip install --upgrade pip && python -m pip install "numpy>=1.23"
       - name: 48 项 HTTP 端到端自检
         run: |
-          python -m activamoe.cli selftest --model served_model --json > selftest.json
-          python -c "import json;d=json.load(open('selftest.json'));print('selftest:',d.get('passed'),'/',d.get('total'),'all_ok=',d.get('all_ok'))"
+          python -m activamoe.cli selftest --model served_model --json > selftest.json || true
+          python - <<'PY'
+          import json, sys
+          d = json.load(open('selftest.json'))
+          bad = [c for c in d['checks'] if not c['ok']]
+          print('selftest:', d['passed'], '/', d['total'], 'all_ok=', d['all_ok'])
+          for c in bad:
+              msg = f"{c['name']} :: {c.get('detail', '')}".replace('\n', ' ')
+              print('::error::' + msg)
+              print('FAILED:', msg)
+          if bad and d.get('server_log'):
+              print('server_log tail:', str(d['server_log'])[-1200:].replace('\n', ' | '))
+          sys.exit(1 if bad else 0)
+          PY
       - name: 保留自检结果
         if: always()
         uses: actions/upload-artifact@v4
