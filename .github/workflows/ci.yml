@@ -24,10 +24,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.9", "3.12"]
-    # ubuntu-latest 上 3.9 需从工具缓存现装，环境受限时可能取不到；
-    # 3.12 是硬门禁，3.9 作为最低支持版本的尽力而为兼容性探测。
-    continue-on-error: ${{ matrix.python-version == '3.9' }}
+        include:
+          # ubuntu-latest 无 3.9 工具缓存，需现装且常被网络策略挡住；
+          # 22.04 镜像自带 3.9，可直接当正式门禁跑。
+          - python-version: "3.9"
+            os: ubuntu-22.04
+          - python-version: "3.12"
+            os: ubuntu-latest
+    runs-on: ${{ matrix.os }}
 
     steps:
       - uses: actions/checkout@v4
