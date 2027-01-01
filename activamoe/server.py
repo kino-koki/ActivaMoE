@@ -497,6 +497,8 @@ class _Handler(BaseHTTPRequestHandler):
                     bstrict = _bool_field(req, "strict")
                     bstream = _bool_field(req, "stream")
                     _bool_field(req, "split")  # 池模式用 truthy 触发拆分
+                    bstop = StopCondition.from_dict(
+                        req, self.server.model.config)
                     bseeds = req.get("seeds")
                     if bseeds is not None:
                         if (not isinstance(bseeds, list)
@@ -510,13 +512,17 @@ class _Handler(BaseHTTPRequestHandler):
                 if bstream and bstrict:
                     self._err("strict 与 stream 互斥", 400); return
                 if bstream:
+                    if not bstop.empty:
+                        self._err(
+                            "批量流式不支持停止条件，请用 /v1/generate",
+                            400); return
                     _, tokens = self._batch_sse(
                         prompts, bn, bsp, bseeds, self.server.model)
                     return
                 try:
                     br = self.server.batch_engine.batch_generate(
                         prompts, bn, bsp, bsp.seed,
-                        strict=bstrict, seeds=bseeds)
+                        strict=bstrict, seeds=bseeds, stop=bstop)
                 except ValueError as e:
                     self._err(e, 400); return
                 except Exception as e:
@@ -529,7 +535,8 @@ class _Handler(BaseHTTPRequestHandler):
                     "usage": {"prompts": len(prompts),
                               "completion_tokens": tokens},
                     "results": [{"text": x.text, "tokens": x.tokens,
-                                 "prompt": x.prompt, "stats": x.stats}
+                                 "prompt": x.prompt, "stats": x.stats,
+                                 "finish_reason": x.finish_reason}
                                 for x in br.results],
                 })
                 return

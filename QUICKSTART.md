@@ -39,7 +39,7 @@ wheel 内附 `LICENSE` 全文与 `METADATA` 许可证声明（MITNC-1.0，
 
 ```bash
 activamoe --version                          # 版本号 + 许可证标识
-python -m pytest -q tests                    # 146 项标准回归（或 python -m unittest discover -s tests）
+python -m pytest -q tests                    # 168 项标准回归（或 python -m unittest discover -s tests）
 python -m activamoe.cli verify --model ./served_model
 python -m activamoe.cli selftest --model ./served_model   # 48 项真 HTTP 端到端自检
 ```
@@ -136,7 +136,15 @@ curl -s -X POST http://127.0.0.1:8080/v1/generate \
 - 带停止条件的请求会绕过透明自动攒批与连续批处理，避免条件被静默忽略；
   会话路径也支持，EOS 会推进 KV 但不进入文本，下一轮不会重复停在同一
   token 上。
-- 批量接口 `/v1/batch_generate` 暂不支持停止条件（保持原行为）。
+- 批量接口 `/v1/batch_generate` 的停止条件走 `strict=true` 逐请求路径
+  （`B=1` 会自动走该路径），结果里每条 `results[i]` 带 `finish_reason`，
+  `usage.completion_tokens` 按实际生成数计；strict 路径的 GEMM 统计也按
+  实际 token 数记账。批量前向所有请求同步推进 decode，无法逐请求提前
+  收尾，所以**非 strict 且 B>1 时带停止条件明确返回 400**（以前静默
+  忽略，`eos_token_id` 传了等于没传）；批量流式同样明确 400。
+  `--workers` 池的 `split=true` 会自动给子请求启用 strict 并如实标记
+  `batch.strict`，显式 `strict=false` 会 400。由 `tests/test_batch_stops.py`
+  守护。
 
 ## 5. 起 HTTP 服务
 

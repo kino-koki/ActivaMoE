@@ -556,10 +556,19 @@ class _ProxyHandler(BaseHTTPRequestHandler):
                           for i in range(W)]
                 chunks = [c for c in chunks if c]
                 tasks = []
+                # 停止条件在批量前向上不支持，拆出的子请求必须走 strict
+                # 逐请求路径，否则 worker 会 400、master 误报 502。
+                has_stop = any(req.get(k) is not None for k in
+                               ("eos_token_id", "eos_token_ids", "stop"))
+                if has_stop and req.get("strict") is False:
+                    self._err("带停止条件的拆分 batch 需 strict=true",
+                              400); return
                 for j, chunk in enumerate(chunks):
                     sub = dict(req)
                     sub["prompts"] = chunk
                     sub.pop("split", None)
+                    if has_stop:
+                        sub["strict"] = True
                     tasks.append((j % W, json.dumps(
                         sub, ensure_ascii=False).encode()))
                 t_split = time.perf_counter()
@@ -587,7 +596,7 @@ class _ProxyHandler(BaseHTTPRequestHandler):
                         agg[k] = agg.get(k, 0) + int(b.get(k, 0))
                 agg.update({
                     "batch_size": len(allp), "split": True,
-                    "workers_used": len(tasks), "strict": False,
+                    "workers_used": len(tasks), "strict": bool(has_stop),
                     "expert_gemms": se, "naive_gemms": sn,
                     "gemm_saved_pct": round(100 * (1 - se / max(sn, 1)), 2),
                     # wall_ms 报端到端（含转发与合并），不要只报子任务最大值

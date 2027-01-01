@@ -94,6 +94,15 @@ jobs:
           code=$(curl -s -o /tmp/put.json -w '%{http_code}' -X PUT http://127.0.0.1:18080/v1/generate)
           if [ "$code" != 501 ]; then echo "未知方法应返回 501，实际 $code"; cat /tmp/put.json; exit 1; fi
           python -c "import json;d=json.load(open('/tmp/put.json'));assert d['error']['code']==501,d"
+          code=$(curl -s -o /tmp/bstop.json -w '%{http_code}' \
+            -X POST http://127.0.0.1:18080/v1/batch_generate \
+            -H 'Content-Type: application/json' \
+            -d '{"prompts":["ROMEO: ","JULIET: "],"eos_token_id":1}')
+          if [ "$code" != 400 ]; then echo "批量前向带停止条件应返回 400，实际 $code"; cat /tmp/bstop.json; exit 1; fi
+          curl -sf -X POST http://127.0.0.1:18080/v1/batch_generate \
+            -H 'Content-Type: application/json' \
+            -d '{"prompts":["ROMEO: "],"eos_token_id":1,"strict":true}' > /tmp/bok.json
+          python -c "import json;d=json.load(open('/tmp/bok.json'));r=d['results'][0];assert r['text']=='the' and r['finish_reason']=='stop',d;print('batch stop ok:',r['text'])"
           curl -sf -X POST http://127.0.0.1:18080/v1/generate \
             -H 'Content-Type: application/json' \
             -d '{"prompt":"ROMEO: ","max_new_tokens":16,"eos_token_id":1}' > /tmp/stop.json

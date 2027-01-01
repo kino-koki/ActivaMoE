@@ -26,6 +26,7 @@ import numpy as np
 
 from .runtime import Generation, _gelu, _ln
 from .sampling import SamplingParams, sample
+from .stops import StopCondition
 
 
 @dataclass
@@ -124,13 +125,17 @@ class BatchEngine:
                        sampling: SamplingParams | None = None,
                        seed: int = 0, strict: bool = False,
                        seeds: list | None = None,
-                       on_step=None) -> BatchResult:
+                       on_step=None,
+                       stop: StopCondition | None = None) -> BatchResult:
         """``on_step(step, nxts)`` 在每个 decode 步采样后调用，
         供 SSE 流式推送；不影响数值路径。"""
         """``seeds`` 给定时，每个请求用 ``default_rng(seeds[i])`` 独立采样，
         与逐请求 ``generate(..., sampling=sp)`` 等价；不给则共享一条
         随机流（旧行为，保留兼容）。"""
         """批量生成。``strict=True`` 时逐个调用原 ``generate``，保证等价。"""
+        """``stop`` 只在 strict（或 B==1 自动 strict）路径生效：批量前向
+        让所有请求同步推进 decode，无法逐请求提前收尾。非 strict 路径
+        明确报错，绝不静默忽略客户端的停止条件。"""
         m, c, D = self.m, self.m.config, self.m.dense
         self._seeds_given = seeds is not None
         if not isinstance(prompts, list) or not prompts:
@@ -168,8 +173,13 @@ class BatchEngine:
                 checked.append(v)
             seeds = checked
         sp = sampling or SamplingParams(seed=int(seed))
+        goes_strict = strict or B == 1
+        if stop is not None and not stop.empty and not goes_strict:
+            raise ValueError(
+                "批量前向不支持停止条件（eos_token_id / stop），"
+                "请改用 strict=true 或 /v1/generate")
 
-        if strict or B == 1:
+        if goes_strict:
             self.reset()
             t0 = time.perf_counter()
             if seeds is not None:
@@ -178,12 +188,15 @@ class BatchEngine:
                     spi = SamplingParams(**{**sp.__dict__,
                                             "seed": int(seeds[i])})
                     rs.append(m.generate(p, max_new_tokens=n,
-                                         sampling=spi))
+                                         sampling=spi, stop=stop))
             else:
-                rs = [m.generate(p, max_new_tokens=n, sampling=sp)
+                rs = [m.generate(p, max_new_tokens=n, sampling=sp,
+                                 stop=stop)
                       for p in prompts]
-            self.stats["strict_steps"] += B * (n + 1)
-            self.stats["naive_gemms"] = B * c.k * c.L * (n + 1)
+            # 命中停止条件时按实际 token 数记账，不再一律按 n+1 估算
+            actual = sum(len(g.tokens) + 1 for g in rs)
+            self.stats["strict_steps"] += actual
+            self.stats["naive_gemms"] = c.k * c.L * actual
             self.stats["expert_gemms"] = self.stats["naive_gemms"]
             self.stats["wall_ms"] = round(
                 (time.perf_counter() - t0) * 1000, 2)
