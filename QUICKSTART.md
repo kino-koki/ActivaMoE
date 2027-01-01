@@ -46,10 +46,14 @@ python -m activamoe.cli selftest --model ./served_model   # 48 项真 HTTP 端�
 
 `.github/workflows/ci.yml` 在每次 push / PR 上对 Python 3.9 与 3.12
 跑硬门禁：标准测试 → 三后端校验 → 真 HTTP 冒烟 → 构建 wheel →
-**脱离源码树安装 wheel 再跑一遍 verify**。48 项 HTTP 自检单独作为
-非阻塞作业运行（其中并发/限流/墙钟判据在共享 runner 上会随负载漂移），
-结果每次上报并保留 JSON 产物。所以「装得上、起得来、逐 token 一致」
+**脱离源码树安装 wheel 再跑一遍 verify**；另一个作业跑完整的
+48 项 HTTP 自检并保留 JSON 产物。所以「装得上、起得来、逐 token 一致」
 是持续被守护的，不靠发版前手工记得跑；也不下载大模型权重。
+Python 3.9 在 ubuntu-latest 上需现装工具缓存，作为最低支持版本的
+尽力而为探测，不作为阻塞条件。
+
+跑本地自检需要 `requests`（`pip install -e ".[dev]"` 或
+`pip install requests`）；运行时引擎本身仍只依赖 numpy。
 
 ## 2. 把真实权重转成可部署目录
 

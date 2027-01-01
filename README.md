@@ -30,7 +30,7 @@
 > 许可证；`tests/` 提供 20 项标准回归测试（含 HTTP 参数契约：非法输入
 > 一律 400 而非静默钳制或 500），`.github/workflows/ci.yml` 在
 > Python 3.9 / 3.12 上守护「三后端逐 token 一致、真 HTTP 冒烟、
-> wheel 脱离源码树可安装可运行」，并单独运行 48 项 HTTP 自检；
+> wheel 脱离源码树可安装可运行」，并有独立作业跑 48 项 HTTP 自检；
 > wheel 随包分发 `LICENSE` 全文，
 > 版本与许可证统一由 `activamoe/version.py` 给出。这些是**可用性护栏**，
 > 不改变上面「无 GPU 实测、无真实大模型权重、非生产引擎」的定性。

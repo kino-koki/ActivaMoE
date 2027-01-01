@@ -44,6 +44,7 @@ Provides-Extra: convert
 Requires-Dist: safetensors>=0.4; extra == "convert"
 Provides-Extra: dev
 Requires-Dist: pytest; extra == "dev"
+Requires-Dist: requests>=2.28; extra == "dev"
 License: {LICENSE_NAME}
 License-File: LICENSE
 

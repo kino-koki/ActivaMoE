@@ -1,8 +1,8 @@
 name: CI
 
 # 守住「装得上、起得来、逐 token 一致」三条对外承诺。
-# 硬门禁只放确定性检查；48 项 HTTP 自检里有并发/限流/时序敏感的用例，
-# 在共享 runner 上会随机器负载漂移，单独作为非阻塞作业运行并保留结果。
+# verify 覆盖安装/测试/打包链路，e2e 用真 HTTP 跑完整 48 项自检；
+# 两者都是阻塞门禁，唯一例外是 py3.9 的最低版本兼容性探测。
 
 on:
   push:
@@ -103,22 +103,25 @@ jobs:
           activamoe verify --model "$GITHUB_WORKSPACE/served_model"
 
   e2e:
-    # 48 项端到端自检含并发、限流与 wall-clock 判据，共享 runner 上会波动；
-    # 结果每次照常上报（含 JSON 产物），但不阻塞合入。
+    # 48 项自检用 requests 真发 HTTP，必须装该依赖；此前漏装导致作业
+    # 一直因 ImportError 失败，曾被误判为 runner 波动而降级为非阻塞。
     runs-on: ubuntu-latest
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: python -m pip install --upgrade pip && python -m pip install "numpy>=1.23"
+      - run: python -m pip install --upgrade pip && python -m pip install "numpy>=1.23" "requests>=2.28"
       - name: 48 项 HTTP 端到端自检
         run: |
           python -m activamoe.cli selftest --model served_model --json > selftest.json || true
           python - <<'PY'
           import json, sys
-          d = json.load(open('selftest.json'))
+          try:
+              d = json.load(open('selftest.json'))
+          except Exception as e:
+              print('::error::自检未产出有效 JSON:', e)
+              sys.exit(1)
           bad = [c for c in d['checks'] if not c['ok']]
           print('selftest:', d['passed'], '/', d['total'], 'all_ok=', d['all_ok'])
           for c in bad:
