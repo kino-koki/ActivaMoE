@@ -27,8 +27,10 @@
 > **[DEPLOYMENT.md](DEPLOYMENT.md)**。
 
 > **工程化状态（0.1α 收口后）**：`--version`、`/v1/health` 上报版本与
-> 许可证；`tests/` 提供 23 项标准回归测试（含 HTTP 参数契约：非法输入
-> 一律 400 而非静默钳制或 500），`.github/workflows/ci.yml` 在
+> 许可证；生成支持 `eos_token_id` 与文本 `stop`（`finish_reason` 会如实
+> 返回 `stop` 而非恒为 `length`）；`tests/` 提供 42 项标准回归测试
+> （含 HTTP 参数契约：非法输入一律 400 而非静默钳制或 500），
+> `.github/workflows/ci.yml` 在
 > Python 3.9 / 3.12 上守护「三后端逐 token 一致、真 HTTP 冒烟、
 > wheel 脱离源码树可安装可运行」，并有独立作业跑 48 项 HTTP 自检；
 > wheel 随包分发 `LICENSE` 全文，

@@ -17,6 +17,7 @@ import sys
 from .runtime import ActivaMoE
 from .converter import convert, verify
 from .server import serve
+from .stops import StopCondition
 from .version import VERSION, DISPLAY_VERSION, LICENSE_ID
 
 
@@ -48,9 +49,14 @@ def cmd_info(a):
 def cmd_generate(a):
     m = _model(a)
     try:
+        stop = StopCondition.from_cli(
+            getattr(a, "eos_token_id", ()) or (),
+            getattr(a, "stop", ()) or ())
         if a.stream:
+            if stop.stop_strings:
+                raise ValueError("流式不支持 --stop，请用 --eos-token-id")
             it, done = m.stream_generate(a.prompt, a.max_new_tokens,
-                                         a.temperature, a.seed)
+                                         a.temperature, a.seed, stop=stop)
             for ch in it:
                 sys.stdout.write(ch.piece)
                 sys.stdout.flush()
@@ -58,11 +64,13 @@ def cmd_generate(a):
             if a.stats:
                 print(json.dumps(done(), ensure_ascii=False, indent=2))
         else:
-            g = m.generate(a.prompt, a.max_new_tokens, a.temperature, a.seed)
+            g = m.generate(a.prompt, a.max_new_tokens, a.temperature,
+                           a.seed, stop=stop)
             if getattr(a, "json", False):
                 print(json.dumps({"version": VERSION, "text": g.text,
                                   "tokens": g.tokens, "prompt": g.prompt,
-                                  "stats": g.stats},
+                                  "stats": g.stats,
+                                  "finish_reason": g.finish_reason},
                                  ensure_ascii=False))
             else:
                 print(g.text, end="" if a.raw else "\n")
@@ -252,6 +260,10 @@ def build_parser():
     g.add_argument("--stats", action="store_true", help="打印运行统计")
     g.add_argument("--json", action="store_true",
                    help="单行 JSON 输出（text/tokens/prompt/stats），便于脚本调用")
+    g.add_argument("--stop", action="append", default=[],
+                   help="命中该文本即停止（可重复，非流式精确生效）")
+    g.add_argument("--eos-token-id", action="append", type=int, default=[],
+                   help="命中该 token id 即停止且不输出它（可重复，流式亦生效）")
     g.set_defaults(fn=cmd_generate)
 
     bs = sub.add_parser(

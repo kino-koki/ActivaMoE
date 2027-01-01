@@ -39,7 +39,7 @@ wheel 内附 `LICENSE` 全文与 `METADATA` 许可证声明（MITNC-1.0，
 
 ```bash
 activamoe --version                          # 版本号 + 许可证标识
-python -m pytest -q tests                    # 23 项标准回归（或 python -m unittest discover -s tests）
+python -m pytest -q tests                    # 42 项标准回归（或 python -m unittest discover -s tests）
 python -m activamoe.cli verify --model ./served_model
 python -m activamoe.cli selftest --model ./served_model   # 48 项真 HTTP 端到端自检
 ```
@@ -109,6 +109,34 @@ activamoe generate --model ./served_model --prompt "ROMEO: " -n 16 --json
 
 非法参数（`-n -3`、`--temperature -1`、`--budget -1`）会明确报错退出 2，
 不再被静默钳成 0；模型目录写错会给可操作的中文提示而不是 traceback。
+
+## 4a. 停止条件（EOS / stop）
+
+默认仍然跑满 `max_new_tokens`，`finish_reason` 为 `length`；显式给停止
+条件后会提前停，返回 `finish_reason: "stop"`，OpenAI 兼容端点同样返回。
+
+```bash
+activamoe generate --model ./served_model --prompt "ROMEO: " -n 64 \
+  --eos-token-id 1 --json          # 命中该 token 即停，且不输出它
+activamoe generate --model ./served_model --prompt "ROMEO: " -n 64 \
+  --stop "," --json                # 命中文本即截断（不含停止串本身）
+
+curl -s -X POST http://127.0.0.1:8080/v1/generate \
+  -H 'Content-Type: application/json' \
+  -d '{"prompt":"ROMEO: ","max_new_tokens":64,"eos_token_id":1}'
+```
+
+- HTTP 接受 `eos_token_id` / `eos_token_ids`（整数或整数数组）与
+  `stop`（字符串或字符串数组），非法值一律 400。
+- `runtime_config.json` 可选带 `eos_token_id` 作为模型默认；请求里显式
+  传值会覆盖它，传空数组可关闭默认 EOS。
+- **文本 `stop` 只作用于非流式**：SSE 已发出的 piece 无法撤回，流式请求
+  带 `stop` 会明确返回 400，请用 `eos_token_id`（流式精确生效，
+  `[DONE]` 前的 tail 事件带 `finish_reason`）。
+- 带停止条件的请求会绕过透明自动攒批与连续批处理，避免条件被静默忽略；
+  会话路径也支持，EOS 会推进 KV 但不进入文本，下一轮不会重复停在同一
+  token 上。
+- 批量接口 `/v1/batch_generate` 暂不支持停止条件（保持原行为）。
 
 ## 5. 起 HTTP 服务
 

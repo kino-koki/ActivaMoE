@@ -38,6 +38,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from .runtime import ActivaMoE
 from .sampling import SamplingParams
+from .stops import StopCondition
 
 GENERATE_PATHS = ("/v1/generate", "/v1/completions",
                   "/v1/chat/completions", "/v1/batch_generate")
@@ -316,14 +317,16 @@ class _Handler(BaseHTTPRequestHandler):
                "usage": {"prompt_chars": len(prompt),
                          "completion_tokens": len(g2.tokens)},
                "stats": g2.stats}
+        reason = getattr(g2, "finish_reason", "length")
         if p == "/v1/chat/completions":
             out["choices"] = [{"index": 0,
                                "message": {"role": "assistant",
                                            "content": g2.text},
-                               "finish_reason": "length"}]
+                               "finish_reason": reason}]
         else:
             out["choices"] = [{"text": g2.text, "index": 0,
-                               "finish_reason": "length"}]
+                               "finish_reason": reason}]
+        out["finish_reason"] = reason
         if p == "/v1/generate":
             out.update({"text": g2.text, "tokens": g2.tokens})
             if sid:
@@ -439,9 +442,15 @@ class _Handler(BaseHTTPRequestHandler):
                 seed = _int_field(req, "seed", 0, 0, MAX_SEED)
                 sp = SamplingParams.from_dict(req, strict=True)
                 sp.seed = seed
+                stop_cond = StopCondition.from_dict(
+                    req, self.server.model.config)
             except (TypeError, ValueError) as e:
                 self._err(f"参数非法: {e}", 400); return
             stream = bool(req.get("stream", False))
+            if stream and stop_cond.stop_strings:
+                # SSE 已发出的 piece 无法撤回，文本 stop 只在非流式精确生效
+                self._err("流式不支持 stop 字符串，请用 eos_token_id", 400)
+                return
             sid = req.get("session_id")
             if sid is not None and not isinstance(sid, str):
                 self._err("session_id 必须是字符串", 400); return
@@ -454,9 +463,10 @@ class _Handler(BaseHTTPRequestHandler):
                     self._err(e, 404); return
 
             # ---- 透明自动攒批：仅无状态 / 非流式 / 非会话 / 非 strict ----
+            # 带停止条件的请求必须走逐请求路径，否则攒批器会静默忽略它
             db = self.server.dynamic_batch
             if (db is not None and not stream and not sid
-                    and not req.get("strict")):
+                    and not req.get("strict") and stop_cond.empty):
                 try:
                     g2 = db.submit(prompt, n, sp, seed)
                 except Exception:
@@ -468,12 +478,13 @@ class _Handler(BaseHTTPRequestHandler):
                     return
 
             if stream:
-                ok = self._stream(m, prompt, n, sp, seed, sid)
+                ok = self._stream(m, prompt, n, sp, seed, sid, stop_cond)
             else:
                 try:
-                    g2 = (m.session_generate(sid, prompt, n, sp) if sid
+                    g2 = (m.session_generate(sid, prompt, n, sp,
+                                             stop=stop_cond) if sid
                           else m.generate(prompt, max_new_tokens=n,
-                                          sampling=sp))
+                                          sampling=sp, stop=stop_cond))
                 except Exception as e:
                     self._err(f"生成失败: {e}", 500); return
                 tokens = len(g2.tokens)
@@ -483,7 +494,7 @@ class _Handler(BaseHTTPRequestHandler):
             self._record(ok, (time.perf_counter() - t0) * 1000, tokens)
             self._release()
 
-    def _stream(self, m, prompt, n, sp, seed, sid):
+    def _stream(self, m, prompt, n, sp, seed, sid, stop=None):
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream; charset=utf-8")
         self.send_header("Cache-Control", "no-cache")
@@ -493,13 +504,17 @@ class _Handler(BaseHTTPRequestHandler):
         self._cors()
         self.end_headers()
         try:
-            it, done = (m.session_stream(sid, prompt, n, sp) if sid
-                        else m.stream_generate(prompt, n, sampling=sp))
+            it, done = (m.session_stream(sid, prompt, n, sp, stop=stop)
+                        if sid else m.stream_generate(
+                            prompt, n, sampling=sp, stop=stop))
             for ch in it:
                 payload = json.dumps(ch.to_dict(), ensure_ascii=False)
                 self.wfile.write(f"data: {payload}\n\n".encode("utf-8"))
                 self.wfile.flush()
-            tail = json.dumps({"done": True, "stats": done()},
+            stats = done()
+            tail = json.dumps({"done": True, "stats": stats,
+                               "finish_reason": stats.get("finish_reason",
+                                                          "length")},
                               ensure_ascii=False)
             self.wfile.write(f"data: {tail}\n\n".encode("utf-8"))
             self.wfile.write(b"data: [DONE]\n\n")

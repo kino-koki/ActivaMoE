@@ -20,7 +20,7 @@ from .version import (VERSION, DISPLAY_VERSION, LICENSE_ID,
 
 NAME = "activamoe"
 HERE = os.path.dirname(os.path.abspath(__file__))
-MODULES = ["version.py", "__init__.py", "runtime.py", "converter.py", "server.py",
+MODULES = ["version.py", "stops.py", "__init__.py", "runtime.py", "converter.py", "server.py",
            "cli.py", "e2e.py", "build_wheel.py", "memory_probe.py",
            "test_product.py", "sampling.py", "bench.py",
            "workers.py", "e2e_pool.py", "quant.py", "batch.py",

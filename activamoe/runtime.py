@@ -27,6 +27,7 @@ from dataclasses import dataclass, field
 from typing import Iterator
 
 from .sampling import SamplingParams, sample
+from .stops import StopCondition, _parse_eos as _parse_eos_ids
 from .version import (VERSION as PKG_VERSION, DISPLAY_VERSION,
                       LICENSE_ID)
 
@@ -56,6 +57,7 @@ class ModelConfig:
     max_position_embeddings: int
     chars: list
     model_type: str = "tiny_moe_lm"
+    eos_token_id: tuple = ()       # 可选：runtime_config.json 的默认停止 token
 
     @property
     def d(self): return self.hidden_size
@@ -98,6 +100,8 @@ class ModelConfig:
                 g("max_position_embeddings", "block")),
             chars=list(chars),
             model_type=str(g("model_type", default="tiny_moe_lm")),
+            eos_token_id=_parse_eos_ids(
+                g("eos_token_id", "eos_token_ids")),
         )
 
     def to_dict(self):
@@ -111,6 +115,8 @@ class ModelConfig:
             "num_experts_per_tok": self.num_experts_per_tok,
             "max_position_embeddings": self.max_position_embeddings,
             "chars": self.chars,
+            **({"eos_token_id": list(self.eos_token_id)}
+               if self.eos_token_id else {}),
         }
 
 
@@ -439,10 +445,12 @@ class Generation:
     tokens: list
     prompt: str
     stats: dict = field(default_factory=dict)
+    finish_reason: str = "length"
 
     def to_dict(self):
         return {"text": self.text, "tokens": self.tokens,
-                "prompt": self.prompt, "stats": self.stats}
+                "prompt": self.prompt, "stats": self.stats,
+                "finish_reason": self.finish_reason}
 
 
 @dataclass
@@ -616,7 +624,8 @@ class ActivaMoE:
     def stream_generate(self, prompt: str, max_new_tokens: int = 16,
                         temperature: float = 0.0, seed: int = 0,
                         reset_stats: bool = False,
-                        sampling: SamplingParams | None = None):
+                        sampling: SamplingParams | None = None,
+                        stop: StopCondition | None = None):
         """流式生成：每个请求独立 KV / 独立读盘缓冲 / 独立统计，可真并发。
 
         返回 ``(chunk_iter, done)``，``done`` 是取本次统计的函数。
@@ -633,6 +642,8 @@ class ActivaMoE:
         if reset_stats:
             self.store.reset_stats()
             before = self._stats_before()
+        cond = stop or StopCondition()
+        finish = {"finish_reason": "length"}
 
         def provider(l, e):
             ep = self.store.get(l, e, token_local, buf)
@@ -649,27 +660,46 @@ class ActivaMoE:
             recent = []
             for i in range(max_new_tokens):
                 nxt = sample(lg, sp, rng, recent)
+                # EOS 不进入输出；无状态链路的 KV 随请求销毁，无需推进
+                if cond.hit_eos(nxt):
+                    finish["finish_reason"] = "stop"
+                    finish["eos_token_id"] = int(nxt)
+                    return
                 recent.append(nxt)
                 yield StreamChunk(token=nxt, piece=c.chars[nxt], index=i)
                 pos = (len(ids) + i) % c.max_position_embeddings
                 x_t = self.dense["tok_emb"][nxt] + self.dense["pos_emb"][pos]
                 token_local.clear()
                 lg = self._step(x_t, pos, kv, provider, [])
-        return _iter(), lambda: self._stats_delta(before, acts_this)
+
+        def done():
+            st = self._stats_delta(before, acts_this)
+            st.update(finish)
+            return st
+        return _iter(), done
 
     def generate(self, prompt: str, max_new_tokens: int = 16,
                  temperature: float = 0.0, seed: int = 0,
-                 sampling: SamplingParams | None = None) -> Generation:
+                 sampling: SamplingParams | None = None,
+                 stop: StopCondition | None = None) -> Generation:
         t0 = time.perf_counter()
         it, done = self.stream_generate(prompt, max_new_tokens,
                                         temperature, seed,
-                                        sampling=sampling)
-        toks = [c.token for c in it]
+                                        sampling=sampling, stop=stop)
+        chunks = list(it)
+        toks = [c.token for c in chunks]
+        pieces = [c.piece for c in chunks]
         st = done()
+        text = self.decode(toks)
+        reason = st.pop("finish_reason", "length")
+        if stop is not None and stop.stop_strings:
+            text, toks, reason, matched = stop.apply(text, toks, pieces)
+            if matched is not None:
+                st["matched_stop"] = matched
         st["wall_ms"] = round((time.perf_counter() - t0) * 1000, 2)
         st["tokens"] = len(toks)
-        return Generation(text=self.decode(toks), tokens=toks,
-                          prompt=prompt, stats=st)
+        return Generation(text=text, tokens=toks, prompt=prompt,
+                          stats=st, finish_reason=reason)
 
     # ---------------- 有状态会话 ----------------
     def create_session(self, seed: int = 0, session_id: str | None = None) -> str:
@@ -719,7 +749,8 @@ class ActivaMoE:
 
     def session_stream(self, sid: str, text: str,
                        max_new_tokens: int = 16,
-                       sampling: SamplingParams | None = None):
+                       sampling: SamplingParams | None = None,
+                       stop: StopCondition | None = None):
         """会话内生成：复用 KV，把 text 与生成出的 token 都推进状态。
 
         与「把历史拼成一个 prompt 一次性生成」逐 token 等价——
@@ -730,6 +761,8 @@ class ActivaMoE:
         c, D = self.config, self.dense
         before = self._stats_before()
         acts_this = set()
+        cond = stop or StopCondition()
+        finish = {"finish_reason": "length"}
 
         def _iter():
             with sess["lock"]:
@@ -756,28 +789,53 @@ class ActivaMoE:
 
                 for i in range(max_new_tokens):
                     nxt = sample(sess["lg"], sp, sess["rng"], sess["recent"])
+                    pos = sess["pos"] % c.max_position_embeddings
+                    x_t = D["tok_emb"][nxt] + D["pos_emb"][pos]
+                    # EOS 不 yield，但仍推进 KV：否则下一轮会从同一组
+                    # logits 再次采样到 EOS，会话状态与逐 token 等价性都坏掉
+                    if cond.hit_eos(nxt):
+                        sess["pos"] += 1
+                        token_local.clear()
+                        sess["lg"] = self._step(x_t, pos, kv, provider, [])
+                        finish["finish_reason"] = "stop"
+                        finish["eos_token_id"] = int(nxt)
+                        break
                     sess["recent"].append(nxt)
                     # 长期会话不能让历史列表无限增长
                     if len(sess["recent"]) > 4096:
                         del sess["recent"][:-4096]
                     yield StreamChunk(token=nxt, piece=c.chars[nxt],
                                       index=i)
-                    pos = sess["pos"] % c.max_position_embeddings
-                    x_t = D["tok_emb"][nxt] + D["pos_emb"][pos]
                     sess["pos"] += 1
                     token_local.clear()
                     sess["lg"] = self._step(x_t, pos, kv, provider, [])
                 sess["calls"] += 1
                 sess["last_used"] = time.time()
-        return _iter(), lambda: self._stats_delta(before, acts_this)
+
+        def done():
+            st = self._stats_delta(before, acts_this)
+            st.update(finish)
+            return st
+        return _iter(), done
 
     def session_generate(self, sid: str, text: str,
                          max_new_tokens: int = 16,
-                         sampling: SamplingParams | None = None) -> Generation:
+                         sampling: SamplingParams | None = None,
+                         stop: StopCondition | None = None) -> Generation:
         t0 = time.perf_counter()
-        it, done = self.session_stream(sid, text, max_new_tokens, sampling)
-        toks = [c.token for c in it]
+        it, done = self.session_stream(sid, text, max_new_tokens,
+                                       sampling, stop=stop)
+        chunks = list(it)
+        toks = [c.token for c in chunks]
+        pieces = [c.piece for c in chunks]
         st = done()
+        text_out = self.decode(toks)
+        reason = st.pop("finish_reason", "length")
+        if stop is not None and stop.stop_strings:
+            text_out, toks, reason, matched = stop.apply(
+                text_out, toks, pieces)
+            if matched is not None:
+                st["matched_stop"] = matched
         st["wall_ms"] = round((time.perf_counter() - t0) * 1000, 2)
         st["tokens"] = len(toks)
         st["session_id"] = sid
@@ -786,8 +844,8 @@ class ActivaMoE:
         st["window_truncated"] = bool(
             sess["pos"] > self.config.max_position_embeddings)
         st["kv_entries"] = len(sess["kv"][0]["K"])
-        return Generation(text=self.decode(toks), tokens=toks,
-                          prompt=text, stats=st)
+        return Generation(text=text_out, tokens=toks, prompt=text,
+                          stats=st, finish_reason=reason)
 
     # ---------------- 运维 ----------------
     def health(self):
@@ -829,7 +887,8 @@ class ActivaMoE:
                          "ttl_s": self.session_ttl},
             "features": ["stream", "sessions", "top_k", "top_p",
                          "repetition_penalty", "temperature",
-                         "batch_generate", "batch_stream"],
+                         "batch_generate", "batch_stream",
+                         "eos_token_id", "stop"],
             "max_batch": 64,
         }
 
