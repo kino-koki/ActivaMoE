@@ -39,7 +39,7 @@ wheel 内附 `LICENSE` 全文与 `METADATA` 许可证声明（MITNC-1.0，
 
 ```bash
 activamoe --version                          # 版本号 + 许可证标识
-python -m pytest -q tests                    # 82 项标准回归（或 python -m unittest discover -s tests）
+python -m pytest -q tests                    # 93 项标准回归（或 python -m unittest discover -s tests）
 python -m activamoe.cli verify --model ./served_model
 python -m activamoe.cli selftest --model ./served_model   # 48 项真 HTTP 端到端自检
 ```
@@ -209,6 +209,12 @@ curl -s -X POST http://127.0.0.1:8080/v1/chat/completions \
 `repetition_penalty` 1..3。`NaN` / `Infinity`、非整数小数、
 布尔型整数、非 JSON 对象的请求体都会被拒绝。`session_id` 必须是字符串。
 
+`temperature` / `top_p` / `repetition_penalty` 等数值字段只接受
+**JSON 数字**：`true` 会被 `float(True)` 当成 1.0、字符串 `"0.8"` 会被
+静默转换、`top_k: 2.7` 会被 `int()` 截成 2 —— 这些现在一律 400。
+`top_k` / `repetition_window` / `seed` 还要求是整数。
+内部/离线实验用的宽松模式（`strict=False`）仍保持历史钳制行为不变。
+
 `stream` / `strict` 只接受 JSON 布尔值（字符串 `"false"` 会返回 400，
 不会被当成 true）；chat `messages` 的 `role` / `content` 必须是字符串，
 `POST /v1/sessions` 的 `seed` 同样严格校验。请求体声明
@@ -236,7 +242,14 @@ activamoe serve --model ./served_model --session-ttl 300 --session-limit 32
 与可用别名；`vocab_size` 与 `chars` 长度不符、`chars` 重复、
 `num_experts_per_tok > num_experts`、`eos_token_id` 越界等都会给出
 可操作的中文错误（exit 2），不会等权重加载或前向时才炸，也不会打
-traceback。以上由 `tests/test_sessions_and_config.py` 守护。
+traceback。
+
+`dense.npz` 也会在加载时按 `runtime_config.json` 逐张量核对形状
+（`tok_emb`、`pos_emb`、`head`、各层 `Wq/Wk/Wv/Wo`、`router`、
+`ln1.g/ln2.g`、`ln_f.g`）：畸形权重不再到前向才炸 `matmul` /
+`IndexError`，也不会静默变成另一个词表或更少的专家数。以上由
+`tests/test_sessions_and_config.py` 与
+`tests/test_sampling_and_weights.py` 守护。
 
 `shutdown()` 会先停调度器线程再关服务，`serve(blocking=False)` 嵌入式
 用法不会留下 daemon 线程。

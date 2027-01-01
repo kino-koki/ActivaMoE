@@ -36,28 +36,41 @@ class SamplingParams:
         应变成 400，而不是悄悄改成 greedy / top_p=1.0 让用户以为模型坏了。
         ``NaN`` / ``Infinity`` 在任何模式下都不再被当成合法数字。
         """
-        def f(k, default, lo, hi):
+        def f(k, default, lo, hi, integer=False):
             raw = d.get(k, default)
+            if strict:
+                # HTTP 入口只接受 JSON 数字：bool 在 Python 里是 int 子类，
+                # float(True)=1.0 会把 temperature=true 静默变成随机采样；
+                # 字符串 "0.8" 也会被 float() 吞下；整型字段的 2.7 会被
+                # int() 截成 2。这些都与 _int_field 的严格口径不一致。
+                if isinstance(raw, bool) or \
+                        not isinstance(raw, (int, float)):
+                    raise ValueError(f"{k} 必须是数字（当前 {raw!r}）")
+                v = float(raw)
+                if not math.isfinite(v):
+                    raise ValueError(f"{k} 必须是有限数字（当前 {raw!r}）")
+                if integer and isinstance(raw, float) and raw != int(raw):
+                    raise ValueError(f"{k} 必须是整数（当前 {raw!r}）")
+                if not (lo <= v <= hi):
+                    raise ValueError(
+                        f"{k} 必须在 [{lo}, {hi}] 内（当前 {v}）")
+                return v
+            # lenient 模式（内部/离线实验）保持历史静默钳制行为
             try:
                 v = float(raw)
             except (TypeError, ValueError):
-                if strict:
-                    raise ValueError(f"{k} 必须是数字（当前 {raw!r})")
                 v = float(default)
             if not math.isfinite(v):
-                if strict:
-                    raise ValueError(f"{k} 必须是有限数字（当前 {raw!r}）")
                 v = float(default)
-            if strict and not (lo <= v <= hi):
-                raise ValueError(f"{k} 必须在 [{lo}, {hi}] 内（当前 {v}）")
             return max(lo, min(v, hi))
         return cls(
             temperature=f("temperature", 0.0, 0.0, 5.0),
-            top_k=int(f("top_k", 0, 0, 1_000_000)),
+            top_k=int(f("top_k", 0, 0, 1_000_000, integer=True)),
             top_p=f("top_p", 1.0, 0.0, 1.0),
             repetition_penalty=f("repetition_penalty", 1.0, 1.0, 3.0),
-            repetition_window=int(f("repetition_window", 32, 1, 4096)),
-            seed=int(f("seed", 0, 0, 2**31 - 1)),
+            repetition_window=int(
+                f("repetition_window", 32, 1, 4096, integer=True)),
+            seed=int(f("seed", 0, 0, 2**31 - 1, integer=True)),
         )
 
     def to_dict(self):

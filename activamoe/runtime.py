@@ -462,15 +462,33 @@ def load_dense(model_dir: str, cfg: ModelConfig):
         raise FileNotFoundError(f"缺少稠密权重 {path}")
     z = np.load(path)
     out = {k: np.asarray(z[k], dtype=np.float32) for k in z.files}
-    need = list(DENSE_KEYS)
+    # 形状由 _step 的前向结构唯一确定，启动时一次校验完，避免畸形权重
+    # 到前向才炸出 matmul 报错/IndexError，或干脆静默变成另一个模型
+    d, V, P, E = (cfg.d, cfg.vocab_size,
+                  cfg.max_position_embeddings, cfg.num_experts)
+    expected = {
+        "tok_emb": (V, d), "pos_emb": (P, d),
+        "ln_f.g": (d,), "head": (d, V),
+    }
     for l in range(cfg.L):
-        need += [f"L{l}.{n}" for n in
-                 ("Wq", "Wk", "Wv", "Wo", "router", "ln1.g", "ln2.g")]
-    missing = [k for k in need if k not in out]
+        q = f"L{l}."
+        for n in ("Wq", "Wk", "Wv", "Wo"):
+            expected[q + n] = (d, d)
+        expected[q + "router"] = (d, E)
+        expected[q + "ln1.g"] = (d,)
+        expected[q + "ln2.g"] = (d,)
+    missing = [k for k in expected if k not in out]
     if missing:
         raise ValueError(f"dense.npz 缺少张量: {missing[:6]}")
-    if out["tok_emb"].shape[0] != cfg.vocab_size:
-        raise ValueError("tok_emb 行数与 vocab_size 不符")
+    bad = [(k, out[k].shape, exp) for k, exp in expected.items()
+           if out[k].shape != exp]
+    if bad:
+        detail = ", ".join(f"{k}: {got} != 期望 {exp}"
+                           for k, got, exp in bad[:6])
+        if len(bad) > 6:
+            detail += f" ... 共 {len(bad)} 项"
+        raise ValueError(
+            f"dense.npz 张量形状与 runtime_config.json 不符: {detail}")
     return out
 
 
