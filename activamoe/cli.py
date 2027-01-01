@@ -171,11 +171,15 @@ def cmd_selftest_pool(a):
 
 def cmd_serve(a):
     n = getattr(a, "workers", 1)
+    # 生产安全：凭据优先走环境变量，避免出现在命令行 / ps / 容器 inspect
+    # / CI 日志里。显式 --api-key 仍保留兼容，但文档中推荐 env。
+    key = a.api_key or os.environ.get("ACTIVAMOE_API_KEY") or None
+    log_json = bool(getattr(a, "log_json", False))
     if n > 1:
         from .workers import serve_pool
         serve_pool(a.model, backend=a.backend, budget=a.budget,
                    workers=n, host=a.host, port=a.port,
-                   verbose=not a.quiet, api_key=a.api_key,
+                   verbose=not a.quiet, api_key=key,
                    rate_limit=a.rate_limit,
                    max_concurrency=a.max_concurrency,
                    weight_mode=a.weight_mode,
@@ -184,19 +188,20 @@ def cmd_serve(a):
                    batch_max=a.batch_max, scheduler=a.scheduler,
                    join_window_ms=a.join_window_ms,
                    session_ttl=a.session_ttl,
-                   session_limit=a.session_limit)
+                   session_limit=a.session_limit,
+                   log_json=log_json)
         return
     m = _model(a)
     try:
         serve(m, host=a.host, port=a.port, verbose=not a.quiet,
-              api_key=a.api_key, rate_limit=a.rate_limit,
+              api_key=key, rate_limit=a.rate_limit,
               max_concurrency=a.max_concurrency,
               dynamic_batch=a.dynamic_batch,
               batch_window_ms=a.batch_window_ms,
               batch_max=a.batch_max, scheduler=a.scheduler,
               join_window_ms=a.join_window_ms,
               session_ttl=a.session_ttl,
-              session_limit=a.session_limit)
+              session_limit=a.session_limit, log_json=log_json)
     finally:
         m.close()
 
@@ -353,7 +358,11 @@ def build_parser():
     s.add_argument("--host", default="127.0.0.1")
     s.add_argument("--port", type=int, default=8080)
     s.add_argument("--quiet", action="store_true")
-    s.add_argument("--api-key", help="Bearer 鉴权（health 免检）")
+    s.add_argument("--api-key",
+                   help="Bearer 鉴权（推荐改用 ACTIVAMOE_API_KEY 环境变量，"
+                        "避免凭据出现在命令行）")
+    s.add_argument("--log-json", action="store_true",
+                   help="每行一条结构化 JSON 访问日志（不含 prompt/文本）")
     s.add_argument("--rate-limit", type=int, default=0,
                    help="每 IP 每分钟请求上限，0=不限")
     s.add_argument("--max-concurrency", type=int, default=0,

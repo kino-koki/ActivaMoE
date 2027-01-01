@@ -39,7 +39,7 @@ wheel 内附 `LICENSE` 全文与 `METADATA` 许可证声明（MITNC-1.0，
 
 ```bash
 activamoe --version                          # 版本号 + 许可证标识
-python -m pytest -q tests                    # 192 项标准回归（或 python -m unittest discover -s tests）
+python -m pytest -q tests                    # 209 项标准回归（或 python -m unittest discover -s tests）
 python -m activamoe.cli verify --model ./served_model
 python -m activamoe.cli selftest --model ./served_model   # 48 项真 HTTP 端到端自检
 ```
@@ -152,6 +152,34 @@ curl -s -X POST http://127.0.0.1:8080/v1/generate \
   `--workers` 池的 `split=true` 会自动给子请求启用 strict 并如实标记
   `batch.strict`，显式 `strict=false` 会 400。由 `tests/test_batch_stops.py`
   守护。
+
+## 4b. 生产运维面（探针 / 指标 / 日志）
+
+```bash
+export ACTIVAMOE_API_KEY=sk-...     # 凭据不进命令行
+activamoe serve --model ./served_model --port 8080 --log-json
+curl -s localhost:8080/live         # liveness：进程活着
+curl -s localhost:8080/ready        # readiness：能接流量；降级时 503
+curl -s localhost:8080/metrics      # Prometheus 0.0.4 文本
+```
+
+- `/live` 只表示进程存活；`/ready` 检查模型与（池模式）worker 存活，
+  **worker 全挂时返回 503**，同时 `/v1/health` 报 `degraded`、
+  `activamoe_ready=0`，K8s / 负载均衡能真正摘掉僵尸服务。
+- `/metrics` 免鉴权免限流（生产用 NetworkPolicy 隔离），输出
+  `activamoe_ready`、`activamoe_requests_in_flight`（容量耗尽的主要信号）、
+  `activamoe_tokens_total`、`activamoe_request_latency_ms` 等标准
+  counter/gauge/summary；`/v1/metrics` 仍是 JSON，新增 `in_flight`、
+  `ready`、`workers_alive/total` 字段。
+- `--log-json` 一行一条结构化访问日志（method/path/status/duration_ms/
+  request_id/tokens），**不记录 prompt、生成文本与鉴权头**。
+- 凭据优先读 `ACTIVAMOE_API_KEY` 环境变量；显式 `--api-key` 仍兼容但
+  会出现在 `ps` / 容器 inspect 里，不推荐。
+- Docker / Compose / K8s 基线见 `Dockerfile`、`docker-compose.yml`、
+  `deploy/k8s-production.yaml`；由 `tests/test_production_probes.py` 守护。
+
+> 「运维面达标」不等于「引擎生产级」。未完成的硬门槛与验收标准见
+> `PRODUCTION_READINESS.md`。
 
 ## 5. 起 HTTP 服务
 

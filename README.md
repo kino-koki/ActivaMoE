@@ -25,13 +25,18 @@
 > 没有 GPU 实测、没有真实大模型权重、不是生产推理引擎。
 > 装与用见 **[QUICKSTART.md](QUICKSTART.md)**，证据与边界见
 > **[DEPLOYMENT.md](DEPLOYMENT.md)**。
+>
+> **服务化运维面**（探针分离 `/live` `/ready`、Prometheus `/metrics`、
+> 结构化访问日志、env 凭据、Docker/K8s 基线）已补齐，但**引擎侧仍未
+> 达到生产级**：逐项差距、验收标准与 E1–E9 路径见
+> **[PRODUCTION_READINESS.md](PRODUCTION_READINESS.md)**。
 
 > **工程化状态（0.1α 收口后）**：`--version`、`/v1/health` 上报版本与
 > 许可证；生成支持 `eos_token_id` 与文本 `stop`（`finish_reason` 会如实
 > 返回 `stop` 而非恒为 `length`）；服务契约含唯一响应 id、完整 `usage`
 > 与覆盖 4xx/5xx 的错误率；严格的参数类型契约、会话 TTL/LRU、
 > 配置与权重形状快速失败均生效；
-> `tests/` 提供 192 项标准回归测试
+> `tests/` 提供 209 项标准回归测试
 > （含 HTTP 参数契约：非法输入一律 400 而非静默钳制或 500），
 > `.github/workflows/ci.yml` 在
 > Python 3.9 / 3.12 上守护「三后端逐 token 一致、真 HTTP 冒烟、

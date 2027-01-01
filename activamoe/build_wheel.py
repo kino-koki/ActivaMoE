@@ -32,7 +32,7 @@ MODULES = ["version.py", "stops.py", "__init__.py", "runtime.py", "converter.py"
            "sharded.py", "real_meta.py", "real_semantics.py",
            "attn_contract.py", "hf_sharded.py",
            "meta_contract.py", "full_decoder.py",
-           "preflight.py", "manifest.py"]
+           "preflight.py", "manifest.py", "observability.py"]
 
 METADATA = f"""Metadata-Version: 2.1
 Name: {NAME}

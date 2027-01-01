@@ -64,7 +64,13 @@ jobs:
             curl -sf http://127.0.0.1:18080/v1/health > /tmp/health.json && break
             sleep 0.25
           done
-          python -c "import json;h=json.load(open('/tmp/health.json'));assert h['status']=='ok' and h['version']=='0.1a0';assert h['dynamic_batch']['abandoned_dropped']==0,h;print('health ok',h['version'],h['license'])"
+          python -c "import json;h=json.load(open('/tmp/health.json'));assert h['status']=='ok' and h['version']=='0.1a0';assert h['dynamic_batch']['abandoned_dropped']==0,h;assert h['ready'] and 'in_flight' in h,h;print('health ok',h['version'],h['license'])"
+          curl -sf http://127.0.0.1:18080/ready > /tmp/ready.json
+          python -c "import json;d=json.load(open('/tmp/ready.json'));assert d['ready'] and d['workers_alive']==1,d"
+          curl -sf http://127.0.0.1:18080/live > /dev/null
+          curl -sf http://127.0.0.1:18080/metrics > /tmp/prom.txt
+          grep -q '^# TYPE activamoe_requests_total counter' /tmp/prom.txt
+          grep -q '^activamoe_ready 1' /tmp/prom.txt
           curl -sf -X POST http://127.0.0.1:18080/v1/generate \
             -H 'Content-Type: application/json' \
             -d '{"prompt":"ROMEO: ","max_new_tokens":8}' > /tmp/gen-http.json
@@ -142,6 +148,7 @@ jobs:
           assert 'activamoe-0.1a0.dist-info/LICENSE' in z.namelist()
           assert 'activamoe/version.py' in z.namelist()
           assert 'activamoe/manifest.py' in z.namelist()
+          assert 'activamoe/observability.py' in z.namelist()
           print('wheel metadata OK:', p)
           PY
 

@@ -35,6 +35,8 @@ import time
 from collections import OrderedDict, deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from .observability import (PROM_CONTENT_TYPE, JsonAccessLogger,
+                            render_prometheus)
 from .server import (GENERATE_PATHS, HEALTH_PATHS, _auth_ok,
                      _bool_field, _percentile)
 from .version import VERSION, LICENSE_ID
@@ -120,7 +122,8 @@ class _PoolState:
     MAX_BINDINGS = 8192
 
     def __init__(self, workers, api_key, rate_limit, max_concurrency,
-                 session_ttl=600.0, session_limit=64):
+                 session_ttl=600.0, session_limit=64,
+                 log_json=False):
         self.workers = workers
         self.api_key = api_key
         self.rate_limit = int(rate_limit)
@@ -144,15 +147,78 @@ class _PoolState:
         self.counter_lock = threading.Lock()
         self.latencies = deque(maxlen=4000)
         self.total_tokens = 0
+        self.latency_sum_ms = 0.0
+        self.in_flight = 0
+        self.in_flight_peak = 0
+        self.access_log = JsonAccessLogger(log_json)
         # 与单进程服务保持同一口径：requests=总 HTTP 请求数，
         # errors=所有 4xx/5xx（含鉴权/未知路径/限流），error_rate 才在 0..1
         self.n_requests = 0
         self.n_errors = 0
         self.started = time.time()
 
-    def note_request(self):
+    def begin_request(self):
+        """原子累计请求数 + 在途容量信号。"""
         with self.counter_lock:
             self.n_requests += 1
+            self.in_flight += 1
+            self.in_flight_peak = max(self.in_flight_peak,
+                                      self.in_flight)
+        return None
+
+    note_request = begin_request
+
+    def record_latency(self, wall_ms, tokens=0):
+        with self.metrics_lock:
+            self.latencies.append(wall_ms)
+            self.latency_sum_ms += wall_ms
+            self.total_tokens += tokens
+
+    def end_request(self):
+        with self.counter_lock:
+            self.in_flight = max(0, self.in_flight - 1)
+
+    def workers_alive(self):
+        return sum(1 for w in self.workers if w.alive())
+
+    def ready(self):
+        """至少有一个 worker 存活才承接流量。
+
+        以前 /v1/health 的 status 硬编码 "ok"：实测把两个 worker 都
+        kill -9 后 health 仍 200，而 generate 全部 502，K8s readiness
+        永远不会摘流量，变成僵尸服务。
+        """
+        return len(self.workers) > 0 and self.workers_alive() > 0
+
+    def metrics_snapshot(self):
+        """供 /metrics（Prometheus）与 /v1/metrics（JSON）共用的口径。"""
+        reqs, errors = self.counters()
+        with self.counter_lock:
+            inflight, peak = self.in_flight, self.in_flight_peak
+        with self.metrics_lock:
+            lat = list(self.latencies)
+            total_tokens = self.total_tokens
+            lat_sum = self.latency_sum_ms
+        alive = self.workers_alive()
+        return {
+            "ready": int(self.ready()),
+            "requests_total": reqs,
+            "errors_total": errors,
+            "tokens_total": total_tokens,
+            "uptime_seconds": round(time.time() - self.started, 3),
+            "requests_in_flight": inflight,
+            "requests_in_flight_peak": peak,
+            "workers_total": len(self.workers),
+            "workers_alive": alive,
+            "latency_ms": {
+                "count": len(lat),
+                "p50": _percentile(lat, .50),
+                "p95": _percentile(lat, .95),
+                "p99": _percentile(lat, .99),
+                "max": round(max(lat), 2) if lat else None,
+                "sum_ms": round(lat_sum, 3),
+            },
+        }
 
     def note_error(self):
         with self.counter_lock:
@@ -234,16 +300,13 @@ class _PoolState:
                             self.rate_bucket.pop(k, None)
         return None
 
-    def record(self, ms, tokens=0):
-        with self.metrics_lock:
-            self.latencies.append(ms)
-            self.total_tokens += tokens
-
     def metrics(self):
         reqs, errors = self.counters()
         with self.owner_lock:
             self._prune_bindings_locked()
             bindings = len(self.sid_owner)
+        with self.counter_lock:
+            inflight, peak = self.in_flight, self.in_flight_peak
         with self.metrics_lock:
             lat = list(self.latencies)
             return {
@@ -257,7 +320,12 @@ class _PoolState:
                                "p99": _percentile(lat, .99),
                                "max": round(max(lat), 2) if lat else None},
                 "workers": len(self.workers),
+                "workers_total": len(self.workers),
                 "sid_bindings": bindings,
+                "workers_alive": self.workers_alive(),
+                "ready": self.ready(),
+                "in_flight": inflight,
+                "in_flight_peak": peak,
             }
 
 
@@ -268,6 +336,42 @@ class _ProxyHandler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         if getattr(self.server, "verbose", False):
             super().log_message(fmt, *args)
+
+    # ---------------- 请求生命周期 / 生产可观测性 ----------------
+    def _begin(self):
+        st = self.server.state
+        self._t0 = time.perf_counter()
+        self._begun = True
+        self._status = None
+        self._tokens = 0
+        self._method = self.command
+        self._log_path = (self.path.split("?", 1)[0].rstrip("/")
+                          or "/")
+        self._rid = None
+        st.begin_request()
+
+    def log_request(self, code="-", size="-"):
+        try:
+            self._status = int(code)
+        except (TypeError, ValueError):
+            self._status = code
+        if getattr(self.server, "verbose", False):
+            super().log_request(code, size)
+
+    def finish(self):
+        try:
+            if getattr(self, "_begun", False):
+                st = self.server.state
+                dur = (time.perf_counter() - self._t0) * 1000
+                tokens = getattr(self, "_tokens", 0)
+                st.end_request()
+                st.access_log.log(
+                    method=getattr(self, "_method", self.command),
+                    path=getattr(self, "_log_path", self.path),
+                    status=getattr(self, "_status", None) or 0,
+                    duration_ms=dur, tokens=tokens)
+        finally:
+            super().finish()
 
     def _cors(self):
         self.send_header("Access-Control-Allow-Origin", "*")
@@ -294,7 +398,7 @@ class _ProxyHandler(BaseHTTPRequestHandler):
 
     def send_error(self, code, message=None, explain=None):
         """未知方法/畸形请求行也走统一 JSON 错误契约并计入 metrics。"""
-        self.server.state.note_request()
+        self._begin()
         if message and getattr(self.server, "verbose", False):
             print(f"[activamoe] {code}: {message}", file=sys.stderr,
                   flush=True)
@@ -302,7 +406,7 @@ class _ProxyHandler(BaseHTTPRequestHandler):
 
     def do_HEAD(self):
         """HEAD 探活：与 GET 相同的状态码，不带响应体。"""
-        self.server.state.note_request()
+        self._begin()
         p = self.path.split("?")[0].rstrip("/") or "/"
         code = 200 if p in HEALTH_PATHS else 405
         try:
@@ -351,6 +455,11 @@ class _ProxyHandler(BaseHTTPRequestHandler):
         c = http.client.HTTPConnection("127.0.0.1", w.port,
                                        timeout=timeout)
         hs = {"Content-Type": "application/json"}
+        # worker 继承 ACTIVAMOE_API_KEY 时也会自己鉴权（内部端口同样受
+        # 保护），proxy 的每次内部调用必须带上凭据，否则所有请求在
+        # worker 侧 401，再被透传回客户端。
+        if self.server.state.api_key:
+            hs["Authorization"] = f"Bearer {self.server.state.api_key}"
         if headers: hs.update(headers)
         if body:
             hs["Content-Length"] = str(len(body))
@@ -413,14 +522,14 @@ class _ProxyHandler(BaseHTTPRequestHandler):
         return data
 
     def do_OPTIONS(self):
-        self.server.state.note_request()
+        self._begin()
         self.send_response(204); self._cors()
         self.send_header("Content-Length", "0"); self.end_headers()
 
     def do_GET(self):
         path = self.path.split("?")[0].rstrip("/") or "/"
         st = self.server.state
-        st.note_request()
+        self._begin()
         g = st.gate(path, self.client_address[0])
         if g: self._err(g[1], g[0]); return
         if st.api_key and path not in HEALTH_PATHS:
@@ -428,6 +537,31 @@ class _ProxyHandler(BaseHTTPRequestHandler):
                             st.api_key):
                 self._err("需要 Authorization: Bearer <api-key>", 401)
                 return
+        snap = st.metrics_snapshot()
+        if path == "/metrics":
+            body = render_prometheus(snap).encode("utf-8")
+            try:
+                self.send_response(200)
+                self.send_header("Content-Type", PROM_CONTENT_TYPE)
+                self.send_header("Content-Length", str(len(body)))
+                self._cors(); self.end_headers(); self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError, OSError):
+                self.close_connection = True
+            return
+        if path == "/live":
+            self._json({"status": "alive"})
+            return
+        if path == "/ready":
+            ok = st.ready()
+            if not ok:
+                self.server.state.note_error()
+            self._json({"status": "ready" if ok else "not_ready",
+                        "ready": ok,
+                        "checks": {"workers_alive": snap["workers_alive"]},
+                        "workers_alive": snap["workers_alive"],
+                        "workers_total": snap["workers_total"]},
+                       200 if ok else 503)
+            return
         if path in ("/v1/health", "/health", "/"):
             ws = []
             for i, w in enumerate(st.workers):
@@ -440,9 +574,16 @@ class _ProxyHandler(BaseHTTPRequestHandler):
                                "sessions": h.get("sessions", {})})
                 except Exception as e:
                     ws.append({"idx": i, "alive": False, "error": str(e)})
-            self._json({"status": "ok", "mode": "worker-pool",
+            alive = snap["workers_alive"]
+            self._json({"status": "ok" if alive else "degraded",
+                        "mode": "worker-pool",
                         "version": VERSION, "license": LICENSE_ID,
                         "workers": len(st.workers),
+                        "workers_total": len(st.workers),
+                        "workers_alive": alive,
+                        "ready": alive > 0,
+                        "in_flight": snap["requests_in_flight"],
+                        "in_flight_peak": snap["requests_in_flight_peak"],
                         "worker_health": ws,
                         "backend": ws[0].get("backend") if ws else None,
                         "features": ["stream", "sessions", "sticky-session",
@@ -494,7 +635,7 @@ class _ProxyHandler(BaseHTTPRequestHandler):
     def do_DELETE(self):
         path = self.path.split("?")[0].rstrip("/")
         st = self.server.state
-        st.note_request()
+        self._begin()
         g = st.gate(path, self.client_address[0])
         if g: self._err(g[1], g[0]); return
         if st.api_key and not _auth_ok(
@@ -533,7 +674,7 @@ class _ProxyHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         path = self.path.split("?")[0].rstrip("/")
         st = self.server.state
-        st.note_request()
+        self._begin()
         g = st.gate(path, self.client_address[0])
         if g: self._err(g[1], g[0]); return
         if st.api_key and path not in HEALTH_PATHS and not _auth_ok(
@@ -685,7 +826,9 @@ class _ProxyHandler(BaseHTTPRequestHandler):
             except Exception: pass
             ok = False
         finally:
-            st.record((time.perf_counter() - t0) * 1000, tokens)
+            self._tokens = tokens
+            st.record_latency((time.perf_counter() - t0) * 1000,
+                              tokens)
             if st.sem: st.sem.release()
 
 
@@ -720,7 +863,7 @@ def serve_pool(model_dir, backend="mmap", budget=1.0, workers=2,
                batch_window_ms=4.0,
                batch_max=32, scheduler="dynamic",
                join_window_ms=2.0,
-               session_ttl=600.0, session_limit=64):
+               session_ttl=600.0, session_limit=64, log_json=False):
     assert workers >= 1, "workers 至少 1"
     env = dict(os.environ)
     ws = [_Worker(i, model_dir, backend, budget, env, weight_mode,
@@ -732,7 +875,8 @@ def serve_pool(model_dir, backend="mmap", budget=1.0, workers=2,
         w.wait_ready()
     state = _PoolState(ws, api_key, rate_limit, max_concurrency,
                        session_ttl=session_ttl,
-                       session_limit=session_limit)
+                       session_limit=session_limit,
+                       log_json=log_json)
     srv = _PoolServer((host, port), state, verbose=verbose)
 
     def _stop(signum, frame):

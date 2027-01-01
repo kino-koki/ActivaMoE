@@ -1,0 +1,124 @@
+"""生产可观测性：Prometheus exposition 渲染 + 结构化 JSON 访问日志。
+
+只依赖标准库，供单进程 ``server`` 与 ``workers`` 池共用同一套口径。
+
+设计约束：
+- 纯函数 ``render_prometheus`` 便于脱离服务单测；
+- 访问日志**不记录 prompt / 生成文本 / 鉴权头**，只记录脱敏元数据，
+  避免把用户内容写进日志系统；
+- 所有指标都是 gauge/counter/summary 的标准 exposition 文本，可直接
+  被 Prometheus / OpenTelemetry Collector 抓取。
+"""
+from __future__ import annotations
+
+import json
+import sys
+import time
+
+PROM_CONTENT_TYPE = "text/plain; version=0.0.4; charset=utf-8"
+
+_COUNTERS = ("requests_total", "errors_total", "tokens_total")
+_GAUGES = ("up", "ready", "requests_in_flight",
+           "requests_in_flight_peak", "uptime_seconds",
+           "workers_total", "workers_alive", "scheduler_tasks_waiting")
+_HELP = {
+    "up": "服务进程是否存活 (1)",
+    "ready": "服务是否可承接流量 (1/0)",
+    "requests_total": "累计 HTTP 请求数",
+    "errors_total": "累计 4xx/5xx 响应数",
+    "tokens_total": "累计生成的 token 数（含流式）",
+    "requests_in_flight": "当前在途请求数",
+    "requests_in_flight_peak": "在途请求数历史峰值",
+    "uptime_seconds": "进程运行秒数",
+    "workers_total": "worker 总数（单进程为 1）",
+    "workers_alive": "存活 worker 数（单进程为 1）",
+    "scheduler_tasks_waiting": "调度器等待中的任务数",
+    "request_latency_ms": "请求端到端延迟（毫秒）分位",
+}
+
+
+def _num(name, v):
+    if v is None:
+        return None
+    if isinstance(v, bool):
+        return int(v)
+    if isinstance(v, float):
+        return f"{v:.6g}"
+    return str(v)
+
+
+def render_prometheus(s: dict) -> str:
+    """把指标快照渲染成 Prometheus 0.0.4 文本格式。
+
+    ``s`` 至少含 ``requests_total`` / ``errors_total`` / ``tokens_total`` /
+    ``uptime_seconds``；``latency_ms`` 是 ``{"count","p50","p95","p99",
+    "max","sum_ms"}`` 形式，可选。
+    """
+    lines = []
+
+    def emit(name, typ, value):
+        v = _num(name, value)
+        if v is None:
+            return
+        lines.append(f"# HELP activamoe_{name} {_HELP.get(name, name)}")
+        lines.append(f"# TYPE activamoe_{name} {typ}")
+        lines.append(f"activamoe_{name} {v}")
+
+    emit("up", "gauge", 1)
+    for name in _GAUGES[1:]:
+        if name in s:
+            emit(name, "gauge", s[name])
+    for name in _COUNTERS:
+        if name in s:
+            emit(name, "counter", s[name])
+    # summary：用已算好的分位，避免为了直方图桶再改采集链路
+    lat = s.get("latency_ms") or {}
+    lines.append("# HELP activamoe_request_latency_ms "
+                 + _HELP["request_latency_ms"])
+    lines.append("# TYPE activamoe_request_latency_ms summary")
+    for q, key in ((0.5, "p50"), (0.95, "p95"), (0.99, "p99")):
+        if lat.get(key) is not None:
+            lines.append(
+                f'activamoe_request_latency_ms{{quantile="{q}"}} '
+                f'{_num(key, lat[key])}')
+    lines.append("activamoe_request_latency_ms_sum "
+                 + _num("sum", lat.get("sum_ms") or 0))
+    lines.append("activamoe_request_latency_ms_count "
+                 + _num("count", lat.get("count") or 0))
+    return "\n".join(lines) + "\n"
+
+
+class JsonAccessLogger:
+    """每行一个 JSON 对象的访问日志；关闭时完全无开销、无输出。"""
+
+    def __init__(self, enabled: bool = False):
+        self.enabled = bool(enabled)
+
+    def log(self, *, method, path, status, duration_ms, request_id=None,
+            tokens=0, worker=None, error=None):
+        if not self.enabled:
+            return
+        rec = {
+            "ts": time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime()),
+            "level": "error" if status >= 500 else (
+                "warn" if status >= 400 else "info"),
+            "event": "http_request",
+            "method": method,
+            "path": path,
+            "status": int(status),
+            "duration_ms": round(float(duration_ms), 3),
+        }
+        if request_id:
+            rec["request_id"] = str(request_id)
+        if tokens:
+            rec["tokens"] = int(tokens)
+        if worker is not None:
+            rec["worker"] = int(worker)
+        if error:
+            rec["error"] = str(error)[:200]
+        # prompt / 文本 / Authorization 一律不入日志
+        try:
+            print(json.dumps(rec, ensure_ascii=False, sort_keys=True),
+                  file=sys.stderr, flush=True)
+        except (OSError, ValueError):
+            pass

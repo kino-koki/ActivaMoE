@@ -39,6 +39,8 @@ import time
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from .observability import (PROM_CONTENT_TYPE, JsonAccessLogger,
+                            render_prometheus)
 from .runtime import ActivaMoE
 from .sampling import SamplingParams
 from .stops import StopCondition
@@ -48,8 +50,10 @@ GENERATE_PATHS = ("/v1/generate", "/v1/completions",
 MAX_BATCH = 64
 MAX_NEW_TOKENS = 1024
 MAX_SEED = 2**31 - 1
-# 探活别名统一免鉴权、免限流（文档一直承诺 "health 免检"）
-HEALTH_PATHS = ("/v1/health", "/health", "/")
+# 探活与抓取端点统一免鉴权、免限流（生产惯例：/metrics 由网络策略保护，
+# 不靠 Bearer 令牌，否则 Prometheus 抓取本身会消耗限流额度并拖垮 health）
+HEALTH_PATHS = ("/v1/health", "/health", "/", "/ready", "/live",
+                "/metrics")
 
 
 def _auth_ok(header, key):
@@ -156,7 +160,7 @@ class _Handler(BaseHTTPRequestHandler):
         标准库默认回一段 HTML 501，既没有 CORS、也不进 metrics，
         log_message 又被静默，等于整个错误对外不可见。
         """
-        self.server.note_request()
+        self._begin()
         if message and getattr(self.server, "verbose", False):
             print(f"[activamoe] {code}: {message}", file=sys.stderr,
                   flush=True)
@@ -165,7 +169,7 @@ class _Handler(BaseHTTPRequestHandler):
 
     def do_HEAD(self):
         """HEAD 探活：与 GET 相同的状态码，但不带响应体。"""
-        self.server.note_request()
+        self._begin()
         p = self.path.split("?")[0].rstrip("/") or "/"
         code = 200 if p in HEALTH_PATHS else 405
         try:
@@ -230,6 +234,51 @@ class _Handler(BaseHTTPRequestHandler):
         if getattr(self.server, "verbose", False):
             super().log_message(fmt, *args)
 
+    # ---------------- 请求生命周期 / 生产可观测性 ----------------
+    def _begin(self, method=None):
+        """每个请求开头：登记在途、分配 request id。"""
+        srv = self.server
+        self._t0 = time.perf_counter()
+        self._begun = True
+        self._status = None
+        self._tokens = 0
+        self._method = method or self.command
+        self._log_path = (self.path.split("?", 1)[0].rstrip("/")
+                          or "/")
+        self._rid = srv.begin_request(
+            chat=(self._log_path == "/v1/chat/completions"))
+        return self._rid
+
+    def log_request(self, code="-", size="-"):
+        """send_response 的标准钩子：所有响应路径（含 SSE / OPTIONS）都过。"""
+        try:
+            self._status = int(code)
+        except (TypeError, ValueError):
+            self._status = code
+        if getattr(self.server, "verbose", False):
+            super().log_request(code, size)
+
+    def finish(self):
+        """统一收尾：在途计数、延迟累计、结构化访问日志。
+
+        放在 finish() 而不是各个 _json/_err 分支，是因为 SSE、OPTIONS、
+        send_error 与异常路径都会经过它，不会出现漏记的僵尸在途请求。
+        """
+        try:
+            if getattr(self, "_begun", False):
+                srv = self.server
+                dur = (time.perf_counter() - self._t0) * 1000
+                tokens = getattr(self, "_tokens", 0)
+                srv.end_request()
+                srv.access_log.log(
+                    method=getattr(self, "_method", self.command),
+                    path=getattr(self, "_log_path", self.path),
+                    status=getattr(self, "_status", None) or 0,
+                    duration_ms=dur, request_id=getattr(self, "_rid", None),
+                    tokens=tokens)
+        finally:
+            super().finish()
+
     # ---------------- 护栏 ----------------
     def _gate(self, path):
         """返回 None 表示放行，否则返回 (code, message)。"""
@@ -272,36 +321,69 @@ class _Handler(BaseHTTPRequestHandler):
             self.server.sem.release()
 
     def _record(self, wall_ms, tokens=0):
-        srv = self.server
-        with srv.metrics_lock:
-            srv.latencies.append(wall_ms)
-            if len(srv.latencies) > 4000:
-                srv.latencies = srv.latencies[-4000:]
-            # tokens 必须包含 SSE 流式实际发出的 token，否则 total_tokens
-            # 会把整个流式接口漏掉（此前 _stream 只返回 bool，这里恒为 0）
-            srv.total_tokens += tokens
+        # 延迟与 token 统一在 finish() -> end_request() 里累计，避免重复
+        # 计数；这里只把本次实际发出的 token 数交给访问日志/指标。
+        # tokens 必须包含 SSE 流式实际发出的 token，否则 total_tokens
+        # 会把整个流式接口漏掉（此前 _stream 只返回 bool，这里恒为 0）。
+        self._tokens = tokens
+        self.server.record_latency(wall_ms, tokens)
 
     # ---------------- 路由 ----------------
     def do_OPTIONS(self):
-        self.server.note_request()
+        self._begin()
         self.send_response(204)
         self._cors()
         self.send_header("Content-Length", "0")
         self.end_headers()
 
     def do_GET(self):
-        self.server.note_request()
+        self._begin()
         p = self.path.split("?")[0].rstrip("/") or "/"
         g = self._gate(p)
         if g:
             self._err(g[1], g[0]); return
         m = self.server.model
+        snap = self.server.metrics_snapshot()
+        if p == "/metrics":
+            # Prometheus / OTel Collector 抓取端点（纯文本 exposition）
+            body = render_prometheus(snap).encode("utf-8")
+            try:
+                self.send_response(200)
+                self.send_header("Content-Type", PROM_CONTENT_TYPE)
+                self.send_header("Content-Length", str(len(body)))
+                self._cors()
+                self.end_headers()
+                self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError, OSError):
+                self.close_connection = True
+            return
+        if p == "/live":
+            # liveness 只表示进程还能响应；不因下游降级而触发重启
+            self._json({"status": "alive"})
+            return
+        if p == "/ready":
+            ok = bool(self.server.ready())
+            if not ok:
+                self._note_error()   # 5xx 口径与其余端点一致
+            self._json(
+                {"status": "ready" if ok else "not_ready",
+                 "ready": ok, "checks": {"model": ok},
+                 "workers_alive": snap["workers_alive"],
+                 "workers_total": snap["workers_total"]},
+                200 if ok else 503)
+            return
         if p in ("/v1/health", "/health", "/"):
             h = m.health()
             db = self.server.dynamic_batch
             h["scheduler"] = self.server.scheduler_kind
             h["dynamic_batch"] = db.stats() if db is not None else {
                 "enabled": False, "scheduler": "off"}
+            # 生产探针所需的就绪/容量字段
+            h["ready"] = bool(self.server.ready())
+            h["in_flight"] = snap["requests_in_flight"]
+            h["in_flight_peak"] = snap["requests_in_flight_peak"]
+            h["workers_alive"] = snap["workers_alive"]
+            h["workers_total"] = snap["workers_total"]
             self._json(h)
         elif p == "/v1/models":
             h = m.health()
@@ -320,29 +402,27 @@ class _Handler(BaseHTTPRequestHandler):
                         "store": m.store.snapshot()})
         elif p == "/v1/metrics":
             reqs, errors = self.server.counters()
-            with self.server.metrics_lock:
-                lat = list(self.server.latencies)
-                self._json({
-                    "uptime_s": round(time.time()
-                                      - self.server.started, 1),
-                    "requests": reqs,
-                    "errors": errors,
-                    "error_rate": round(
-                        errors / max(reqs, 1), 4),
-                    "total_tokens": self.server.total_tokens,
-                    "latency_ms": {
-                        "count": len(lat),
-                        "p50": _percentile(lat, .50),
-                        "p95": _percentile(lat, .95),
-                        "p99": _percentile(lat, .99),
-                        "max": round(max(lat), 2) if lat else None,
-                    },
-                    "store": m.store.snapshot(),
-                    "dynamic_batch": (
-                        self.server.dynamic_batch.stats()
-                        if self.server.dynamic_batch is not None
-                        else {"enabled": False}),
-                })
+            self._json({
+                "uptime_s": round(time.time()
+                                  - self.server.started, 1),
+                "requests": reqs,
+                "errors": errors,
+                "error_rate": round(errors / max(reqs, 1), 4),
+                "total_tokens": snap["tokens_total"],
+                "latency_ms": {k: v for k, v in
+                               snap["latency_ms"].items()
+                               if k != "sum_ms"},
+                "in_flight": snap["requests_in_flight"],
+                "in_flight_peak": snap["requests_in_flight_peak"],
+                "ready": bool(snap["ready"]),
+                "workers_alive": snap["workers_alive"],
+                "workers_total": snap["workers_total"],
+                "store": m.store.snapshot(),
+                "dynamic_batch": (
+                    self.server.dynamic_batch.stats()
+                    if self.server.dynamic_batch is not None
+                    else {"enabled": False}),
+            })
         elif p == "/v1/sessions":
             self._json({"object": "list", "data": m.list_sessions(),
                         "limit": m.session_limit,
@@ -351,7 +431,7 @@ class _Handler(BaseHTTPRequestHandler):
             self._err(f"未知路径 {p}", 404)
 
     def do_DELETE(self):
-        self.server.note_request()
+        self._begin()
         p = self.path.split("?")[0].rstrip("/")
         g = self._gate(p)
         if g:
@@ -452,8 +532,8 @@ class _Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         p = self.path.split("?")[0].rstrip("/")
-        rid = self.server.note_request(
-            chat=(p == "/v1/chat/completions"))
+        self._begin()
+        rid = self._rid
         g = self._gate(p)
         if g:
             self._err(g[1], g[0]); return
@@ -688,7 +768,8 @@ class ActivaMoEServer(ThreadingHTTPServer):
                  dynamic_batch=True, batch_window_ms=4.0,
                  batch_max=32, scheduler="dynamic",
                  join_window_ms=2.0,
-                 session_ttl=600.0, session_limit=64):
+                 session_ttl=600.0, session_limit=64,
+                 log_json=False):
         super().__init__(addr, _Handler)
         from .batch import BatchEngine
         from .dynamic import DynamicBatcher
@@ -731,21 +812,91 @@ class ActivaMoEServer(ThreadingHTTPServer):
         self.metrics_lock = threading.Lock()
         self.latencies = []
         self.total_tokens = 0
+        self.latency_sum_ms = 0.0
+        self.in_flight = 0
+        self.in_flight_peak = 0
+        self.access_log = JsonAccessLogger(log_json)
 
-    def note_request(self, chat: bool = False):
+    def begin_request(self, chat: bool = False):
         """每个 HTTP 请求开头调用：原子分配序号/唯一 id 并累计请求数。
 
         分母用总请求数，401/404/429 才能进入 error_rate 而不是算出 >1。
+        in_flight 是容量耗尽的主要信号（比 CPU/GPU 利用率更可信）。
         """
         with self.counter_lock:
             seq = next(self._request_seq)
             self.n_requests += 1
+            self.in_flight += 1
+            self.in_flight_peak = max(self.in_flight_peak,
+                                      self.in_flight)
         prefix = "chatcmpl-" if chat else "gen-"
         return f"{prefix}{seq}"
+
+    # 兼容旧调用名
+    note_request = begin_request
+
+    def record_latency(self, wall_ms, tokens=0):
+        """在响应写完的 finally 里调用，保证下游抓取指标时已入账。"""
+        with self.metrics_lock:
+            self.latencies.append(wall_ms)
+            if len(self.latencies) > 4000:
+                self.latencies = self.latencies[-4000:]
+            self.latency_sum_ms += wall_ms
+            self.total_tokens += tokens
+
+    def end_request(self):
+        """finish() 里调用：只收在途计数（异常/断连路径也必达）。"""
+        with self.counter_lock:
+            self.in_flight = max(0, self.in_flight - 1)
 
     def counters(self):
         with self.counter_lock:
             return self.n_requests, self.n_errors
+
+    def ready(self):
+        """单进程：模型已加载即 ready；调度器停止则明确不可承接流量。"""
+        db = getattr(self, "dynamic_batch", None)
+        if db is not None and hasattr(db, "_stop") and db._stop:
+            return False
+        return self.model is not None
+
+    def metrics_snapshot(self):
+        """供 /metrics（Prometheus）与 /v1/metrics（JSON）共用的口径。"""
+        reqs, errors = self.counters()
+        with self.counter_lock:
+            inflight, peak = self.in_flight, self.in_flight_peak
+        with self.metrics_lock:
+            lat = list(self.latencies)
+            total_tokens = self.total_tokens
+            lat_sum = self.latency_sum_ms
+        db = self.dynamic_batch
+        waiting = 0
+        if db is not None:
+            try:
+                st = db.stats()
+                waiting = int(st.get("requests", 0)) - int(
+                    st.get("completed", st.get("groups", 0)))
+            except Exception:
+                pass
+        return {
+            "ready": int(self.ready()),
+            "requests_total": reqs,
+            "errors_total": errors,
+            "tokens_total": total_tokens,
+            "uptime_seconds": round(time.time() - self.started, 3),
+            "requests_in_flight": inflight,
+            "requests_in_flight_peak": peak,
+            "workers_total": 1, "workers_alive": 1 if self.ready() else 0,
+            "scheduler_tasks_waiting": max(0, waiting),
+            "latency_ms": {
+                "count": len(lat),
+                "p50": _percentile(lat, .50),
+                "p95": _percentile(lat, .95),
+                "p99": _percentile(lat, .99),
+                "max": round(max(lat), 2) if lat else None,
+                "sum_ms": round(lat_sum, 3),
+            },
+        }
 
     def shutdown(self):
         """先停调度器再关服务。
@@ -778,7 +929,7 @@ def serve(model: ActivaMoE, host="127.0.0.1", port=8080,
           rate_limit=0, max_concurrency=0,
           dynamic_batch=True, batch_window_ms=4.0, batch_max=32,
           scheduler="dynamic", join_window_ms=2.0,
-          session_ttl=600.0, session_limit=64):
+          session_ttl=600.0, session_limit=64, log_json=False):
     srv = ActivaMoEServer((host, port), model, verbose=verbose,
                           api_key=api_key, rate_limit=rate_limit,
                           max_concurrency=max_concurrency,
@@ -787,7 +938,8 @@ def serve(model: ActivaMoE, host="127.0.0.1", port=8080,
                           batch_max=batch_max, scheduler=scheduler,
                           join_window_ms=join_window_ms,
                           session_ttl=session_ttl,
-                          session_limit=session_limit)
+                          session_limit=session_limit,
+                          log_json=log_json)
 
     def _stop(signum, frame):
         threading.Thread(target=srv.shutdown, daemon=True).start()

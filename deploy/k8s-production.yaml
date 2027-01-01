@@ -1,0 +1,100 @@
+# ActivaMoE 生产基线示例（原生 Deployment，便于看清关键机制）
+# 注意：这是 0.1α CPU 原型的运维面基线，不代表引擎已达生产级；
+# 引擎侧未完成的硬门槛见 PRODUCTION_READINESS.md。
+apiVersion: v1
+kind: Secret
+metadata:
+  name: activamoe-api-key
+type: Opaque
+stringData:
+  ACTIVAMOE_API_KEY: "replace-me-with-a-real-secret"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: activamoe
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: activamoe
+  template:
+    metadata:
+      labels:
+        app: activamoe
+    spec:
+      terminationGracePeriodSeconds: 30   # 在途请求跑完再停
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+      containers:
+        - name: activamoe
+          # 固定 digest，绝不用 latest
+          image: activamoe:0.1a0@sha256:REPLACE_WITH_DIGEST
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: ACTIVAMOE_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: activamoe-api-key
+                  key: ACTIVAMOE_API_KEY
+            - name: EXTRA_ARGS
+              value: "--log-json --rate-limit 120 --max-concurrency 16"
+          ports:
+            - name: http
+              containerPort: 8080
+          resources:
+            requests: {cpu: "500m", memory: "256Mi"}
+            limits: {cpu: "2", memory: "512Mi"}
+          # liveness 只表示进程还能响应，不因下游降级触发重启风暴
+          livenessProbe:
+            httpGet: {path: /live, port: http}
+            periodSeconds: 15
+            failureThreshold: 3
+          # readiness 在 worker 降级 / 模型未就绪时 503，自动摘流量
+          readinessProbe:
+            httpGet: {path: /ready, port: http}
+            periodSeconds: 10
+            failureThreshold: 2
+          startupProbe:
+            httpGet: {path: /ready, port: http}
+            periodSeconds: 5
+            failureThreshold: 30
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sh", "-c", "sleep 5"]   # 等 endpoints 摘除
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: activamoe
+spec:
+  selector:
+    app: activamoe
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+# /metrics 免鉴权，必须用 NetworkPolicy 限制只允许监控网段抓取
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: activamoe-ingress
+spec:
+  podSelector:
+    matchLabels:
+      app: activamoe
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: ingress-nginx
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+      ports:
+        - protocol: TCP
+          port: 8080

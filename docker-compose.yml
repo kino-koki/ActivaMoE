@@ -1,15 +1,33 @@
+# 生产基线：凭据走环境变量、探针分离、结构化日志、优雅停机、日志轮转
 services:
   activamoe:
     build: .
-    image: activamoe:0.1a0
+    image: activamoe:0.1a0            # 固定 tag / digest，不用 latest
     ports:
       - "8080:8080"
     environment:
       MODEL_DIR: /app/model
       PORT: "8080"
-      # 生产建议开启：EXTRA_ARGS: "--api-key ${ACTIVAMOE_API_KEY} --rate-limit 120 --max-concurrency 16"
+      # 凭据不进命令行：ps / docker inspect / CI 日志都看不到
+      ACTIVAMOE_API_KEY: ${ACTIVAMOE_API_KEY:-}
+      # 追加到镜像 ENTRYPOINT，不覆盖它
+      EXTRA_ARGS: "--log-json --rate-limit 120 --max-concurrency 16"
     read_only: true
     tmpfs:
       - /tmp
     restart: unless-stopped
     mem_limit: 512m
+    stop_grace_period: 30s           # 在途请求跑完再停
+    # EXTRA_ARGS 里的 --log-json 一行一条结构化访问日志（不含
+    # prompt / 生成文本）；限流与并发上限按压测结果调，不要照抄
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,os,sys;sys.exit(0) if urllib.request.urlopen('http://127.0.0.1:'+os.environ.get('PORT','8080')+'/ready',timeout=2).status==200 else sys.exit(1)"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+    logging:
+      driver: json-file
+      options:
+        max-size: "100m"
+        max-file: "3"
