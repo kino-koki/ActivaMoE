@@ -88,6 +88,31 @@ def render_prometheus(s: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
+REQUEST_ID_HEADER = "X-Request-Id"
+
+
+def normalize_request_id(raw):
+    """接收网关/客户端透传的 request id，防止日志注入与超长字段。
+
+    只保留可见 ASCII 的保守字符集，长度上限 128；无效则调用方生成。
+    """
+    if not raw or not isinstance(raw, str):
+        return None
+    v = raw.strip()
+    if not v or len(v) > 128:
+        return None
+    if any(ord(c) < 0x21 or ord(c) > 0x7e for c in v):
+        return None
+    return v
+
+
+def retry_after_seconds(dq, now, window=60.0):
+    """滑动窗口限流的 Retry-After：最老请求过期还剩几秒（至少 1）。"""
+    if not dq:
+        return 1
+    return max(1, int((dq[0] + window - now) + 0.999))
+
+
 class JsonAccessLogger:
     """每行一个 JSON 对象的访问日志；关闭时完全无开销、无输出。"""
 
@@ -103,7 +128,7 @@ class JsonAccessLogger:
             "level": "error" if status >= 500 else (
                 "warn" if status >= 400 else "info"),
             "event": "http_request",
-            "method": method,
+            "method": method or "-",
             "path": path,
             "status": int(status),
             "duration_ms": round(float(duration_ms), 3),

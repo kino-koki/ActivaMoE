@@ -78,6 +78,11 @@ jobs:
           curl -sf http://127.0.0.1:18080/metrics > /tmp/prom.txt
           grep -q '^# TYPE activamoe_requests_total counter' /tmp/prom.txt
           grep -q '^activamoe_ready 1' /tmp/prom.txt
+          curl -sf -D /tmp/rid.txt -o /dev/null \
+            -H 'X-Request-Id: ci-smoke-1' http://127.0.0.1:18080/ready
+          python -c "
+          lines=[l.strip() for l in open('/tmp/rid.txt') if l.lower().startswith('x-request-id:')]
+          assert lines==['X-Request-Id: ci-smoke-1'], lines"
           curl -sf -X POST http://127.0.0.1:18080/v1/generate \
             -H 'Content-Type: application/json' \
             -d '{"prompt":"ROMEO: ","max_new_tokens":8}' > /tmp/gen-http.json

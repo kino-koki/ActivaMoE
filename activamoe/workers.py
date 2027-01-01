@@ -35,8 +35,9 @@ import time
 from collections import OrderedDict, deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from .observability import (PROM_CONTENT_TYPE, JsonAccessLogger,
-                            render_prometheus)
+from .observability import (PROM_CONTENT_TYPE, REQUEST_ID_HEADER,
+                            JsonAccessLogger, normalize_request_id,
+                            render_prometheus, retry_after_seconds)
 from .server import (GENERATE_PATHS, HEALTH_PATHS, _auth_ok,
                      _bool_field, _percentile)
 from .version import VERSION, LICENSE_ID
@@ -158,13 +159,13 @@ class _PoolState:
         self.started = time.time()
 
     def begin_request(self):
-        """原子累计请求数 + 在途容量信号。"""
+        """原子累计请求数 + 在途容量信号，返回兜底 request id。"""
         with self.counter_lock:
             self.n_requests += 1
             self.in_flight += 1
             self.in_flight_peak = max(self.in_flight_peak,
                                       self.in_flight)
-        return None
+            return f"pool-{self.n_requests}"
 
     note_request = begin_request
 
@@ -288,7 +289,8 @@ class _PoolState:
                 while dq and now - dq[0] > 60:
                     dq.popleft()
                 if len(dq) >= self.rate_limit:
-                    return (429, "速率超限（每 IP 每分钟）")
+                    return (429, "速率超限（每 IP 每分钟）",
+                            str(retry_after_seconds(dq, now)))
                 dq.append(now)
                 if len(self.rate_bucket) > 4096:
                     for k in list(self.rate_bucket):
@@ -344,11 +346,14 @@ class _ProxyHandler(BaseHTTPRequestHandler):
         self._begun = True
         self._status = None
         self._tokens = 0
-        self._method = self.command
+        self._method = self.command or "-"
         self._log_path = (self.path.split("?", 1)[0].rstrip("/")
                           or "/")
-        self._rid = None
-        st.begin_request()
+        self._extra_headers = {}
+        fallback = st.begin_request()
+        upstream = normalize_request_id(
+            self.headers.get(REQUEST_ID_HEADER))
+        self._rid = upstream or fallback
 
     def log_request(self, code="-", size="-"):
         try:
@@ -369,16 +374,22 @@ class _ProxyHandler(BaseHTTPRequestHandler):
                     method=getattr(self, "_method", self.command),
                     path=getattr(self, "_log_path", self.path),
                     status=getattr(self, "_status", None) or 0,
-                    duration_ms=dur, tokens=tokens)
+                    duration_ms=dur, tokens=tokens,
+                    request_id=getattr(self, "_rid", None))
         finally:
             super().finish()
 
     def _cors(self):
         self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Access-Control-Allow-Headers",
-                         "Content-Type, Authorization")
+                         f"Content-Type, Authorization, {REQUEST_ID_HEADER}")
         self.send_header("Access-Control-Allow-Methods",
                          "GET, POST, DELETE, OPTIONS")
+        rid = getattr(self, "_rid", None)
+        if rid:
+            self.send_header(REQUEST_ID_HEADER, rid)
+        for k, v in (getattr(self, "_extra_headers", None) or {}).items():
+            self.send_header(k, v)
 
     def _json(self, obj, code=200):
         b = json.dumps(obj, ensure_ascii=False).encode()
@@ -394,7 +405,11 @@ class _ProxyHandler(BaseHTTPRequestHandler):
     def _err(self, msg, code=400):
         if code >= 400:
             self.server.state.note_error()
-        self._json({"error": {"message": str(msg), "code": code}}, code)
+        out = {"error": {"message": str(msg), "code": code}}
+        rid = getattr(self, "_rid", None)
+        if rid:
+            out["request_id"] = rid
+        self._json(out, code)
 
     def send_error(self, code, message=None, explain=None):
         """未知方法/畸形请求行也走统一 JSON 错误契约并计入 metrics。"""
@@ -460,6 +475,9 @@ class _ProxyHandler(BaseHTTPRequestHandler):
         # worker 侧 401，再被透传回客户端。
         if self.server.state.api_key:
             hs["Authorization"] = f"Bearer {self.server.state.api_key}"
+        rid = getattr(self, "_rid", None)
+        if rid:
+            hs[REQUEST_ID_HEADER] = rid
         if headers: hs.update(headers)
         if body:
             hs["Content-Length"] = str(len(body))
@@ -489,8 +507,11 @@ class _ProxyHandler(BaseHTTPRequestHandler):
         self.send_response(r.status)
         for k, v in r.getheaders():
             kl = k.lower()
+            # 这些头由 proxy 自己统一发：否则 worker 的 X-Request-Id /
+            # CORS 头会和 _cors() 的重复，出现两个同名响应头。
             if kl in ("transfer-encoding", "connection", "content-length",
-                      "server", "date"):
+                      "server", "date", "x-request-id", "retry-after") \
+                    or kl.startswith("access-control-"):
                 continue
             self.send_header(k, v)
         self._cors()
@@ -531,7 +552,10 @@ class _ProxyHandler(BaseHTTPRequestHandler):
         st = self.server.state
         self._begin()
         g = st.gate(path, self.client_address[0])
-        if g: self._err(g[1], g[0]); return
+        if g:
+            if len(g) > 2 and g[0] == 429:
+                self._extra_headers["Retry-After"] = g[2]
+            self._err(g[1], g[0]); return
         if st.api_key and path not in HEALTH_PATHS:
             if not _auth_ok(self.headers.get("Authorization", ""),
                             st.api_key):
@@ -639,7 +663,10 @@ class _ProxyHandler(BaseHTTPRequestHandler):
         st = self.server.state
         self._begin()
         g = st.gate(path, self.client_address[0])
-        if g: self._err(g[1], g[0]); return
+        if g:
+            if len(g) > 2 and g[0] == 429:
+                self._extra_headers["Retry-After"] = g[2]
+            self._err(g[1], g[0]); return
         if st.api_key and not _auth_ok(
                 self.headers.get("Authorization", ""), st.api_key):
             self._err("需要 Authorization: Bearer <api-key>", 401); return
@@ -678,7 +705,10 @@ class _ProxyHandler(BaseHTTPRequestHandler):
         st = self.server.state
         self._begin()
         g = st.gate(path, self.client_address[0])
-        if g: self._err(g[1], g[0]); return
+        if g:
+            if len(g) > 2 and g[0] == 429:
+                self._extra_headers["Retry-After"] = g[2]
+            self._err(g[1], g[0]); return
         if st.api_key and path not in HEALTH_PATHS and not _auth_ok(
                 self.headers.get("Authorization", ""), st.api_key):
             self._err("需要 Authorization: Bearer <api-key>", 401); return

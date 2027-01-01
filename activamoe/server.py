@@ -39,8 +39,9 @@ import time
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from .observability import (PROM_CONTENT_TYPE, JsonAccessLogger,
-                            render_prometheus)
+from .observability import (PROM_CONTENT_TYPE, REQUEST_ID_HEADER,
+                            JsonAccessLogger, normalize_request_id,
+                            render_prometheus, retry_after_seconds)
 from .runtime import ActivaMoE
 from .sampling import SamplingParams
 from .stops import StopCondition
@@ -127,9 +128,16 @@ class _Handler(BaseHTTPRequestHandler):
     def _cors(self):
         self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Access-Control-Allow-Headers",
-                         "Content-Type, Authorization")
+                         f"Content-Type, Authorization, {REQUEST_ID_HEADER}")
         self.send_header("Access-Control-Allow-Methods",
                          "GET, POST, DELETE, OPTIONS")
+        # 每个响应都回带 request id：客户端报错时能直接给出可检索的 id，
+        # 与结构化访问日志的 request_id 字段一一对应。
+        rid = getattr(self, "_rid", None)
+        if rid:
+            self.send_header(REQUEST_ID_HEADER, rid)
+        for k, v in (getattr(self, "_extra_headers", None) or {}).items():
+            self.send_header(k, v)
 
     def _json(self, obj, code=200):
         body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
@@ -152,7 +160,11 @@ class _Handler(BaseHTTPRequestHandler):
         if code >= 400:
             with self.server.counter_lock:
                 self.server.n_errors += 1
-        self._json({"error": {"message": str(msg), "code": code}}, code)
+        out = {"error": {"message": str(msg), "code": code}}
+        rid = getattr(self, "_rid", None)
+        if rid:
+            out["request_id"] = rid
+        self._json(out, code)
 
     def send_error(self, code, message=None, explain=None):
         """未知方法/畸形请求行也走统一 JSON 错误契约。
@@ -242,11 +254,16 @@ class _Handler(BaseHTTPRequestHandler):
         self._begun = True
         self._status = None
         self._tokens = 0
-        self._method = method or self.command
+        self._method = method or self.command or "-"
         self._log_path = (self.path.split("?", 1)[0].rstrip("/")
                           or "/")
-        self._rid = srv.begin_request(
+        self._extra_headers = {}
+        rid = srv.begin_request(
             chat=(self._log_path == "/v1/chat/completions"))
+        # 网关/上游可用 X-Request-Id 透传链路 id；服务端生成值兜底
+        upstream = normalize_request_id(
+            self.headers.get(REQUEST_ID_HEADER))
+        self._rid = upstream or rid
         return self._rid
 
     def log_request(self, code="-", size="-"):
@@ -306,6 +323,8 @@ class _Handler(BaseHTTPRequestHandler):
                         for k in list(srv.rate_bucket)[:2048]:
                             srv.rate_bucket.pop(k, None)
                 if len(dq) >= srv.rate_limit:
+                    self._extra_headers["Retry-After"] = str(
+                        retry_after_seconds(dq, now))
                     return (429, "速率超限（每 IP 每分钟）")
                 dq.append(now)
         return None
