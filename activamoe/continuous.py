@@ -98,7 +98,8 @@ class ContinuousScheduler:
             "decode_batches": 0, "prefill_rows": 0,
             "decode_rows": 0, "completed": 0,
             "max_decode_batch": 0, "batch_sizes": [],
-            "fallback_timeouts": 0, "exec_ms": 0.0,
+            "fallback_timeouts": 0, "abandoned_dropped": 0,
+            "exec_ms": 0.0,
             "wait_ms_total": 0.0, "prefill_ms": 0.0,
         }
         self._th = threading.Thread(target=self._loop,
@@ -120,9 +121,11 @@ class ContinuousScheduler:
             self._incoming.append(t)
             self._cv.notify()
         if not t.ev.wait(timeout):
+            t.abandoned = True
+            with self._cv:
+                self._cv.notify()
             with self._lock:
                 self._stats["fallback_timeouts"] += 1
-            t.abandoned = True
             return None
         if t.error is not None:
             raise t.error
@@ -161,6 +164,10 @@ class ContinuousScheduler:
 
     def _decode_one(self, active):
         """跑一个 decode iteration：采样 -> 完成出队 -> 一步 batched 前向。"""
+        # 竞态：active 已从 _active 切片出来后客户端才超时降级
+        active = [t for t in active if not t.abandoned]
+        if not active:
+            return []
         D, W = self.D, self.W
         B = len(active)
         LG = np.stack([t.lg for t in active])
@@ -203,6 +210,8 @@ class ContinuousScheduler:
         return done
 
     def _finish(self, t):
+        if t.abandoned:
+            return
         t.result = Generation(
             text=self.m.decode(t.tokens), tokens=list(t.tokens),
             prompt=t.prompt,
@@ -214,6 +223,26 @@ class ContinuousScheduler:
         t.ev.set()
 
     # ---------------------------------------------------------------- 循环
+    def _drop_abandoned_locked(self):
+        """调用方必须持有 ``_cv``：清掉已超时降级的任务并记账。
+
+        不清理的话，submit 已经降级返回 None，调度器仍会把这些没人等的
+        请求完整 decode 到 max_new_tokens（实测 64 步），白烧 CPU 还把
+        它们计入 completed / requests，吞吐统计虚高。
+        """
+        live_in = deque(t for t in self._incoming if not t.abandoned)
+        live_act = [t for t in self._active if not t.abandoned]
+        dropped = ((len(self._incoming) - len(live_in))
+                   + (len(self._active) - len(live_act)))
+        for coll in (self._incoming, self._active):
+            for t in coll:
+                if t.abandoned:
+                    t.ev.set()
+        self._incoming, self._active = live_in, live_act
+        if dropped:
+            with self._lock:
+                self._stats["abandoned_dropped"] += dropped
+
     def _loop(self):
         while True:
             with self._cv:
@@ -222,6 +251,9 @@ class ContinuousScheduler:
                     self._cv.wait()
                 if self._stop:
                     break
+                self._drop_abandoned_locked()
+                if not self._incoming and not self._active:
+                    continue
                 cold = not self._active
                 new = []
                 while self._incoming and len(new) < self.max_batch:
@@ -246,6 +278,8 @@ class ContinuousScheduler:
                         if added:
                             deadline = (time.perf_counter()
                                         + self.join_window)
+            # join_window 期间可能刚好超时降级
+            new = [t for t in new if not t.abandoned]
             t_start = time.perf_counter()
             active = []
             try:
@@ -262,19 +296,25 @@ class ContinuousScheduler:
                     self._active = self._active[self.max_batch:]
                 if active:
                     done = self._decode_one(active)
+                    dropped = [t for t in active if t.abandoned]
+                    if dropped:
+                        with self._lock:
+                            self._stats["abandoned_dropped"] += len(dropped)
                     # 未完成的放回队首，下个 iteration 继续
                     with self._cv:
                         self._active = [t for t in active
-                                        if t not in done] + self._active
+                                        if t not in done
+                                        and not t.abandoned] + self._active
                     for t in done:
                         self._finish(t)
                         with self._lock:
                             self._stats["completed"] += 1
                             self._stats["wait_ms_total"] += t.wait_ms
-                with self._lock:
-                    self._stats["iterations"] += 1
-                    self._stats["exec_ms"] += (
-                        time.perf_counter() - t_start) * 1000
+                if new or active:
+                    with self._lock:
+                        self._stats["iterations"] += 1
+                        self._stats["exec_ms"] += (
+                            time.perf_counter() - t_start) * 1000
                 # 主动让出 GIL：否则连续 decode 会把新到的 HTTP 请求线程
                 # 饿住，使它们只能作为下一波加入，iteration 数翻倍
                 time.sleep(0.0002)

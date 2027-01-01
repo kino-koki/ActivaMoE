@@ -64,7 +64,7 @@ jobs:
             curl -sf http://127.0.0.1:18080/v1/health > /tmp/health.json && break
             sleep 0.25
           done
-          python -c "import json;h=json.load(open('/tmp/health.json'));assert h['status']=='ok' and h['version']=='0.1a0';print('health ok',h['version'],h['license'])"
+          python -c "import json;h=json.load(open('/tmp/health.json'));assert h['status']=='ok' and h['version']=='0.1a0';assert h['dynamic_batch']['abandoned_dropped']==0,h;print('health ok',h['version'],h['license'])"
           curl -sf -X POST http://127.0.0.1:18080/v1/generate \
             -H 'Content-Type: application/json' \
             -d '{"prompt":"ROMEO: ","max_new_tokens":8}' > /tmp/gen-http.json

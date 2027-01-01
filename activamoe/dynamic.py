@@ -23,7 +23,8 @@ from .sampling import SamplingParams
 
 class _Task:
     __slots__ = ("prompt", "n", "sp", "seed", "key", "ev",
-                 "result", "error", "enqueued", "wait_ms")
+                 "result", "error", "enqueued", "wait_ms",
+                 "abandoned")
 
     def __init__(self, prompt, n, sp, seed):
         self.prompt = prompt
@@ -38,6 +39,7 @@ class _Task:
         self.error = None
         self.enqueued = time.perf_counter()
         self.wait_ms = 0.0
+        self.abandoned = False
 
 
 class DynamicBatcher:
@@ -57,7 +59,7 @@ class DynamicBatcher:
             "max_batch": max_batch,
             "groups": 0, "requests": 0, "max_group": 0,
             "single_groups": 0, "exec_ms": 0.0, "wait_ms_total": 0.0,
-            "fallback_timeouts": 0,
+            "fallback_timeouts": 0, "abandoned_dropped": 0,
         }
         self._th = threading.Thread(target=self._loop,
                                     name="activamoe-dynbatch",
@@ -75,6 +77,11 @@ class DynamicBatcher:
             self._tasks.append(t)
             self._cv.notify()
         if not t.ev.wait(timeout):
+            # 标记放弃：否则调度器仍会把这个没人等的结果算完，白烧 CPU
+            # 还把它计进 requests，让吞吐统计虚高
+            t.abandoned = True
+            with self._cv:
+                self._cv.notify()
             with self._lock:
                 self._stats["fallback_timeouts"] += 1
             return None            # 降级：调用方走原逐请求路径
@@ -83,6 +90,22 @@ class DynamicBatcher:
         return t.result
 
     # ---------------------------------------------------------------- 循环
+    def _drop_abandoned_locked(self):
+        """调用方必须持有 ``_cv``：清掉已超时降级的任务并记账。"""
+        live = deque()
+        dropped = 0
+        while self._tasks:
+            t = self._tasks.popleft()
+            if t.abandoned:
+                t.ev.set()
+                dropped += 1
+            else:
+                live.append(t)
+        self._tasks = live
+        if dropped:
+            with self._lock:
+                self._stats["abandoned_dropped"] += dropped
+
     def _loop(self):
         while True:
             with self._cv:
@@ -90,6 +113,9 @@ class DynamicBatcher:
                     self._cv.wait()
                 if self._stop:
                     break
+                self._drop_abandoned_locked()
+                if not self._tasks:
+                    continue
                 first = self._tasks.popleft()
                 key = first.key
                 group = [first]
@@ -101,18 +127,37 @@ class DynamicBatcher:
                     self._cv.wait(rem)
                     # 摘出同 key 的任务；异 key 留到下一轮当组长
                     kept = deque()
+                    dropped = 0
                     while self._tasks:
                         x = self._tasks.popleft()
-                        if x.key == key and len(group) < self.max_batch:
+                        if x.abandoned:
+                            x.ev.set()
+                            dropped += 1
+                        elif x.key == key and len(group) < self.max_batch:
                             group.append(x)
                         else:
                             kept.append(x)
                     self._tasks.extend(kept)
+                    if dropped:
+                        with self._lock:
+                            self._stats["abandoned_dropped"] += dropped
                     if len(group) >= self.max_batch:
                         break
             self._run(group)
 
     def _run(self, group):
+        # group 已从队列摘出，可能在 _run 开始前刚好超时降级
+        live = [t for t in group if not t.abandoned]
+        dropped = len(group) - len(live)
+        for t in group:
+            if t.abandoned:
+                t.ev.set()
+        if dropped:
+            with self._lock:
+                self._stats["abandoned_dropped"] += dropped
+        if not live:
+            return
+        group = live
         t_start = time.perf_counter()
         for t in group:
             t.wait_ms = (t_start - t.enqueued) * 1000
@@ -126,20 +171,24 @@ class DynamicBatcher:
                     f"攒批 runner 返回 {0 if gens is None else len(gens)} "
                     f"个结果，期望 {len(group)}")
             for t, g in zip(group, gens):
-                t.result = g
+                if not t.abandoned:
+                    t.result = g
         except Exception as e:
             for t in group:
                 t.error = e
         finally:
             exec_ms = (time.perf_counter() - t_start) * 1000
+            live = [t for t in group if not t.abandoned]
             with self._lock:
                 st = self._stats
-                st["groups"] += 1
-                st["requests"] += len(group)
-                st["max_group"] = max(st["max_group"], len(group))
-                st["single_groups"] += int(len(group) == 1)
+                st["abandoned_dropped"] += len(group) - len(live)
+                if live:
+                    st["groups"] += 1
+                    st["requests"] += len(live)
+                    st["max_group"] = max(st["max_group"], len(live))
+                    st["single_groups"] += int(len(live) == 1)
                 st["exec_ms"] += exec_ms
-                st["wait_ms_total"] += sum(t.wait_ms for t in group)
+                st["wait_ms_total"] += sum(t.wait_ms for t in live)
             for t in group:
                 t.ev.set()
 

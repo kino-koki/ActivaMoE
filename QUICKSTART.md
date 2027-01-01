@@ -39,7 +39,7 @@ wheel 内附 `LICENSE` 全文与 `METADATA` 许可证声明（MITNC-1.0，
 
 ```bash
 activamoe --version                          # 版本号 + 许可证标识
-python -m pytest -q tests                    # 168 项标准回归（或 python -m unittest discover -s tests）
+python -m pytest -q tests                    # 173 项标准回归（或 python -m unittest discover -s tests）
 python -m activamoe.cli verify --model ./served_model
 python -m activamoe.cli selftest --model ./served_model   # 48 项真 HTTP 端到端自检
 ```
@@ -305,6 +305,12 @@ activamoe bench-dynamic --model ./served_model --concurrency 8 --repeats 9
 代价是单请求多等 **2.8~6.7 ms**。会话、SSE、`strict` 请求自动降级走原路径。
 注意 `--max-concurrency` 会限制攒批组大小。历史吞吐数字都是无攒批条件下
 测的，复现旧基线请加 `--no-dynamic-batch`。
+
+`submit` 超时降级（`fallback_timeouts`）后，调度器会把没人等的任务标记
+为放弃并在各阶段剔除，计入 `abandoned_dropped`，不再把它算到底也不把
+它计进 `requests` / `completed`；`/v1/health` 的 `dynamic_batch` 可直接
+看到这两个字段。continuous 的空转循环也不再虚增 `iterations`。
+由 `tests/test_scheduler_abandon.py` 守护。
 
 ## 5a. 批推理（MoE 分组专家）
 
