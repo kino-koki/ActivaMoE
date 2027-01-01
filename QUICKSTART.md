@@ -39,7 +39,7 @@ wheel 内附 `LICENSE` 全文与 `METADATA` 许可证声明（MITNC-1.0，
 
 ```bash
 activamoe --version                          # 版本号 + 许可证标识
-python -m pytest -q tests                    # 132 项标准回归（或 python -m unittest discover -s tests）
+python -m pytest -q tests                    # 146 项标准回归（或 python -m unittest discover -s tests）
 python -m activamoe.cli verify --model ./served_model
 python -m activamoe.cli selftest --model ./served_model   # 48 项真 HTTP 端到端自检
 ```
@@ -263,6 +263,12 @@ activamoe serve --model ./served_model --session-ttl 300 --session-limit 32
 `num_experts_per_tok > num_experts`、`eos_token_id` 越界等都会给出
 可操作的中文错误（exit 2），不会等权重加载或前向时才炸，也不会打
 traceback。
+
+`manifest.json` 同样在加载时校验：顶层必须是对象、`slot_bytes` 合法、
+`shards` 长度等于 `L × E`、每项 `sha256` 是 64 位十六进制且 `bytes`
+为正整数；`verify` / `quantize` 还要求它必须存在。极短的分片文件会
+明确报出「分片 LxEe 不完整」，而不是 `struct.error` / `IndexError`
+traceback。这些由 `tests/test_manifest.py` 守护，新模块也随 wheel 分发。
 
 `dense.npz` 也会在加载时按 `runtime_config.json` 逐张量核对形状
 （`tok_emb`、`pos_emb`、`head`、各层 `Wq/Wk/Wv/Wo`、`router`、

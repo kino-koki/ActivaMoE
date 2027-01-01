@@ -28,6 +28,7 @@ from typing import Iterator
 
 from .sampling import SamplingParams, sample
 from .stops import StopCondition, _parse_eos as _parse_eos_ids
+from .manifest import load_manifest
 from .version import (VERSION as PKG_VERSION, DISPLAY_VERSION,
                       LICENSE_ID)
 
@@ -566,12 +567,7 @@ class ActivaMoE:
         cfg = ModelConfig.load(os.path.join(model_dir, "runtime_config.json"))
         dense = load_dense(model_dir, cfg)
         if manifest is None:
-            mp = os.path.join(model_dir, "manifest.json")
-            if os.path.exists(mp):
-                with open(mp, encoding="utf-8") as f:
-                    manifest = json.load(f)
-            else:
-                manifest = {}
+            manifest = load_manifest(model_dir, cfg)
         store = ExpertStore(model_dir, cfg, backend=backend,
                             budget_mib=budget_mib, manifest=manifest,
                             weight_mode=weight_mode,

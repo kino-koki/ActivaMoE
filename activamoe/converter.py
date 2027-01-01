@@ -155,8 +155,8 @@ def verify(model_dir: str, quiet: bool = False) -> dict:
     """逐分片校验 magic/版本/形状/SHA256，并做一次三后端一致性抽查。"""
     from .runtime import ActivaMoE
     cfg = ModelConfig.load(os.path.join(model_dir, "runtime_config.json"))
-    with open(os.path.join(model_dir, "manifest.json"), encoding="utf-8") as f:
-        man = json.load(f)
+    from .manifest import load_manifest
+    man = load_manifest(model_dir, cfg, required=True)
     from .quant import QMAGIC, QHEADER, QVERSION
     slot = man["slot_bytes"]
     is_q = raw_magic = None
@@ -167,6 +167,10 @@ def verify(model_dir: str, quiet: bool = False) -> dict:
             for e in range(cfg.E):
                 f.seek(e * slot)
                 raw = f.read(slot)
+                if len(raw) < QHEADER.size:
+                    raise ValueError(
+                        f"分片 L{l}E{e} 不完整（{len(raw)} 字节，"
+                        f"槽位 {slot} 字节）")
                 mg = bytes(raw[:4])
                 if mg == QMAGIC:
                     h = QHEADER.unpack_from(raw, 0)

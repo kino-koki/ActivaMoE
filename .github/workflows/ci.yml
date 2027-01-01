@@ -126,6 +126,7 @@ jobs:
           assert 'License: MITNC-1.0' in meta, meta
           assert 'activamoe-0.1a0.dist-info/LICENSE' in z.namelist()
           assert 'activamoe/version.py' in z.namelist()
+          assert 'activamoe/manifest.py' in z.namelist()
           print('wheel metadata OK:', p)
           PY
 

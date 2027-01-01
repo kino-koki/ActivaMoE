@@ -275,6 +275,8 @@ def quantize_model(src_dir: str, out_dir: str, dtype: str = "int4",
     if axis not in AXES:
         raise ValueError("axis 只能是 tensor / channel")
     cfg = ModelConfig.load(os.path.join(src_dir, "runtime_config.json"))
+    from .manifest import load_manifest
+    load_manifest(src_dir, cfg, required=True)  # 源清单必须完整有效
     load_dense(src_dir, cfg)                  # 确保源目录完整
     dt, ax = DTYPES[dtype], AXES[axis]
     os.makedirs(os.path.join(out_dir, "shards"), exist_ok=True)
@@ -293,6 +295,10 @@ def quantize_model(src_dir: str, out_dir: str, dtype: str = "int4",
             for e in range(cfg.E):
                 f.seek(e * src_slot)
                 raw = f.read(src_slot)
+                if len(raw) != src_slot:
+                    raise ValueError(
+                        f"源分片 L{l}E{e} 不完整（读取 {len(raw)} 字节，"
+                        f"期望 fp32 槽位 {src_slot} 字节）")
                 (magic, ver, _l, _e, d, ff, k,
                  n1, n2, n3, n4, sha) = HEADER.unpack_from(raw, 0)
                 if magic != MAGIC or ver != VERSION:
