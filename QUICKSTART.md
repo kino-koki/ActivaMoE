@@ -39,7 +39,7 @@ wheel 内附 `LICENSE` 全文与 `METADATA` 许可证声明（MITNC-1.0，
 
 ```bash
 activamoe --version                          # 版本号 + 许可证标识
-python -m pytest -q tests                    # 42 项标准回归（或 python -m unittest discover -s tests）
+python -m pytest -q tests                    # 50 项标准回归（或 python -m unittest discover -s tests）
 python -m activamoe.cli verify --model ./served_model
 python -m activamoe.cli selftest --model ./served_model   # 48 项真 HTTP 端到端自检
 ```
@@ -178,6 +178,16 @@ curl -s -X POST http://127.0.0.1:8080/v1/chat/completions \
   -d '{"messages":[{"role":"user","content":"ROMEO: "}],
        "max_new_tokens":8,"temperature":0.8,"top_p":0.9,"seed":7}'
 ```
+
+**服务契约**：每个请求有唯一响应 id（普通 `gen-N`、chat `chatcmpl-N`，
+并发下也不会重复）；`usage` 同时给 `prompt_chars`、`prompt_tokens`、
+`completion_tokens`、`total_tokens`。`GET /v1/models` 会带
+`engine_version` 与 `license`。`/v1/stats` 与 `/v1/metrics` 的 `requests`
+是**总 HTTP 请求数**，`errors` 覆盖所有 4xx/5xx（含鉴权失败、未知路径、
+并发/限流超限），所以 `error_rate` 始终在 0..1。5xx 只回通用错误文案，
+内部异常仅在 `--quiet` 未开启时打服务端日志，不回传客户端。
+`DELETE /v1/sessions/<id>` 删不存在的会话返回 404，成功返回
+`{"deleted": true}`。这些由 `tests/test_service_contract.py` 守护。
 
 护栏（可选）：`--api-key KEY`、`--rate-limit 120`、`--max-concurrency 16`。
 鉴权用 `Authorization: Bearer KEY`；探活路径 `/v1/health`、`/health`、`/`

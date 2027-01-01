@@ -28,9 +28,11 @@
 """
 from __future__ import annotations
 
+import itertools
 import json
 import math
 import signal
+import sys
 import threading
 import time
 from collections import deque
@@ -108,7 +110,24 @@ class _Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def _err(self, msg, code=400):
+        # 所有 4xx/5xx 统一计入错误率；此前 401/429/404 在 _gate 里直接
+        # return，metrics 的 error_rate 完全看不到它们。
+        if code >= 400:
+            with self.server.counter_lock:
+                self.server.n_errors += 1
         self._json({"error": {"message": str(msg), "code": code}}, code)
+
+    def _note_error(self):
+        """流式路径没有 _err（响应头已发出），单独补记错误数。"""
+        with self.server.counter_lock:
+            self.server.n_errors += 1
+
+    def _server_error(self, label, exc=None):
+        """5xx 不把内部异常文本回给客户端，只在 verbose 时打服务端日志。"""
+        if exc is not None and getattr(self.server, "verbose", False):
+            print(f"[activamoe] {label}: {exc!r}", file=sys.stderr,
+                  flush=True)
+        self._err(label, 500)
 
     def _body(self):
         try:
@@ -183,17 +202,17 @@ class _Handler(BaseHTTPRequestHandler):
             if len(srv.latencies) > 4000:
                 srv.latencies = srv.latencies[-4000:]
             srv.total_tokens += tokens
-            if not ok:
-                srv.n_errors += 1
 
     # ---------------- 路由 ----------------
     def do_OPTIONS(self):
+        self.server.note_request()
         self.send_response(204)
         self._cors()
         self.send_header("Content-Length", "0")
         self.end_headers()
 
     def do_GET(self):
+        self.server.note_request()
         p = self.path.split("?")[0].rstrip("/") or "/"
         g = self._gate(p)
         if g:
@@ -211,24 +230,27 @@ class _Handler(BaseHTTPRequestHandler):
             self._json({"object": "list", "data": [{
                 "id": h["model_type"], "object": "model",
                 "owned_by": "activamoe", "backend": h["backend"],
+                "engine_version": h["version"],
+                "license": h["license"],
                 "params": h["params"]}]})
         elif p == "/v1/stats":
+            reqs, errors = self.server.counters()
             self._json({"uptime_s": round(time.time()
                                          - self.server.started, 1),
-                        "requests": self.server.n_requests,
-                        "errors": self.server.n_errors,
+                        "requests": reqs,
+                        "errors": errors,
                         "store": m.store.snapshot()})
         elif p == "/v1/metrics":
+            reqs, errors = self.server.counters()
             with self.server.metrics_lock:
                 lat = list(self.server.latencies)
                 self._json({
                     "uptime_s": round(time.time()
                                       - self.server.started, 1),
-                    "requests": self.server.n_requests,
-                    "errors": self.server.n_errors,
+                    "requests": reqs,
+                    "errors": errors,
                     "error_rate": round(
-                        self.server.n_errors
-                        / max(self.server.n_requests, 1), 4),
+                        errors / max(reqs, 1), 4),
                     "total_tokens": self.server.total_tokens,
                     "latency_ms": {
                         "count": len(lat),
@@ -251,14 +273,18 @@ class _Handler(BaseHTTPRequestHandler):
             self._err(f"未知路径 {p}", 404)
 
     def do_DELETE(self):
+        self.server.note_request()
         p = self.path.split("?")[0].rstrip("/")
         g = self._gate(p)
         if g:
             self._err(g[1], g[0]); return
         if p.startswith("/v1/sessions/"):
             sid = p.rsplit("/", 1)[-1]
-            self._json({"deleted": self.server.model.close_session(sid),
-                        "session_id": sid})
+            deleted = self.server.model.close_session(sid)
+            if not deleted:
+                self._err(f"会话不存在或已过期: {sid}", 404)
+                return
+            self._json({"deleted": True, "session_id": sid})
         else:
             self._err(f"未知路径 {p}", 404)
 
@@ -296,26 +322,37 @@ class _Handler(BaseHTTPRequestHandler):
             self.wfile.flush()
             return True
         except (BrokenPipeError, ConnectionResetError):
+            self._note_error()
             return False
         except Exception as e:
+            if getattr(self.server, "verbose", False):
+                print(f"[activamoe] 批量流式生成失败: {e!r}",
+                      file=sys.stderr, flush=True)
+            self._note_error()
             try:
                 self.wfile.write(("data: " + json.dumps(
-                    {"error": str(e)}, ensure_ascii=False)
+                    {"error": "批量流式生成失败"}, ensure_ascii=False)
                     + "\n\n").encode("utf-8"))
                 self.wfile.flush()
             except OSError:
                 pass
             return False
 
-    def _completion(self, m, p, prompt, g2, sid=None):
-        out = {"id": f"gen-{self.server.n_requests}",
+    def _completion(self, m, p, prompt, g2, sid=None, rid=None,
+                    prompt_tokens=None):
+        n_out = len(g2.tokens)
+        usage = {"prompt_chars": len(prompt),
+                 "completion_tokens": n_out}
+        if prompt_tokens is not None:
+            usage["prompt_tokens"] = prompt_tokens
+            usage["total_tokens"] = prompt_tokens + n_out
+        out = {"id": rid or f"gen-{self.server.counters()[0]}",
                "object": ("chat.completion" if p ==
                           "/v1/chat/completions"
                           else "text_completion"),
                "created": int(time.time()),
                "model": m.config.model_type,
-               "usage": {"prompt_chars": len(prompt),
-                         "completion_tokens": len(g2.tokens)},
+               "usage": usage,
                "stats": g2.stats}
         reason = getattr(g2, "finish_reason", "length")
         if p == "/v1/chat/completions":
@@ -335,6 +372,8 @@ class _Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         p = self.path.split("?")[0].rstrip("/")
+        rid = self.server.note_request(
+            chat=(p == "/v1/chat/completions"))
         g = self._gate(p)
         if g:
             self._err(g[1], g[0]); return
@@ -358,7 +397,6 @@ class _Handler(BaseHTTPRequestHandler):
                 self._json({"session_id": sid, "object": "session"})
                 ok = True
                 return
-            self.server.n_requests += 1
             try:
                 req = self._body()
             except ValueError as e:
@@ -404,7 +442,7 @@ class _Handler(BaseHTTPRequestHandler):
                 except ValueError as e:
                     self._err(e, 400); return
                 except Exception as e:
-                    self._err(f"批生成失败: {e}", 500); return
+                    self._server_error("批生成失败", e); return
                 tokens = sum(len(x.tokens) for x in br.results)
                 self._json({
                     "object": "batch.completion",
@@ -473,7 +511,8 @@ class _Handler(BaseHTTPRequestHandler):
                     g2 = None          # 攒批失败静默降级到逐请求
                 if g2 is not None:
                     tokens = len(g2.tokens)
-                    self._completion(m, p, prompt, g2, sid)
+                    self._completion(m, p, prompt, g2, sid, rid,
+                                     len(m._ctx(prompt, n)))
                     ok = True
                     return
 
@@ -486,9 +525,11 @@ class _Handler(BaseHTTPRequestHandler):
                           else m.generate(prompt, max_new_tokens=n,
                                           sampling=sp, stop=stop_cond))
                 except Exception as e:
-                    self._err(f"生成失败: {e}", 500); return
+                    self._server_error("生成失败", e); return
                 tokens = len(g2.tokens)
-                self._completion(m, p, prompt, g2, sid)
+                ptok = (max(1, len(m.encode(prompt))) if sid
+                        else len(m._ctx(prompt, n)))
+                self._completion(m, p, prompt, g2, sid, rid, ptok)
                 ok = True
         finally:
             self._record(ok, (time.perf_counter() - t0) * 1000, tokens)
@@ -521,11 +562,16 @@ class _Handler(BaseHTTPRequestHandler):
             self.wfile.flush()
             return True
         except (BrokenPipeError, ConnectionResetError):
+            self._note_error()
             return False
         except Exception as e:
+            if getattr(self.server, "verbose", False):
+                print(f"[activamoe] 流式生成失败: {e!r}",
+                      file=sys.stderr, flush=True)
+            self._note_error()
             try:
                 self.wfile.write(("data: " + json.dumps(
-                    {"error": str(e)}, ensure_ascii=False)
+                    {"error": "流式生成失败"}, ensure_ascii=False)
                     + "\n\n").encode("utf-8"))
                 self.wfile.flush()
             except OSError:
@@ -564,6 +610,10 @@ class ActivaMoEServer(ThreadingHTTPServer):
         self.started = time.time()
         self.n_requests = 0
         self.n_errors = 0
+        # 之前响应 id 取自 ``n_requests`` 的当前值，并发下 24 个请求只
+        # 有 12 个不同 id；计数也是无锁的 += 。统一收进 counter_lock。
+        self.counter_lock = threading.Lock()
+        self._request_seq = itertools.count(1)
         self.verbose = verbose
         self.api_key = api_key
         self.rate_limit = int(rate_limit)
@@ -575,6 +625,21 @@ class ActivaMoEServer(ThreadingHTTPServer):
         self.metrics_lock = threading.Lock()
         self.latencies = []
         self.total_tokens = 0
+
+    def note_request(self, chat: bool = False):
+        """每个 HTTP 请求开头调用：原子分配序号/唯一 id 并累计请求数。
+
+        分母用总请求数，401/404/429 才能进入 error_rate 而不是算出 >1。
+        """
+        with self.counter_lock:
+            seq = next(self._request_seq)
+            self.n_requests += 1
+        prefix = "chatcmpl-" if chat else "gen-"
+        return f"{prefix}{seq}"
+
+    def counters(self):
+        with self.counter_lock:
+            return self.n_requests, self.n_errors
 
     def _dyn_runner(self, prompts, n, sp, seeds):
         from .batch import BatchEngine
