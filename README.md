@@ -1,5 +1,6 @@
 # ActivaMoE
 
+[![CI](https://github.com/kino-koki/ActivaMoE/actions/workflows/ci.yml/badge.svg)](https://github.com/kino-koki/ActivaMoE/actions/workflows/ci.yml)
 
 > ⚠️ **0.1α · 仅试验阶段 · 完全未在 GPU 上实测**
 >
