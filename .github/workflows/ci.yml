@@ -66,6 +66,11 @@ jobs:
             -H 'Content-Type: application/json' \
             -d '{"prompt":"ROMEO: ","max_new_tokens":8}' > /tmp/gen-http.json
           python -c "import json;d=json.load(open('/tmp/gen-http.json'));print('generate ok:',d)"
+          code=$(curl -s -o /tmp/bad.json -w '%{http_code}' \
+            -X POST http://127.0.0.1:18080/v1/generate \
+            -H 'Content-Type: application/json' \
+            -d '{"prompt":"x","max_new_tokens":-3}')
+          if [ "$code" != 400 ]; then echo "非法参数应返回 400，实际 $code"; cat /tmp/bad.json; exit 1; fi
 
       - name: 结构化输出与非法参数回归
         run: |

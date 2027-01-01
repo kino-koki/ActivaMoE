@@ -12,6 +12,7 @@
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 import numpy as np
@@ -27,12 +28,28 @@ class SamplingParams:
     seed: int = 0
 
     @classmethod
-    def from_dict(cls, d: dict):
+    def from_dict(cls, d: dict, strict: bool = False):
+        """从请求字典构造采样参数。
+
+        ``strict=False``（默认）保持历史的「静默钳到合法区间」行为，
+        供内部与离线实验复用；HTTP 入口必须用 ``strict=True``：非法值
+        应变成 400，而不是悄悄改成 greedy / top_p=1.0 让用户以为模型坏了。
+        ``NaN`` / ``Infinity`` 在任何模式下都不再被当成合法数字。
+        """
         def f(k, default, lo, hi):
+            raw = d.get(k, default)
             try:
-                v = float(d.get(k, default))
+                v = float(raw)
             except (TypeError, ValueError):
-                v = default
+                if strict:
+                    raise ValueError(f"{k} 必须是数字（当前 {raw!r})")
+                v = float(default)
+            if not math.isfinite(v):
+                if strict:
+                    raise ValueError(f"{k} 必须是有限数字（当前 {raw!r}）")
+                v = float(default)
+            if strict and not (lo <= v <= hi):
+                raise ValueError(f"{k} 必须在 [{lo}, {hi}] 内（当前 {v}）")
             return max(lo, min(v, hi))
         return cls(
             temperature=f("temperature", 0.0, 0.0, 5.0),

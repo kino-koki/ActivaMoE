@@ -39,7 +39,7 @@ wheel 内附 `LICENSE` 全文与 `METADATA` 许可证声明（MITNC-1.0，
 
 ```bash
 activamoe --version                          # 版本号 + 许可证标识
-python -m pytest -q tests                    # 12 项标准回归（或 python -m unittest discover -s tests）
+python -m pytest -q tests                    # 20 项标准回归（或 python -m unittest discover -s tests）
 python -m activamoe.cli verify --model ./served_model
 python -m activamoe.cli selftest --model ./served_model   # 48 项真 HTTP 端到端自检
 ```
@@ -148,7 +148,15 @@ curl -s -X POST http://127.0.0.1:8080/v1/chat/completions \
 ```
 
 护栏（可选）：`--api-key KEY`、`--rate-limit 120`、`--max-concurrency 16`。
-鉴权用 `Authorization: Bearer KEY`，`/v1/health` 免检且不消耗限流额度。
+鉴权用 `Authorization: Bearer KEY`；探活路径 `/v1/health`、`/health`、`/`
+一律免检且不消耗限流额度，其余路径仍需鉴权。
+
+**请求参数契约**：非法值一律返回 400 并带中文原因，不会静默钳制、
+也不会漏成 500。`max_new_tokens`（或 `max_tokens`）范围 **1..1024**；
+`seed` 为 0..2147483647；`temperature` 0..5、`top_p` 0..1、
+`repetition_penalty` 1..3。`NaN` / `Infinity`、非整数小数、
+布尔型整数、非 JSON 对象的请求体都会被拒绝。`session_id` 必须是字符串。
+这些由 `tests/test_http_validation.py` 在 CI 中守护。
 
 ## 5a0. 透明自动攒批（默认开）
 

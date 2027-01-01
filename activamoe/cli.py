@@ -374,7 +374,7 @@ def build_parser():
 # 允许为 0 的参数（0 有明确语义：不缓存 / greedy / 不限流 …）
 _NONNEGATIVE = ("budget", "temperature", "max_new_tokens", "rate_limit",
                 "max_concurrency", "batch_window_ms", "join_window_ms",
-                "warmup", "repeats", "seeds")
+                "warmup", "repeats", "seeds", "seed")
 # 必须 >= 1 的参数
 _POSITIVE = ("workers", "batch_max", "requests", "concurrency",
              "tokens", "batch_size", "port")

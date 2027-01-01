@@ -29,6 +29,7 @@
 from __future__ import annotations
 
 import json
+import math
 import signal
 import threading
 import time
@@ -41,6 +42,10 @@ from .sampling import SamplingParams
 GENERATE_PATHS = ("/v1/generate", "/v1/completions",
                   "/v1/chat/completions", "/v1/batch_generate")
 MAX_BATCH = 64
+MAX_NEW_TOKENS = 1024
+MAX_SEED = 2**31 - 1
+# 探活别名统一免鉴权、免限流（文档一直承诺 "health 免检"）
+HEALTH_PATHS = ("/v1/health", "/health", "/")
 
 
 def _percentile(vals, q):
@@ -49,6 +54,35 @@ def _percentile(vals, q):
     a = sorted(vals)
     i = min(len(a) - 1, int(round(q * (len(a) - 1))))
     return round(a[i], 2)
+
+
+def _int_field(req, name, default, lo, hi, aliases=()):
+    """解析请求里的整数字段：非法值抛 ValueError（HTTP 层转成 400）。
+
+    以前用 ``max(1, min(int(...), 1024))`` 静默钳制，``max_new_tokens=-3``
+    会返回 200 且生成 1 个 token，``seed=-1`` 更是漏到 500。统一在这里
+    拒绝越界、非整数小数、布尔与非有限值。
+    """
+    raw = req.get(name)
+    if raw is None:
+        for a in aliases:
+            raw = req.get(a)
+            if raw is not None:
+                break
+    if raw is None:
+        raw = default
+    if isinstance(raw, bool) or not isinstance(raw, (int, float, str)):
+        raise ValueError(f"{name} 必须是整数（当前 {raw!r}）")
+    try:
+        v = int(raw)
+    except (TypeError, ValueError):
+        raise ValueError(f"{name} 必须是整数（当前 {raw!r}）") from None
+    if isinstance(raw, float):
+        if not math.isfinite(raw) or raw != v:
+            raise ValueError(f"{name} 必须是整数（当前 {raw!r}）")
+    if not (lo <= v <= hi):
+        raise ValueError(f"{name} 必须在 [{lo}, {hi}] 内（当前 {v}）")
+    return v
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -76,16 +110,25 @@ class _Handler(BaseHTTPRequestHandler):
         self._json({"error": {"message": str(msg), "code": code}}, code)
 
     def _body(self):
-        n = int(self.headers.get("Content-Length", "0") or 0)
-        if n <= 0:
+        try:
+            n = int(self.headers.get("Content-Length", "0") or 0)
+        except (TypeError, ValueError):
+            raise ValueError("Content-Length 必须是非负整数") from None
+        if n < 0:
+            raise ValueError("Content-Length 不能为负")
+        if n == 0:
             return {}
         if n > 1 << 20:
             raise ValueError("请求体过大（上限 1 MiB）")
         raw = self.rfile.read(n)
         try:
-            return json.loads(raw.decode("utf-8"))
+            obj = json.loads(raw.decode("utf-8"))
         except Exception as e:
             raise ValueError(f"JSON 解析失败: {e}") from e
+        # 常量、数组、null 会在后面被当成 dict 解包而抛 500
+        if not isinstance(obj, dict):
+            raise ValueError("请求体必须是 JSON 对象")
+        return obj
 
     def log_message(self, fmt, *args):
         if getattr(self.server, "verbose", False):
@@ -96,12 +139,12 @@ class _Handler(BaseHTTPRequestHandler):
         """返回 None 表示放行，否则返回 (code, message)。"""
         srv = self.server
         key = srv.api_key
-        if key and path != "/v1/health":
+        if key and path not in HEALTH_PATHS:
             auth = self.headers.get("Authorization", "")
             if auth != f"Bearer {key}":
                 return (401, "需要 Authorization: Bearer <api-key>")
         # 探活不消耗限流额度（生产惯例），否则健康检查会先把自己挡掉
-        if srv.rate_limit > 0 and path != "/v1/health":
+        if srv.rate_limit > 0 and path not in HEALTH_PATHS:
             ip = self.client_address[0]
             now = time.time()
             with srv.gate_lock:
@@ -308,7 +351,7 @@ class _Handler(BaseHTTPRequestHandler):
                 except ValueError as e:
                     self._err(e, 400); return
                 sid = self.server.model.create_session(
-                    seed=int(req.get("seed", 0) or 0))
+                    seed=_int_field(req, "seed", 0, 0, MAX_SEED))
                 self._json({"session_id": sid, "object": "session"})
                 ok = True
                 return
@@ -328,18 +371,18 @@ class _Handler(BaseHTTPRequestHandler):
                 if not all(isinstance(x, str) for x in prompts):
                     self._err("prompts 元素必须是字符串", 400); return
                 try:
-                    bn = max(1, min(int(req.get(
-                        "max_new_tokens",
-                        req.get("max_tokens", 16))), 1024))
-                    bsp = SamplingParams.from_dict(req)
-                    bsp.seed = int(req.get("seed", 0) or 0)
+                    bn = _int_field(req, "max_new_tokens", 16, 1,
+                                    MAX_NEW_TOKENS, aliases=("max_tokens",))
+                    bsp = SamplingParams.from_dict(req, strict=True)
+                    bsp.seed = _int_field(req, "seed", 0, 0, MAX_SEED)
                     bseeds = req.get("seeds")
                     if bseeds is not None:
                         if (not isinstance(bseeds, list)
                                 or len(bseeds) != len(prompts)):
                             self._err("seeds 必须是与 prompts 等长的数组",
                                       400); return
-                        bseeds = [int(x) for x in bseeds]
+                        bseeds = [_int_field({"seed": x}, "seed", 0, 0,
+                                             MAX_SEED) for x in bseeds]
                 except (TypeError, ValueError) as e:
                     self._err(f"参数非法: {e}", 400); return
                 bstrict = bool(req.get("strict", False))
@@ -391,16 +434,17 @@ class _Handler(BaseHTTPRequestHandler):
             if not isinstance(prompt, str):
                 self._err("prompt 必须是字符串", 400); return
             try:
-                n = int(req.get("max_new_tokens",
-                                req.get("max_tokens", 16)))
-                seed = int(req.get("seed", 0) or 0)
-                sp = SamplingParams.from_dict(req)
+                n = _int_field(req, "max_new_tokens", 16, 1,
+                               MAX_NEW_TOKENS, aliases=("max_tokens",))
+                seed = _int_field(req, "seed", 0, 0, MAX_SEED)
+                sp = SamplingParams.from_dict(req, strict=True)
                 sp.seed = seed
             except (TypeError, ValueError) as e:
                 self._err(f"参数非法: {e}", 400); return
-            n = max(1, min(n, 1024))
             stream = bool(req.get("stream", False))
             sid = req.get("session_id")
+            if sid is not None and not isinstance(sid, str):
+                self._err("session_id 必须是字符串", 400); return
             m = self.server.model
 
             if sid:
