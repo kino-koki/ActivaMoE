@@ -95,6 +95,50 @@ class TestMetadata(unittest.TestCase):
             m.close()
 
 
+class TestCIWorkflow(unittest.TestCase):
+    """CI 配置本身也要被守护。
+
+    曾出现 ``runs-on`` 在 verify 作业里写了两次，导致工作流无效：
+    run 显示 failure 却生成 0 个 job，排查成本很高。这里用标准库
+    做轻量结构检查，不引入 PyYAML 依赖。
+    """
+
+    def _lines(self):
+        with open(os.path.join(ROOT, ".github", "workflows", "ci.yml"),
+                  encoding="utf-8") as f:
+            return [l.rstrip("\n") for l in f
+                    if l.strip() and not l.lstrip().startswith("#")]
+
+    def test_jobs_and_triggers_present(self):
+        lines = self._lines()
+        self.assertIn("on:", [l.strip() for l in lines])
+        jobs = [l.strip()[:-1] for l in lines
+                if l.startswith("  ") and not l.startswith("    ")
+                and l.rstrip().endswith(":")]
+        self.assertIn("verify", jobs)
+        self.assertIn("e2e", jobs)
+
+    def test_no_duplicate_job_level_keys(self):
+        seen = {}
+        job = None
+        for l in self._lines():
+            if (l.startswith("  ") and not l.startswith("    ")
+                    and l.rstrip().endswith(":")):
+                job = l.strip()[:-1]
+            elif l.startswith("    ") and not l.startswith("      ") \
+                    and ":" in l:
+                key = l.strip().split(":", 1)[0]
+                seen.setdefault((job, key), 0)
+                seen[(job, key)] += 1
+        dup = [k for k, v in seen.items() if v > 1]
+        self.assertEqual(dup, [], f"作业级键重复: {dup}")
+
+    def test_e2e_installs_requests(self):
+        text = "\n".join(self._lines())
+        self.assertIn("requests>=2.28", text,
+                      "e2e 自检依赖 requests，漏装会让作业永远 import 失败")
+
+
 class TestRuntime(unittest.TestCase):
     """核心承诺：三后端同一前向，输出逐 token 一致。"""
 
