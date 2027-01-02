@@ -143,6 +143,40 @@ class TestStreamStateConsistency(unittest.TestCase):
         finally:
             it.close()
 
+    def test_active_generation_is_immune_to_ttl_and_lru(self):
+        """网络背压卡住 _iter 时，active 计数比 last_used 更可靠。"""
+        self.m.session_ttl = 0.2
+        self.m.session_limit = 2
+        sid = self.m.create_session()
+        sess = self.m._get_session(sid)
+        sess["active"] = 1                 # 模拟正在生成、写被背压阻塞
+        try:
+            time.sleep(0.3)                # 远超 TTL
+            self.assertIn(sid, [x["id"] for x in self.m.list_sessions()],
+                          "活跃会话被 TTL 回收")
+            for _ in range(3):             # LRU 压力
+                self.m.create_session()
+            self.assertIn(sid, [x["id"] for x in self.m.list_sessions()],
+                          "活跃会话被 LRU 淘汰")
+            self.assertTrue([x["active"] for x in self.m.list_sessions()
+                             if x["id"] == sid][0])
+        finally:
+            sess["active"] = 0
+        time.sleep(0.25)
+        self.assertNotIn(sid, [x["id"] for x in self.m.list_sessions()],
+                         "活跃结束后应恢复按 TTL 回收")
+
+    def test_active_counter_released_on_generator_close(self):
+        sid = self.m.create_session()
+        it, _ = self.m.session_stream(sid, "ROMEO: ", max_new_tokens=32)
+        sess = self.m._get_session(sid)
+        self.assertEqual(sess["active"], 0, "generator 未迭代不该占活跃")
+        next(it)
+        self.assertEqual(sess["active"], 1)
+        it.close()
+        self.assertEqual(sess["active"], 0,
+                         "断连/close 必须释放活跃计数")
+
     def test_touch_session_refreshes_idle_and_lru(self):
         sid = self.m.create_session()
         sess = self.m._get_session(sid)

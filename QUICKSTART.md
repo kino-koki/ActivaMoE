@@ -39,7 +39,7 @@ wheel 内附 `LICENSE` 全文与 `METADATA` 许可证声明（MITNC-1.0，
 
 ```bash
 activamoe --version                          # 版本号 + 许可证标识
-python -m pytest -q tests                    # 289 项标准回归（或 python -m unittest discover -s tests）
+python -m pytest -q tests                    # 291 项标准回归（或 python -m unittest discover -s tests）
 python -m activamoe.cli verify --model ./served_model
 python -m activamoe.cli selftest --model ./served_model   # 48 项真 HTTP 端到端自检
 ```
@@ -205,7 +205,11 @@ curl -s localhost:8080/metrics      # Prometheus 0.0.4 文本
   续期并刷新 LRU 位置，正在生成的会话不会被 TTL/LRU 回收；池 proxy 也会
   同步给 master 的粘性绑定续期。断连时显式关闭 generator 立即释放会话锁，
   且 `recent` / `pos` / KV 三者在 `yield` 之后一起推进，不会留下「算了但
-  没发出」的 token 污染重复惩罚。注意空闲 TTL 仍从服务端生成结束起算：
+  没发出」的 token 污染重复惩罚。会话另有 `active` 生成计数，从 generator
+  首次迭代到 close 一直受 TTL/LRU 保护——服务端被 TCP 背压卡在写响应时
+  `_touch_session` 不运行，仅靠时间戳会误判为闲置（CI 快机器上实测慢流
+  期间被 LRU 淘汰）；`list_sessions` 会带出 `active`。注意空闲 TTL 仍从
+  服务端生成结束起算：
   客户端慢慢读已缓冲完的 SSE 不算会话活动。由
   `tests/test_session_stream_lifecycle.py` 守护。
 - **反代后的客户端身份**：默认限流键是 TCP 对端 IP，nginx / ingress 后面

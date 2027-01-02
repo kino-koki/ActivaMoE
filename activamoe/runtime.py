@@ -774,11 +774,21 @@ class ActivaMoE:
             "rng": np.random.default_rng(int(seed)),
             "lock": threading.RLock(), "created": time.time(),
             "last_used": time.time(), "calls": 0,
+            # 正在进行的 session_stream 计数：网络背压把 _iter 卡在
+            # wfile.write 时，_touch_session 不会执行，仅靠 last_used
+            # 无法证明会话活跃。CI 上实测慢流期间新建会话触发 LRU，
+            # 把活跃流淘汰掉（本地 CPU 慢没复现）。
+            "active": 0,
         }
         with self._sess_lock:
             self._prune_sessions_locked()
             while len(self._sessions) >= self.session_limit:
-                self._sessions.popitem(last=False)
+                victim = next((k for k, v in self._sessions.items()
+                               if v.get("active", 0) == 0), None)
+                if victim is None:
+                    # 全是活跃流：宁可暂时略超上限，也不杀正在生成的会话
+                    break
+                self._sessions.pop(victim, None)
             self._sessions[sid] = sess
             self._sessions.move_to_end(sid)
         return sid
@@ -792,7 +802,10 @@ class ActivaMoE:
         """
         now = time.time()
         for k in list(self._sessions):
-            if now - self._sessions[k]["last_used"] > self.session_ttl:
+            v = self._sessions[k]
+            if v.get("active", 0) > 0:
+                continue           # 活跃生成中的会话不按 TTL 回收
+            if now - v["last_used"] > self.session_ttl:
                 self._sessions.pop(k, None)
 
     def list_sessions(self):
@@ -800,6 +813,7 @@ class ActivaMoE:
             self._prune_sessions_locked()
             now = time.time()
             return [{"id": k, "calls": v["calls"],
+                     "active": bool(v.get("active", 0)),
                      "positions": v["pos"],
                      "age_s": round(now - v["created"], 1),
                      "idle_s": round(now - v["last_used"], 1)}
@@ -854,57 +868,65 @@ class ActivaMoE:
         finish = {"finish_reason": "length"}
 
         def _iter():
-            with sess["lock"]:
-                token_local = {}
-                buf = bytearray(self.store.slot_bytes)
-                kv = sess["kv"]
+            with self._sess_lock:
+                sess["active"] = sess.get("active", 0) + 1
+            try:
+              with sess["lock"]:
+                  token_local = {}
+                  buf = bytearray(self.store.slot_bytes)
+                  kv = sess["kv"]
 
-                def provider(l, e):
-                    ep = self.store.get(l, e, token_local, buf)
-                    acts_this.add((l, e))
-                    return ep
+                  def provider(l, e):
+                      ep = self.store.get(l, e, token_local, buf)
+                      acts_this.add((l, e))
+                      return ep
 
-                # 新增输入 prefill
-                ids = self.encode(text)
-                if sess["lg"] is None and not ids:
-                    ids = [self.stoi.get(" ", 0)]
-                for ch in ids:
-                    self._touch_session(sess)
-                    pos = sess["pos"] % c.max_position_embeddings
-                    x_t = D["tok_emb"][ch] + D["pos_emb"][pos]
-                    sess["lg"] = self._step(x_t, pos, kv, provider, [])
-                    sess["pos"] += 1
-                if sess["lg"] is None:
-                    raise ValueError("会话尚无上下文，请先提供 text")
+                  # 新增输入 prefill
+                  ids = self.encode(text)
+                  if sess["lg"] is None and not ids:
+                      ids = [self.stoi.get(" ", 0)]
+                  for ch in ids:
+                      self._touch_session(sess)
+                      pos = sess["pos"] % c.max_position_embeddings
+                      x_t = D["tok_emb"][ch] + D["pos_emb"][pos]
+                      sess["lg"] = self._step(x_t, pos, kv, provider, [])
+                      sess["pos"] += 1
+                  if sess["lg"] is None:
+                      raise ValueError("会话尚无上下文，请先提供 text")
 
-                for i in range(max_new_tokens):
-                    self._touch_session(sess)
-                    nxt = sample(sess["lg"], sp, sess["rng"], sess["recent"])
-                    pos = sess["pos"] % c.max_position_embeddings
-                    x_t = D["tok_emb"][nxt] + D["pos_emb"][pos]
-                    # EOS 不 yield，但仍推进 KV：否则下一轮会从同一组
-                    # logits 再次采样到 EOS，会话状态与逐 token 等价性都坏掉
-                    if cond.hit_eos(nxt):
-                        sess["pos"] += 1
-                        token_local.clear()
-                        sess["lg"] = self._step(x_t, pos, kv, provider, [])
-                        finish["finish_reason"] = "stop"
-                        finish["eos_token_id"] = int(nxt)
-                        break
-                    yield StreamChunk(token=nxt, piece=c.chars[nxt],
-                                      index=i)
-                    # recent / pos / lg 必须在一起推进：客户端断连时
-                    # generator 会在 yield 处被 close，若提前 append，
-                    # 那个「算了但没发出」的 token 会污染重复惩罚，
-                    # 而 KV 里根本没有它 —— 会话状态与所见历史分叉。
-                    sess["recent"].append(nxt)
-                    # 长期会话不能让历史列表无限增长
-                    if len(sess["recent"]) > 4096:
-                        del sess["recent"][:-4096]
-                    sess["pos"] += 1
-                    token_local.clear()
-                    sess["lg"] = self._step(x_t, pos, kv, provider, [])
-                sess["calls"] += 1
+                  for i in range(max_new_tokens):
+                      self._touch_session(sess)
+                      nxt = sample(sess["lg"], sp, sess["rng"], sess["recent"])
+                      pos = sess["pos"] % c.max_position_embeddings
+                      x_t = D["tok_emb"][nxt] + D["pos_emb"][pos]
+                      # EOS 不 yield，但仍推进 KV：否则下一轮会从同一组
+                      # logits 再次采样到 EOS，会话状态与逐 token 等价性都坏掉
+                      if cond.hit_eos(nxt):
+                          sess["pos"] += 1
+                          token_local.clear()
+                          sess["lg"] = self._step(x_t, pos, kv, provider, [])
+                          finish["finish_reason"] = "stop"
+                          finish["eos_token_id"] = int(nxt)
+                          break
+                      yield StreamChunk(token=nxt, piece=c.chars[nxt],
+                                        index=i)
+                      # recent / pos / lg 必须在一起推进：客户端断连时
+                      # generator 会在 yield 处被 close，若提前 append，
+                      # 那个「算了但没发出」的 token 会污染重复惩罚，
+                      # 而 KV 里根本没有它 —— 会话状态与所见历史分叉。
+                      sess["recent"].append(nxt)
+                      # 长期会话不能让历史列表无限增长
+                      if len(sess["recent"]) > 4096:
+                          del sess["recent"][:-4096]
+                      sess["pos"] += 1
+                      token_local.clear()
+                      sess["lg"] = self._step(x_t, pos, kv, provider, [])
+                  sess["calls"] += 1
+                  self._touch_session(sess)
+
+            finally:
+                with self._sess_lock:
+                    sess["active"] = max(0, sess.get("active", 0) - 1)
                 self._touch_session(sess)
 
         def done():
