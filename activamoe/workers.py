@@ -1100,18 +1100,8 @@ class _ProxyHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         path = self.path.split("?")[0].rstrip("/") or "/"
         st = self.server.state
-        g = st.gate(path, resolve_client_ip(
-            self.headers, self.client_address[0],
-            st.trust_proxy, st.trusted_hops))
-        if g:
-            if len(g) > 2 and g[0] == 429:
-                self._extra_headers["Retry-After"] = g[2]
-            self._err(g[1], g[0]); return
-        if st.api_key and path not in HEALTH_PATHS:
-            if not _auth_ok(self.headers.get("Authorization", ""),
-                            st.api_key):
-                self._err("需要 Authorization: Bearer <api-key>", 401)
-                return
+        if self._gate_common(path):
+            return
         snap = st.metrics_snapshot()
         if path == "/metrics":
             body = render_prometheus(snap).encode("utf-8")
@@ -1317,16 +1307,13 @@ class _ProxyHandler(BaseHTTPRequestHandler):
     def do_DELETE(self):
         path = self.path.split("?")[0].rstrip("/")
         st = self.server.state
-        g = st.gate(path, resolve_client_ip(
-            self.headers, self.client_address[0],
-            st.trust_proxy, st.trusted_hops))
-        if g:
-            if len(g) > 2 and g[0] == 429:
-                self._extra_headers["Retry-After"] = g[2]
-            self._err(g[1], g[0]); return
-        if st.api_key and not _auth_ok(
-                self.headers.get("Authorization", ""), st.api_key):
-            self._err("需要 Authorization: Bearer <api-key>", 401); return
+        # 与 do_GET/do_POST/do_HEAD/do_OPTIONS 共用同一套准入。
+        # 这里此前是 `if st.api_key and not _auth_ok(...)`，没有
+        # `path not in HEALTH_PATHS` 豁免：实测开启 api_key 时
+        # DELETE /live、/v1/health、/ready、/metrics 都返回 401，
+        # 而单进程返回 404（未知路径），两种部署形态契约漂移。
+        if self._gate_common(path):
+            return
         if path.startswith("/v1/sessions/"):
             sid = path.rsplit("/", 1)[-1]
             idx = st.owner(sid)
@@ -1363,16 +1350,8 @@ class _ProxyHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         path = self.path.split("?")[0].rstrip("/")
         st = self.server.state
-        g = st.gate(path, resolve_client_ip(
-            self.headers, self.client_address[0],
-            st.trust_proxy, st.trusted_hops))
-        if g:
-            if len(g) > 2 and g[0] == 429:
-                self._extra_headers["Retry-After"] = g[2]
-            self._err(g[1], g[0]); return
-        if st.api_key and path not in HEALTH_PATHS and not _auth_ok(
-                self.headers.get("Authorization", ""), st.api_key):
-            self._err("需要 Authorization: Bearer <api-key>", 401); return
+        if self._gate_common(path):
+            return
         if path not in GENERATE_PATHS + ("/v1/sessions",):
             self._err(f"未知路径 {path}", 404); return
         if st.sem and not st.sem.acquire(blocking=False):

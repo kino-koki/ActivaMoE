@@ -39,7 +39,7 @@ wheel 内附 `LICENSE` 全文与 `METADATA` 许可证声明（MITNC-1.0，
 
 ```bash
 activamoe --version                          # 版本号 + 许可证标识
-python -m pytest -q tests                    # 389 项标准回归（或 python -m unittest discover -s tests）
+python -m pytest -q tests                    # 401 项标准回归（或 python -m unittest discover -s tests）
 python -m activamoe.cli verify --model ./served_model
 python -m activamoe.cli selftest --model ./served_model   # 48 项真 HTTP 端到端自检
 ```
@@ -460,6 +460,20 @@ curl -s localhost:8080/metrics      # Prometheus 0.0.4 文本
   → `requests+4` 含抓取、`errors+3`）；`--trust-proxy` 下不同 IP 各 1 次不
   误伤、同 IP 第 3 次 429。由 `tests/test_error_path_ratelimit.py` 守护
   （移除兜底时 14 项失败）。
+- **准入闸门只能有一份实现**：实测 `--api-key SEC` 下
+  `DELETE /live`、`/v1/health`、`/ready`、`/metrics` 在单进程返回 **404**
+  （未知路径），在池返回 **401**。根因是池 `do_DELETE` 的鉴权写成
+  `if st.api_key and not _auth_ok(...)`，漏了 `path not in HEALTH_PATHS`
+  豁免，而 do_GET / do_POST / do_HEAD 都有；「探活端点免鉴权、免限流」
+  的既有口径在池 DELETE 上被破坏。更麻烦的是 gate + 鉴权 +
+  `Retry-After` 这段在池里被抄了 4 遍，每抄一次就可能漂一次。现在池
+  `_ProxyHandler._gate_common(path, require_auth=True)` 是唯一入口，
+  do_GET / do_POST / do_DELETE / do_HEAD / do_OPTIONS 全部调用；单进程继续
+  用 `_gate`。修后两种形态一致：探活路径 DELETE 都是 404、不消耗额度，
+  业务路径无凭证 401、带凭证 404，真实会话创建→删除→重复删除 404 与
+  限流 429 + `Retry-After` 都不变。由
+  `tests/test_delete_gate_contract.py` 守护，含源码级断言「四个 do_* 都走
+  `_gate_common`」，换回旧写法时 6 项失败。
 - 凭据优先读 `ACTIVAMOE_API_KEY` 环境变量；显式 `--api-key` 仍兼容但
   会出现在 `ps` / 容器 inspect 里，不推荐。
 - Docker / Compose / K8s 基线见 `Dockerfile`、`docker-compose.yml`、
