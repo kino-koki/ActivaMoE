@@ -39,7 +39,7 @@ wheel 内附 `LICENSE` 全文与 `METADATA` 许可证声明（MITNC-1.0，
 
 ```bash
 activamoe --version                          # 版本号 + 许可证标识
-python -m pytest -q tests                    # 271 项标准回归（或 python -m unittest discover -s tests）
+python -m pytest -q tests                    # 279 项标准回归（或 python -m unittest discover -s tests）
 python -m activamoe.cli verify --model ./served_model
 python -m activamoe.cli selftest --model ./served_model   # 48 项真 HTTP 端到端自检
 ```
@@ -228,6 +228,14 @@ curl -s localhost:8080/metrics      # Prometheus 0.0.4 文本
   但 `latency_ms` 分位**只统计生成类请求**，探活、抓取、管理端点与
   4xx 都不混入。`activamoe_request_latency_ms` 的 HELP 已同步。
   由 `tests/test_internal_probe_metrics.py` 守护。
+- **统一限流器**：单进程与池改用同一个 LRU 滑动窗口限流器。原清理逻辑
+  在桶数超 4096 时，单进程会把刚创建的当前 IP 空桶 pop 掉、append 写进
+  孤儿 deque，实测全新 IP 连发 3 次全 200（限流被绕过）；池则按插入顺序
+  一刀切删前 2048 个，活跃老 IP 的额度被静默刷新，连发两次都 200。
+  现在每次访问刷新 LRU 位置与最后访问时间（含被 429 的访问），只按空闲
+  回收；容量满且无过期项时**拒绝新键**并计 `rate_limit.over_capacity`，
+  绝不淘汰活跃桶。`/v1/metrics` 的 `rate_limit` 字段可看跟踪键数、回收数
+  与容量拒绝数，不含任何 IP 字面量。由 `tests/test_ratelimit.py` 守护。
 - 凭据优先读 `ACTIVAMOE_API_KEY` 环境变量；显式 `--api-key` 仍兼容但
   会出现在 `ps` / 容器 inspect 里，不推荐。
 - Docker / Compose / K8s 基线见 `Dockerfile`、`docker-compose.yml`、

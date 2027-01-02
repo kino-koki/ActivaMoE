@@ -37,8 +37,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from .observability import (PROM_CONTENT_TYPE, REQUEST_ID_HEADER,
                             JsonAccessLogger, normalize_request_id,
-                            render_prometheus, retry_after_seconds)
+                            render_prometheus)
 from .client_ip import XFF_HEADER, client_ip as resolve_client_ip
+from .ratelimit import SlidingWindowLimiter
 from .server import (GENERATE_PATHS, HEALTH_PATHS, INTERNAL_PROBE_HEADER,
                      INTERNAL_TOKEN_ENV, _auth_ok,
                      _bool_field, _percentile)
@@ -158,8 +159,8 @@ class _PoolState:
         self.bind_ttl = self.session_ttl + 1.0
         self.sem = (threading.BoundedSemaphore(max_concurrency)
                     if max_concurrency > 0 else None)
-        self.gate_lock = threading.Lock()
-        self.rate_bucket = {}
+        # 与单进程共用同一个 LRU 滑动窗口限流器（自带锁与空闲回收）
+        self.limiter = SlidingWindowLimiter(rate_limit)
         self.rr_lock = threading.Lock()
         self.rr = 0
         # session_id -> worker idx（LRU 顺序）；sid_seen 记最后访问时间
@@ -260,6 +261,7 @@ class _PoolState:
             "workers_total": len(self.workers),
             "workers_alive": alive,
             "workers_responsive": self.responsive_count(),
+            "rate_limit": self.limiter.stats(),
             "latency_ms": {
                 "count": len(lat),
                 "p50": _percentile(lat, .50),
@@ -468,24 +470,11 @@ class _PoolState:
         # 排空期探活/抓取仍可访问（/ready 报 503），新业务请求快速失败。
         if self.draining and path not in HEALTH_PATHS:
             return (503, "服务正在排空，请稍后重试")
-        if self.rate_limit > 0 and path not in HEALTH_PATHS:
-            now = time.time()
-            with self.gate_lock:
-                dq = self.rate_bucket.setdefault(ip, deque())
-                while dq and now - dq[0] > 60:
-                    dq.popleft()
-                if len(dq) >= self.rate_limit:
-                    return (429, "速率超限（每 IP 每分钟）",
-                            str(retry_after_seconds(dq, now)))
-                dq.append(now)
-                if len(self.rate_bucket) > 4096:
-                    for k in list(self.rate_bucket):
-                        if not self.rate_bucket[k] or \
-                                now - self.rate_bucket[k][-1] > 120:
-                            self.rate_bucket.pop(k, None)
-                    if len(self.rate_bucket) > 4096:
-                        for k in list(self.rate_bucket)[:2048]:
-                            self.rate_bucket.pop(k, None)
+        if path not in HEALTH_PATHS:
+            ok, retry_after = self.limiter.check(ip)
+            if not ok:
+                return (429, "速率超限（每 IP 每分钟）",
+                        str(retry_after))
         return None
 
     def metrics(self):
@@ -515,6 +504,7 @@ class _PoolState:
                 "sid_bindings": bindings,
                 "workers_alive": self.workers_alive(),
                 "workers_responsive": self.responsive_count(),
+                "rate_limit": self.limiter.stats(),
                 "cancelled": cancelled,
                 "worker_restarts": restarts,
                 "worker_restart_failures": restart_failures,

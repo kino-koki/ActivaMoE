@@ -38,13 +38,13 @@ import socket
 import sys
 import threading
 import time
-from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from .observability import (PROM_CONTENT_TYPE, REQUEST_ID_HEADER,
                             JsonAccessLogger, normalize_request_id,
-                            render_prometheus, retry_after_seconds)
+                            render_prometheus)
 from .client_ip import client_ip as resolve_client_ip
+from .ratelimit import SlidingWindowLimiter
 from .runtime import ActivaMoE
 from .sampling import SamplingParams
 from .stops import StopCondition
@@ -399,29 +399,14 @@ class _Handler(BaseHTTPRequestHandler):
             if not _auth_ok(auth, key):
                 return (401, "需要 Authorization: Bearer <api-key>")
         # 探活不消耗限流额度（生产惯例），否则健康检查会先把自己挡掉
-        if srv.rate_limit > 0 and path not in HEALTH_PATHS:
+        if path not in HEALTH_PATHS:
             ip = resolve_client_ip(
                 self.headers, self.client_address[0],
                 srv.trust_proxy, srv.trusted_hops)
-            now = time.time()
-            with srv.gate_lock:
-                dq = srv.rate_bucket.setdefault(ip, deque())
-                while dq and now - dq[0] > 60:
-                    dq.popleft()
-                # 防长期服务里 IP 字典无限增长
-                if len(srv.rate_bucket) > 4096:
-                    for k in list(srv.rate_bucket):
-                        if not srv.rate_bucket[k] or \
-                                now - srv.rate_bucket[k][-1] > 120:
-                            srv.rate_bucket.pop(k, None)
-                    if len(srv.rate_bucket) > 4096:
-                        for k in list(srv.rate_bucket)[:2048]:
-                            srv.rate_bucket.pop(k, None)
-                if len(dq) >= srv.rate_limit:
-                    self._extra_headers["Retry-After"] = str(
-                        retry_after_seconds(dq, now))
-                    return (429, "速率超限（每 IP 每分钟）")
-                dq.append(now)
+            ok, retry_after = srv.limiter.check(ip)
+            if not ok:
+                self._extra_headers["Retry-After"] = str(retry_after)
+                return (429, "速率超限（每 IP 每分钟）")
         return None
 
     def _acquire(self):
@@ -553,6 +538,7 @@ class _Handler(BaseHTTPRequestHandler):
                     self.server.dynamic_batch.stats()
                     if self.server.dynamic_batch is not None
                     else {"enabled": False}),
+                "rate_limit": snap["rate_limit"],
             })
         elif p == "/v1/sessions":
             self._json({"object": "list", "data": m.list_sessions(),
@@ -964,8 +950,8 @@ class ActivaMoEServer(ThreadingHTTPServer):
         self.max_concurrency = int(max_concurrency)
         self.sem = (threading.BoundedSemaphore(max_concurrency)
                     if max_concurrency > 0 else None)
-        self.gate_lock = threading.Lock()
-        self.rate_bucket = {}
+        # 单进程/池共用的 LRU 滑动窗口限流器，自带锁与空闲回收
+        self.limiter = SlidingWindowLimiter(rate_limit)
         self.metrics_lock = threading.Lock()
         self.latencies = []
         self.total_tokens = 0
@@ -1063,7 +1049,7 @@ class ActivaMoEServer(ThreadingHTTPServer):
                     st.get("completed", st.get("groups", 0)))
             except Exception:
                 pass
-        return {
+        snap = {
             "ready": int(self.ready()),
             "draining": int(draining),
             "cancelled_total": cancelled,
@@ -1084,7 +1070,9 @@ class ActivaMoEServer(ThreadingHTTPServer):
                 "max": round(max(lat), 2) if lat else None,
                 "sum_ms": round(lat_sum, 3),
             },
+            "rate_limit": self.limiter.stats(),
         }
+        return snap
 
     def shutdown(self):
         """先停调度器再关服务。
