@@ -39,7 +39,7 @@ wheel 内附 `LICENSE` 全文与 `METADATA` 许可证声明（MITNC-1.0，
 
 ```bash
 activamoe --version                          # 版本号 + 许可证标识
-python -m pytest -q tests                    # 413 项标准回归（或 python -m unittest discover -s tests）
+python -m pytest -q tests                    # 419 项标准回归（或 python -m unittest discover -s tests）
 python -m activamoe.cli verify --model ./served_model
 python -m activamoe.cli selftest --model ./served_model   # 48 项真 HTTP 端到端自检
 ```
@@ -494,6 +494,24 @@ curl -s localhost:8080/metrics      # Prometheus 0.0.4 文本
   `--rate-limit 20` 下 3 个合法 Expect 的 `requests+4`（含抓取）、
   `errors+0`、`latency_count+3`、`total_tokens+6`，证明每请求恰好一次额度、
   无双重计数。由 `tests/test_gate_order_and_expect_ratelimit.py` 守护。
+- **JSON 非有限数值不得打穿 HTTP 层**：`1e999` 是合法 JSON 数字语法，
+  但 `json.loads` 把它解析成 `float('inf')`，`_int_field` 里的
+  `int(inf)` 抛 **OverflowError**（不是 ValueError 子类），绕过 do_POST
+  的 `except (TypeError, ValueError)` 冒到 socketserver —— 单进程连接直接
+  断开、零响应且打一屏 traceback，池里 worker 线程炸掉使 master 返回
+  502 并误报「worker 不可用」。`Infinity` / `-Infinity` 字面量同理。
+  原有 `math.isfinite` 检查放在 `int(raw)` **之后**，非有限值永远走不到
+  那里。现在非有限值在 `int()` 之前拦下，异常兜底补 `OverflowError`。
+  顺带统一整数字段类型契约：`max_new_tokens: "16"` 过去被宽松
+  `int(str)` 接受（200），而同请求的 `seed: "1"` 被严格模式拒绝（400）；
+  `max_new_tokens: null` 更被 `req.get()` 当成「字段没出现」静默用默认
+  16 生成。现在 `_int_field` 用 sentinel 区分缺省与显式 null，只接受
+  int / 有限 float（拒 bool、str、None、容器），与
+  `SamplingParams.from_dict(strict=True)` 同口径；有限整值 float
+  （16.0）、整数、别名与范围检查不变。全部 6 个调用点（普通生成、
+  sessions、batch 的 n/seed/seeds、max_tokens 别名）在单进程与池下都
+  返回 400 中文提示、无 traceback、后续请求正常。由
+  `tests/test_json_numeric_contract.py` 守护，换回旧实现时 36 项失败。
 - 凭据优先读 `ACTIVAMOE_API_KEY` 环境变量；显式 `--api-key` 仍兼容但
   会出现在 `ps` / 容器 inspect 里，不推荐。
 - Docker / Compose / K8s 基线见 `Dockerfile`、`docker-compose.yml`、

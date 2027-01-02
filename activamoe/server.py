@@ -140,30 +140,48 @@ def _bool_field(req, name, default=False):
     return raw
 
 
+_MISSING = object()
+
+
 def _int_field(req, name, default, lo, hi, aliases=()):
     """解析请求里的整数字段：非法值抛 ValueError（HTTP 层转成 400）。
 
     以前用 ``max(1, min(int(...), 1024))`` 静默钳制，``max_new_tokens=-3``
     会返回 200 且生成 1 个 token，``seed=-1`` 更是漏到 500。统一在这里
-    拒绝越界、非整数小数、布尔与非有限值。
+    拒绝越界、非整数小数、布尔、字符串、null 与非有限值。
+
+    实测过的致命缺陷：JSON 数字 ``1e999`` 是合法语法，但 Python
+    ``json.loads`` 会把它解析成 ``float('inf')``；``int(inf)`` 抛
+    **OverflowError**（不是 ValueError 的子类），绕过 do_POST 的
+    ``except (TypeError, ValueError)`` 冒到 socketserver —— 单进程连接
+    直接断开、零响应且打一屏 traceback，池里 worker 线程炸掉使
+    master 返回 502。同类还有 ``Infinity`` / ``-Infinity`` 字面量。
+    因此非有限值必须在 int() 之前拦下，OverflowError 也要兜底。
     """
-    raw = req.get(name)
-    if raw is None:
+    # 用 sentinel 区分「字段没出现」与「显式 JSON null」：原先
+    # req.get() 返回 None 两种情形都当缺省，于是
+    # `max_new_tokens: null` 静默用默认 16 生成，客户端以为传了值。
+    raw = req.get(name, _MISSING)
+    if raw is _MISSING:
         for a in aliases:
-            raw = req.get(a)
-            if raw is not None:
+            if a in req:
+                raw = req[a]
                 break
-    if raw is None:
+    if raw is _MISSING:
         raw = default
-    if isinstance(raw, bool) or not isinstance(raw, (int, float, str)):
+    # HTTP 层只接受 JSON 数字：与 SamplingParams.from_dict(strict=True)
+    # 同口径。此前允许 str，导致 `max_new_tokens: "16"` 返回 200 而
+    # 同一请求里的 `seed: "1"` 被严格模式拒绝，两个整数字段契约分叉。
+    if isinstance(raw, bool) or not isinstance(raw, (int, float)):
         raise ValueError(f"{name} 必须是整数（当前 {raw!r}）")
+    if isinstance(raw, float) and not math.isfinite(raw):
+        raise ValueError(f"{name} 必须是有限整数（当前 {raw!r}）")
     try:
         v = int(raw)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         raise ValueError(f"{name} 必须是整数（当前 {raw!r}）") from None
-    if isinstance(raw, float):
-        if not math.isfinite(raw) or raw != v:
-            raise ValueError(f"{name} 必须是整数（当前 {raw!r}）")
+    if isinstance(raw, float) and raw != v:
+        raise ValueError(f"{name} 必须是整数（当前 {raw!r}）")
     if not (lo <= v <= hi):
         raise ValueError(f"{name} 必须在 [{lo}, {hi}] 内（当前 {v}）")
     return v
