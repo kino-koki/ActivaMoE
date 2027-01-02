@@ -48,16 +48,30 @@ def _start(port, extra=()):
     p = subprocess.Popen(cmd, cwd=ROOT, stdout=subprocess.DEVNULL,
                          stderr=f)
     base = f"http://127.0.0.1:{port}"
-    for _ in range(120):
+
+    def why():
+        # 云端 CI 上曾出现「服务未能启动」但注解里没有任何服务端
+        # 信息，无法区分「进程崩溃」与「共享 runner 加载慢」。把
+        # stderr 日志尾部带进异常，下次一眼定位。
+        try:
+            with open(log, "r", errors="replace") as g:
+                return g.read()[-1500:].strip()
+        except OSError:
+            return "(无日志)"
+
+    # 池要起两个 worker 各自加载权重，共享 runner 上可能明显慢于本地；
+    # 120×0.05s=6s 太紧。放宽到 400×0.05s=20s，但进程一退出立刻失败。
+    for _ in range(400):
         try:
             if urllib.request.urlopen(base + "/live", timeout=1).status == 200:
                 return p, base, port, log, f
         except Exception:
             pass
         if p.poll() is not None:
-            break
+            raise RuntimeError(
+                f"服务进程提前退出 rc={p.returncode}: {why()}")
         time.sleep(0.05)
-    raise RuntimeError("服务未能启动")
+    raise RuntimeError(f"服务未能启动（20s 超时）: {why()}")
 
 
 def _stop(p, f=None):
