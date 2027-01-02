@@ -344,6 +344,49 @@ class _Handler(BaseHTTPRequestHandler):
             internal=self._internal_probe)
         self._rid = self._fallback_rid
 
+    def handle_expect_100(self):
+        """RFC 7231 5.1.1：打算拒绝请求时，服务端不应发 100 Continue。
+
+        标准库默认无条件发 100；实测 `Expect: 100-continue` 叠加重复
+        Content-Length 时，客户端先收到 100 再收到 400，等于先承诺接收
+        body 又反悔。CPython 文档明确允许覆盖此方法：「send an error
+        response and return False」。这里在发 100 前先跑一遍不会重复计数的
+        预检（framing / 排空 / 鉴权），失败则统一 JSON 错误 + 断连。
+        限流与并发上限仍由 _gate 处理，避免一次请求消耗两次额度。
+        """
+        # handle_expect_100 在 super().parse_request() 内部运行，此时我们
+        # 的 parse_request 钩子尚未执行：补齐记账/rid，让拒绝也进
+        # metrics 与结构化访问日志。
+        self._start_request()
+        if getattr(self, "headers", None) is not None:
+            self._late_init()
+        r = self._expect_reject_reason()
+        if r is not None:
+            self.close_connection = True
+            self._err(r[1], r[0])
+            return False
+        self.send_response_only(100)
+        rid = getattr(self, "_rid", None)
+        if rid:
+            self.send_header(REQUEST_ID_HEADER, rid)
+        self.end_headers()
+        return True
+
+    def _expect_reject_reason(self):
+        srv = self.server
+        try:
+            check_framing(self.headers,
+                          getattr(self, "request_version", None))
+        except BodyError as e:
+            return (400, str(e))
+        path = getattr(self, "path", "/").split("?", 1)[0].rstrip("/") or "/"
+        if srv.draining and path not in HEALTH_PATHS:
+            return (503, "服务正在排空，请稍后重试")
+        if srv.api_key and path not in HEALTH_PATHS and not _auth_ok(
+                self.headers.get("Authorization", ""), srv.api_key):
+            return (401, "需要 Authorization: Bearer <api-key>")
+        return None
+
     def parse_request(self):
         ok = super().parse_request()
         # raw_requestline 非空才算读到一个请求；EOF 只是连接关闭

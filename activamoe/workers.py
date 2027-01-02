@@ -576,6 +576,38 @@ class _ProxyHandler(BaseHTTPRequestHandler):
         self._fallback_rid = self.server.state.begin_request()
         self._rid = self._fallback_rid
 
+    def handle_expect_100(self):
+        """与单进程同口径：会被拒绝的请求不先发 100 Continue。"""
+        self._start_request()
+        if getattr(self, "headers", None) is not None:
+            self._late_init()
+        r = self._expect_reject_reason()
+        if r is not None:
+            self.close_connection = True
+            self._err(r[1], r[0])
+            return False
+        self.send_response_only(100)
+        rid = getattr(self, "_rid", None)
+        if rid:
+            self.send_header(REQUEST_ID_HEADER, rid)
+        self.end_headers()
+        return True
+
+    def _expect_reject_reason(self):
+        st = self.server.state
+        try:
+            check_framing(self.headers,
+                          getattr(self, "request_version", None))
+        except BodyError as e:
+            return (400, str(e))
+        path = getattr(self, "path", "/").split("?", 1)[0].rstrip("/") or "/"
+        if st.draining and path not in HEALTH_PATHS:
+            return (503, "服务正在排空，请稍后重试")
+        if st.api_key and path not in HEALTH_PATHS and not _auth_ok(
+                self.headers.get("Authorization", ""), st.api_key):
+            return (401, "需要 Authorization: Bearer <api-key>")
+        return None
+
     def parse_request(self):
         ok = super().parse_request()
         if getattr(self, "raw_requestline", b""):
@@ -950,9 +982,20 @@ class _ProxyHandler(BaseHTTPRequestHandler):
             with ThreadPoolExecutor(max_workers=max(1, len(st.workers))) as ex:
                 ws = list(ex.map(probe, range(len(st.workers))))
             alive = snap["workers_alive"]
+            # /v1/health 的 sessions 契约此前只在单进程存在，池模式
+            # 完全缺失：运维在 --workers 下看不到活跃会话数/容量/TTL。
+            # 从并发探活的 worker_health[] 聚合（每个 worker 已有
+            # sessions），与单进程同样的 active/limit/ttl_s 三键。
+            sess_active = sum(
+                int(w.get("sessions", {}).get("active", 0)) for w in ws)
+            sess_cfg = next((w.get("sessions", {}) for w in ws
+                             if w.get("sessions")), {})
             self._json({"status": "ok" if snap["ready"] else "degraded",
                         "mode": "worker-pool",
                         "version": VERSION, "license": LICENSE_ID,
+                        "sessions": {"active": sess_active,
+                                     "limit": sess_cfg.get("limit"),
+                                     "ttl_s": sess_cfg.get("ttl_s")},
                         "workers": len(st.workers),
                         "workers_total": len(st.workers),
                         "workers_alive": alive,

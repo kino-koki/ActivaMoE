@@ -968,6 +968,8 @@ class ActivaMoE:
     def health(self):
         return {
             "status": "ok",
+            # 与池模式同契约：客户端可用同一段代码判断部署形态
+            "mode": "single-process",
             "version": PKG_VERSION,
             "display_version": DISPLAY_VERSION,
             "license": LICENSE_ID,

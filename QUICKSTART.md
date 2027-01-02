@@ -39,7 +39,7 @@ wheel 内附 `LICENSE` 全文与 `METADATA` 许可证声明（MITNC-1.0，
 
 ```bash
 activamoe --version                          # 版本号 + 许可证标识
-python -m pytest -q tests                    # 313 项标准回归（或 python -m unittest discover -s tests）
+python -m pytest -q tests                    # 318 项标准回归（或 python -m unittest discover -s tests）
 python -m activamoe.cli verify --model ./served_model
 python -m activamoe.cli selftest --model ./served_model   # 48 项真 HTTP 端到端自检
 ```
@@ -292,6 +292,19 @@ curl -s localhost:8080/metrics      # Prometheus 0.0.4 文本
   非 identity TE+CL / HTTP/1.1 缺 Host 一律 400 + `Connection: close`；
   RFC 7230 允许的「重复且完全相同的 CL」与 `identity` TE+CL 仍按历史
   契约正常处理。由 `tests/test_header_framing.py` 守护。
+- **Expect: 100-continue 预检**：标准库 `handle_expect_100()` 默认无条件
+  发 100；实测叠加重复 CL 时客户端先收到 `100 Continue` 再收到 `400`，
+  等于先承诺接收 body 又反悔（RFC 7231 §5.1.1 明确要求打算拒绝时不发
+  100）。现在两个 handler 覆盖该方法，在发 100 前跑一遍**不重复计数**的
+  framing / 排空 / 鉴权预检，失败直接统一 JSON 错误 + `Connection: close`
+  且不发 100；通过的 100 Continue 也带 `X-Request-Id`。限流与并发上限
+  仍由 `_gate` 处理，避免一次请求消耗两次额度。
+- **`/v1/health` 两种部署形态契约对齐**：池模式此前完全没有 `sessions`
+  字段，`--workers` 下运维看不到活跃会话数/容量/TTL；也没有 `mode`。
+  现在池从 `worker_health[]` 聚合 `active/limit/ttl_s`（实测 2 worker
+  各 2/1 个会话时上报 3），单进程显式报 `mode=single-process`；
+  `sticky-session` 作为真实部署能力差异保留在池的 features 里。
+  由 `tests/test_expect_and_health_contract.py` 守护。
 - 凭据优先读 `ACTIVAMOE_API_KEY` 环境变量；显式 `--api-key` 仍兼容但
   会出现在 `ps` / 容器 inspect 里，不推荐。
 - Docker / Compose / K8s 基线见 `Dockerfile`、`docker-compose.yml`、
