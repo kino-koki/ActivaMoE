@@ -61,7 +61,7 @@ _HELP = {
     "workers_alive": "存活 worker 数（单进程为 1）",
     "workers_responsive": "最近一次短超时探活有响应的 worker 数",
     "scheduler_tasks_waiting": "调度器等待中的任务数",
-    "request_latency_ms": "完成且未被取消的生成请求端到端延迟（毫秒）分位",
+    "request_latency_ms": "成功完成且未被取消的生成请求端到端延迟（毫秒）分位",
 }
 
 

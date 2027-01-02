@@ -306,6 +306,7 @@ class _Handler(BaseHTTPRequestHandler):
         self._log_path = "/"
         self._extra_headers = {}
         self._cancelled = False
+        self._log_error = None
         self._internal_probe = False
         self._declared_body = False
         self._body_consumed = True
@@ -486,8 +487,16 @@ class _Handler(BaseHTTPRequestHandler):
         # 64-token 请求后 p50=52ms，5 个取消请求进来变成 7.9ms）。
         # token 仍单独如实计入，requests 分母口径也不变。
         srv.note_tokens(tokens)
-        if path in GENERATE_PATHS and not getattr(
-                self, "_cancelled", False):
+        # 延迟分位只统计「成功完成的生成请求」：HTTP 状态 2xx、未被
+        # 取消、且没有 SSE 200 里夹带的 error 事件。否则 /v1/generate
+        # 的 400 参数错误（实测 5 个 0.22ms 样本把 p50 从 null 拉到
+        # 0.22）和流式生成失败（0.4ms）会把业务延迟稀释掉，与
+        # 「401/404/429 不进分位」的既有口径自相矛盾。
+        status = getattr(self, "_status", None)
+        completed = (isinstance(status, int) and 200 <= status < 300
+                     and not getattr(self, "_cancelled", False)
+                     and not getattr(self, "_log_error", None))
+        if path in GENERATE_PATHS and completed:
             srv.record_latency(dur)
         srv.access_log.log(
             method=getattr(self, "_method", self.command),
@@ -496,6 +505,7 @@ class _Handler(BaseHTTPRequestHandler):
             duration_ms=dur, request_id=getattr(self, "_rid", None),
             tokens=tokens,
             cancelled=bool(getattr(self, "_cancelled", False)),
+            error=getattr(self, "_log_error", None),
             client_ip=resolve_client_ip(
                 getattr(self, "headers", None),
                 self.client_address[0],
@@ -999,6 +1009,12 @@ class _Handler(BaseHTTPRequestHandler):
                 print(f"[activamoe] 流式生成失败: {e!r}",
                       file=sys.stderr, flush=True)
             self._note_error()
+            # SSE 响应头已经是 200，但生成确实失败了：若访问日志仍记
+            # status=200/level=info，errors_total 涨了却查不到对应行，
+            # 排障时对不上。用 500 + error 标记实际结果（HTTP 层面的
+            # 200 是 SSE 协议要求，不改变）。
+            self._status = 500
+            self._log_error = "流式生成失败"
             try:
                 self.wfile.write(("data: " + json.dumps(
                     {"error": "流式生成失败"}, ensure_ascii=False)

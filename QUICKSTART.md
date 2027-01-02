@@ -39,7 +39,7 @@ wheel 内附 `LICENSE` 全文与 `METADATA` 许可证声明（MITNC-1.0，
 
 ```bash
 activamoe --version                          # 版本号 + 许可证标识
-python -m pytest -q tests                    # 326 项标准回归（或 python -m unittest discover -s tests）
+python -m pytest -q tests                    # 331 项标准回归（或 python -m unittest discover -s tests）
 python -m activamoe.cli verify --model ./served_model
 python -m activamoe.cli selftest --model ./served_model   # 48 项真 HTTP 端到端自检
 ```
@@ -316,6 +316,17 @@ curl -s localhost:8080/metrics      # Prometheus 0.0.4 文本
   重复 `Host`、重复 `X-Request-Id`（日志关联对不上）一律 400；framing
   预检失败时不回显有争议的上游 rid，改用服务端兜底 id。
   由 `tests/test_identity_headers.py` 守护。
+- **流式失败可观测性与延迟分位口径收口**：`_stream` 生成期异常时 SSE
+  响应头已是 200，但仍写 `data: {"error": ...}` 并让 `errors_total` +1
+  ——访问日志却记 status=200/level=info，错误涨了却查不到对应行；池 master
+  的 `_pipe` 只看 `r.status>=400`，worker 夹在 200 SSE 里的 error 事件它
+  完全看不到。现在两边都把访问日志标成 500 + `error` 字段 + level=error
+  （HTTP 层 200 是 SSE 协议要求，不变），池 master 同步 `note_error`。
+  另外把延迟分位条件统一为「2xx 成功完成、未取消、无 error 事件」：
+  此前 `/v1/generate` 的 400 参数错误也进样本，实测 5 个 0.22ms 的 400
+  把 p50 从 null 拉到 0.22，与「401/404/429 不进分位」自相矛盾。
+  `activamoe_request_latency_ms` 的 HELP 改为「成功完成且未被取消」。
+  由 `tests/test_stream_failure_observability.py` 守护。
 - 凭据优先读 `ACTIVAMOE_API_KEY` 环境变量；显式 `--api-key` 仍兼容但
   会出现在 `ps` / 容器 inspect 里，不推荐。
 - Docker / Compose / K8s 基线见 `Dockerfile`、`docker-compose.yml`、

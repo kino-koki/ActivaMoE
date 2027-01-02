@@ -561,6 +561,7 @@ class _ProxyHandler(BaseHTTPRequestHandler):
         self._log_path = "/"
         self._extra_headers = {}
         self._cancelled = False
+        self._log_error = None
         self._declared_body = False
         self._body_consumed = True
         self._rid = None
@@ -683,8 +684,16 @@ class _ProxyHandler(BaseHTTPRequestHandler):
         # 与单进程同口径：取消请求的耗时不是服务端生成能力，
         # 不得污染延迟分位；token 与 requests 分母仍照常入账。
         st.note_tokens(tokens)
-        if path in GENERATE_PATHS and not getattr(
-                self, "_cancelled", False):
+        # 延迟分位只统计「成功完成的生成请求」：HTTP 状态 2xx、未被
+        # 取消、且没有 SSE 200 里夹带的 error 事件。否则 /v1/generate
+        # 的 400 参数错误（实测 5 个 0.22ms 样本把 p50 从 null 拉到
+        # 0.22）和流式生成失败（0.4ms）会把业务延迟稀释掉，与
+        # 「401/404/429 不进分位」的既有口径自相矛盾。
+        status = getattr(self, "_status", None)
+        completed = (isinstance(status, int) and 200 <= status < 300
+                     and not getattr(self, "_cancelled", False)
+                     and not getattr(self, "_log_error", None))
+        if path in GENERATE_PATHS and completed:
             st.record_latency(dur)
         st.access_log.log(
             method=getattr(self, "_method", self.command),
@@ -693,6 +702,7 @@ class _ProxyHandler(BaseHTTPRequestHandler):
             duration_ms=dur, tokens=tokens,
             request_id=getattr(self, "_rid", None),
             cancelled=bool(getattr(self, "_cancelled", False)),
+            error=getattr(self, "_log_error", None),
             client_ip=resolve_client_ip(
                 getattr(self, "headers", None),
                 self.client_address[0],
@@ -887,6 +897,13 @@ class _ProxyHandler(BaseHTTPRequestHandler):
                     # total_tokens 使用（SSE 没有响应体 data 可解析）
                     if line.startswith(b"data: {\"token\""):
                         self.emitted_tokens += 1
+                    elif line.startswith(b'data: {"error"'):
+                        # worker 的 SSE 生成失败是 200 响应里夹带的
+                        # error 事件：master 的 r.status>=400 分支看不到，
+                        # errors_total / 访问日志会把失败记成成功。
+                        self.server.state.note_error()
+                        self._status = 500
+                        self._log_error = "流式生成失败"
                     self.wfile.write(line)
                     self.wfile.flush()
             except (BrokenPipeError, ConnectionResetError,
