@@ -39,7 +39,7 @@ wheel 内附 `LICENSE` 全文与 `METADATA` 许可证声明（MITNC-1.0，
 
 ```bash
 activamoe --version                          # 版本号 + 许可证标识
-python -m pytest -q tests                    # 419 项标准回归（或 python -m unittest discover -s tests）
+python -m pytest -q tests                    # 424 项标准回归（或 python -m unittest discover -s tests）
 python -m activamoe.cli verify --model ./served_model
 python -m activamoe.cli selftest --model ./served_model   # 48 项真 HTTP 端到端自检
 ```
@@ -512,6 +512,31 @@ curl -s localhost:8080/metrics      # Prometheus 0.0.4 文本
   sessions、batch 的 n/seed/seeds、max_tokens 别名）在单进程与池下都
   返回 400 中文提示、无 traceback、后续请求正常。由
   `tests/test_json_numeric_contract.py` 守护，换回旧实现时 36 项失败。
+- **畸形请求也必须写访问日志**：`--log-json` 下发一个畸形请求行
+  （`GARBAGE`），客户端收到正常 400、`requests`/`errors` 也照常入账，
+  但结构化日志**一行都没有**，stderr 反而多出一段
+  `AttributeError: '_Handler' object has no attribute 'path'` 的
+  traceback。根因是 `_finish_one` 里
+  `getattr(self, "_log_path", self.path)` 与
+  `getattr(self, "_method", self.command)` 的**默认参数会被立即求值**；
+  标准库 `parse_request` 只在成功解析请求行后才设置 `path` / `command`，
+  畸形行在设置之前就 `send_error(400)` 并 `return False`。异常点位于
+  `end_request()` 之后、`access_log.log()` 之前，于是 `note_tokens`、
+  延迟记账和访问日志整段被跳过。其它错误路径（HTTP/0.9、431、501、
+  重复 CL）请求行解析成功过，反而都有日志，正好掩盖了唯一丢日志的
+  入口，也与上一轮刚补的「标准库错误路径限流兜底」形成「计数有、
+  日志无」的可观测性黑洞。现在两个 handler 都改成惰性安全取值，缺失
+  时回退 `_begin()` 预置的 `/` 与 `-`。修后 6 类畸形请求各恰好 +1 行
+  日志（status/method/path/request_id/level 正确）、零 traceback、
+  `in_flight` 不泄漏、后续正常生成与延迟样本不受影响。由
+  `tests/test_malformed_access_log.py` 守护，含源码级断言禁止再次出现
+  `getattr(..., self.path)`；换回旧写法时 8 项失败。
+
+  顺带用嵌入式稳定排空窗口做了一次 18 入口 × 两种部署形态的矩阵差分
+  （`/live`、`/ready`、`/metrics`、`/v1/health`、未知方法、OPTIONS、
+  DELETE、畸形行、HTTP/0.9、超长头、Expect 等），**零 DIFF**：
+  `/ready` 503 摘流量、`/live` 与 `/metrics` 200、新业务请求 503、
+  OPTIONS 预检 204、DELETE 探活 404，单进程与池完全一致。
 - 凭据优先读 `ACTIVAMOE_API_KEY` 环境变量；显式 `--api-key` 仍兼容但
   会出现在 `ps` / 容器 inspect 里，不推荐。
 - Docker / Compose / K8s 基线见 `Dockerfile`、`docker-compose.yml`、

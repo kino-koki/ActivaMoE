@@ -775,7 +775,16 @@ class _ProxyHandler(BaseHTTPRequestHandler):
         # 与单进程同口径：延迟分位只统计生成类请求。K8s 探活、
         # Prometheus 抓取、管理端点若混进来，p50/p95 会变成亚毫秒
         # 噪声，业务延迟完全看不出来（requests 仍按总 HTTP 请求数）。
-        path = getattr(self, "_log_path", self.path)
+        # getattr 的默认参数会被立即求值：`self.path` / `self.command`
+        # 只在标准库 parse_request 成功解析请求行之后才存在。畸形请求行
+        # （如 GARBAGE 请求行）在设置这两个属性之前就 send_error(400)
+        # 并 return False，于是这里抛 AttributeError 冒到 socketserver：
+        # 实测该请求既不写结构化访问日志，又打一屏 traceback，而
+        # requests/errors 已经计入——刚刚补上的「标准库错误路径限流兜底」
+        # 在日志侧是破的。改用安全的惰性取值，缺失时回退到
+        # _begin() 预置的 "/" 与 "-"。
+        path = (getattr(self, "_log_path", None)
+                or getattr(self, "path", None) or "/")
         # 与单进程同口径：取消请求的耗时不是服务端生成能力，
         # 不得污染延迟分位；token 与 requests 分母仍照常入账。
         st.note_tokens(tokens)
@@ -791,8 +800,9 @@ class _ProxyHandler(BaseHTTPRequestHandler):
         if path in GENERATE_PATHS and completed:
             st.record_latency(dur)
         st.access_log.log(
-            method=getattr(self, "_method", self.command),
-            path=getattr(self, "_log_path", self.path),
+            method=(getattr(self, "_method", None)
+                    or getattr(self, "command", None) or "-"),
+            path=path,
             status=getattr(self, "_status", None) or 0,
             duration_ms=dur, tokens=tokens,
             request_id=getattr(self, "_rid", None),

@@ -606,7 +606,16 @@ class _Handler(BaseHTTPRequestHandler):
         # 401/404/429 仍计入 requests（保持 error_rate 分母为总 HTTP
         # 请求数），但绝不混进延迟样本——K8s 高频探活的亚毫秒样本
         # 会把业务 p50/p95 稀释到失去意义。
-        path = getattr(self, "_log_path", self.path)
+        # getattr 的默认参数会被立即求值：`self.path` / `self.command`
+        # 只在标准库 parse_request 成功解析请求行之后才存在。畸形请求行
+        # （如 GARBAGE 请求行）在设置这两个属性之前就 send_error(400)
+        # 并 return False，于是这里抛 AttributeError 冒到 socketserver：
+        # 实测该请求既不写结构化访问日志，又打一屏 traceback，而
+        # requests/errors 已经计入——刚刚补上的「标准库错误路径限流兜底」
+        # 在日志侧是破的。改用安全的惰性取值，缺失时回退到
+        # _begin() 预置的 "/" 与 "-"。
+        path = (getattr(self, "_log_path", None)
+                or getattr(self, "path", None) or "/")
         # 客户端主动取消的请求耗时取决于「它何时断开」，不是服务端
         # 生成能力：混入分位会把 p50/p95 拉低（实测池模式 5 个正常
         # 64-token 请求后 p50=52ms，5 个取消请求进来变成 7.9ms）。
@@ -624,8 +633,9 @@ class _Handler(BaseHTTPRequestHandler):
         if path in GENERATE_PATHS and completed:
             srv.record_latency(dur)
         srv.access_log.log(
-            method=getattr(self, "_method", self.command),
-            path=getattr(self, "_log_path", self.path),
+            method=(getattr(self, "_method", None)
+                    or getattr(self, "command", None) or "-"),
+            path=path,
             status=getattr(self, "_status", None) or 0,
             duration_ms=dur, request_id=getattr(self, "_rid", None),
             tokens=tokens,
