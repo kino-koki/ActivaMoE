@@ -39,7 +39,7 @@ wheel 内附 `LICENSE` 全文与 `METADATA` 许可证声明（MITNC-1.0，
 
 ```bash
 activamoe --version                          # 版本号 + 许可证标识
-python -m pytest -q tests                    # 264 项标准回归（或 python -m unittest discover -s tests）
+python -m pytest -q tests                    # 271 项标准回归（或 python -m unittest discover -s tests）
 python -m activamoe.cli verify --model ./served_model
 python -m activamoe.cli selftest --model ./served_model   # 48 项真 HTTP 端到端自检
 ```
@@ -217,6 +217,17 @@ curl -s localhost:8080/metrics      # Prometheus 0.0.4 文本
   ⚠️ 开启前必须保证服务端口只对可信反代可达（网络策略/防火墙），
   否则客户端直连时自己写的最后一跳仍可绕过限流。默认关闭即安全默认。
   由 `tests/test_proxy_client_ip.py` 守护。
+- **内部探活不污染业务指标**：池 supervisor 每 0.5s 探活 worker，`/ready`
+  还会实时探测，`/v1/health`、`/v1/metrics`、`/v1/sessions` 也会向 worker
+  聚合——这些内部链路曾经全被计成业务请求（实测 6 秒静置每个 worker
+  `requests` 净增 12，延迟 p50 被压到 0.45ms）。现在 master 给内部调用
+  带一次性随机 token（经环境变量交给 worker，常量时间比对 + loopback
+  校验），worker 完全不计入 requests/errors/延迟/日志；客户端自带同名头
+  会在转发时被剥离，无法借此让业务请求「隐身」。
+  **指标口径**：`requests` 仍是总 HTTP 请求数（保证 `error_rate` 分母），
+  但 `latency_ms` 分位**只统计生成类请求**，探活、抓取、管理端点与
+  4xx 都不混入。`activamoe_request_latency_ms` 的 HELP 已同步。
+  由 `tests/test_internal_probe_metrics.py` 守护。
 - 凭据优先读 `ACTIVAMOE_API_KEY` 环境变量；显式 `--api-key` 仍兼容但
   会出现在 `ps` / 容器 inspect 里，不推荐。
 - Docker / Compose / K8s 基线见 `Dockerfile`、`docker-compose.yml`、

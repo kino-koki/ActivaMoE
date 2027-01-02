@@ -39,7 +39,8 @@ from .observability import (PROM_CONTENT_TYPE, REQUEST_ID_HEADER,
                             JsonAccessLogger, normalize_request_id,
                             render_prometheus, retry_after_seconds)
 from .client_ip import XFF_HEADER, client_ip as resolve_client_ip
-from .server import (GENERATE_PATHS, HEALTH_PATHS, _auth_ok,
+from .server import (GENERATE_PATHS, HEALTH_PATHS, INTERNAL_PROBE_HEADER,
+                     INTERNAL_TOKEN_ENV, _auth_ok,
                      _bool_field, _percentile)
 from .version import VERSION, LICENSE_ID
 
@@ -127,8 +128,10 @@ class _PoolState:
                  session_ttl=600.0, session_limit=64,
                  log_json=False, shutdown_timeout=30.0,
                  spawn_worker=None, supervisor_interval=0.5,
-                 trust_proxy=False, trusted_hops=1):
+                 trust_proxy=False, trusted_hops=1,
+                 internal_token=""):
         self.workers = workers
+        self.internal_token = internal_token
         self.trust_proxy = bool(trust_proxy)
         self.trusted_hops = int(trusted_hops)
         # idx -> 可重新构造该 worker 的零参工厂（保存全部启动参数）
@@ -293,7 +296,8 @@ class _PoolState:
             c = http.client.HTTPConnection(
                 "127.0.0.1", port,
                 timeout=self.probe_timeout if timeout is None else timeout)
-            c.request("GET", "/v1/health")
+            c.request("GET", "/v1/health", headers={
+                INTERNAL_PROBE_HEADER: self.internal_token})
             r = c.getresponse()
             r.read()
             c.close()
@@ -590,7 +594,12 @@ class _ProxyHandler(BaseHTTPRequestHandler):
         dur = (time.perf_counter() - self._t0) * 1000
         tokens = getattr(self, "_tokens", 0)
         st.end_request()
-        st.record_latency(dur, tokens)
+        # 与单进程同口径：延迟分位只统计生成类请求。K8s 探活、
+        # Prometheus 抓取、管理端点若混进来，p50/p95 会变成亚毫秒
+        # 噪声，业务延迟完全看不出来（requests 仍按总 HTTP 请求数）。
+        path = getattr(self, "_log_path", self.path)
+        if path in GENERATE_PATHS:
+            st.record_latency(dur, tokens)
         st.access_log.log(
             method=getattr(self, "_method", self.command),
             path=getattr(self, "_log_path", self.path),
@@ -705,7 +714,7 @@ class _ProxyHandler(BaseHTTPRequestHandler):
     def _worker_call(self, idx, method, path, body=b"",
                      headers=None, stream=False, timeout=1.0,
                      check_responsive=True,
-                     body_timeout=30.0):
+                     body_timeout=30.0, internal=False):
         """转发到 worker，返回 (status, headers, data 或 fp)。
 
         check_responsive=True 时先查最近探活结果，避免把请求发到
@@ -736,6 +745,11 @@ class _ProxyHandler(BaseHTTPRequestHandler):
         # 内部转发绝不能带客户端 XFF：worker 若也开 trust-proxy 会二次
         # 解析、把 master 已判定的身份改掉（也避免内部链路被计入限流）。
         hs.pop(XFF_HEADER, None)
+        # 客户端不能自带内部标记来"隐身"：先无条件剥掉，
+        # 只有 master 自己标记的内部调用才用真 token 重新加回。
+        hs.pop(INTERNAL_PROBE_HEADER, None)
+        if internal and self.server.state.internal_token:
+            hs[INTERNAL_PROBE_HEADER] = self.server.state.internal_token
         if body:
             hs["Content-Length"] = str(len(body))
         c.request(method, path, body=body or None, headers=hs)
@@ -880,7 +894,7 @@ class _ProxyHandler(BaseHTTPRequestHandler):
                 try:
                     c, r = self._worker_call(
                         i, "GET", "/v1/health", timeout=0.6,
-                        check_responsive=False)
+                        check_responsive=False, internal=True)
                     h = json.loads(r.read()); c.close()
                     return {"idx": i, "alive": True, "responsive": True,
                             "pid": st.workers[i].proc.pid,
@@ -930,7 +944,8 @@ class _ProxyHandler(BaseHTTPRequestHandler):
                 try:
                     c, r = self._worker_call(i, "GET", "/v1/metrics",
                                              timeout=0.6,
-                                             check_responsive=False)
+                                             check_responsive=False,
+                                             internal=True)
                     d = {"idx": i, **json.loads(r.read())}
                     c.close()
                     return d
@@ -948,7 +963,8 @@ class _ProxyHandler(BaseHTTPRequestHandler):
                     try:
                         c, r = self._worker_call(i, "GET", path,
                                                  timeout=0.6,
-                                                 check_responsive=False)
+                                                 check_responsive=False,
+                                                 internal=True)
                         j = json.loads(r.read()); c.close()
                         return j
                     except Exception:
@@ -979,7 +995,8 @@ class _ProxyHandler(BaseHTTPRequestHandler):
                     # 不去等 0.6s
                     try:
                         c, r = self._worker_call(i, "GET", path,
-                                                 timeout=0.6)
+                                                 timeout=0.6,
+                                                 internal=True)
                         self._pipe(c, r, False)
                         return
                     except Exception as e:
@@ -1235,7 +1252,12 @@ def serve_pool(model_dir, backend="mmap", budget=1.0, workers=2,
                shutdown_timeout=30.0, worker_supervisor=True,
                trust_proxy=False, trusted_hops=1):
     assert workers >= 1, "workers 至少 1"
+    # master -> worker 内部调用的一次性身份：worker 只认这个 token，
+    # 客户端即便猜到头名也无法把自己的业务请求从指标里消掉。
+    import secrets
+    internal_token = secrets.token_hex(16)
     env = dict(os.environ)
+    env[INTERNAL_TOKEN_ENV] = internal_token
     # 工厂保留全部启动参数，supervisor 才能在 worker 崩溃后原样重建
     import functools
     spawn = [functools.partial(
@@ -1253,7 +1275,8 @@ def serve_pool(model_dir, backend="mmap", budget=1.0, workers=2,
                        shutdown_timeout=shutdown_timeout,
                        spawn_worker=(spawn if worker_supervisor else None),
                        trust_proxy=trust_proxy,
-                       trusted_hops=trusted_hops)
+                       trusted_hops=trusted_hops,
+                       internal_token=internal_token)
     state.verbose = verbose
     srv = _PoolServer((host, port), state, verbose=verbose)
     state.start_supervisor()

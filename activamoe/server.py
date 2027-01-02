@@ -32,6 +32,7 @@ import hmac
 import itertools
 import json
 import math
+import os
 import signal
 import socket
 import sys
@@ -57,6 +58,11 @@ MAX_SEED = 2**31 - 1
 # 不靠 Bearer 令牌，否则 Prometheus 抓取本身会消耗限流额度并拖垮 health）
 HEALTH_PATHS = ("/v1/health", "/health", "/", "/ready", "/live",
                 "/metrics")
+# master -> worker 的内部探活/聚合调用标记。值是一次性随机 token，
+# 由 serve_pool 生成并经环境变量传给 worker；客户端伪造不出来，
+# 因此无法借此把自己的业务请求从指标里"消掉"。
+INTERNAL_PROBE_HEADER = "X-ActivaMoE-Internal-Probe"
+INTERNAL_TOKEN_ENV = "ACTIVAMOE_INTERNAL_TOKEN"
 
 
 def _auth_ok(header, key):
@@ -263,6 +269,7 @@ class _Handler(BaseHTTPRequestHandler):
         self._log_path = "/"
         self._extra_headers = {}
         self._cancelled = False
+        self._internal_probe = False
         self._rid = None
         self._fallback_rid = None
         # 关键：此时只是阻塞等待下一个请求（keep-alive），还没有
@@ -271,12 +278,31 @@ class _Handler(BaseHTTPRequestHandler):
         self._active = False
         return None
 
+    def _is_internal_probe(self):
+        """只有同时满足「带正确 token」与「来自 loopback」才算内部调用。"""
+        tok = getattr(self.server, "internal_token", "")
+        if not tok:
+            return False
+        h = getattr(self, "headers", None)
+        if h is None:
+            return False
+        peer = self.client_address[0] if self.client_address else ""
+        if peer not in ("127.0.0.1", "::1"):
+            return False
+        try:
+            return hmac.compare_digest(
+                str(h.get(INTERNAL_PROBE_HEADER, "")), tok)
+        except (TypeError, UnicodeError):
+            return False
+
     def _start_request(self):
         if getattr(self, "_active", False):
             return
         self._active = True
         self._t0 = time.perf_counter()
-        self._fallback_rid = self.server.begin_request()
+        self._internal_probe = self._is_internal_probe()
+        self._fallback_rid = self.server.begin_request(
+            internal=self._internal_probe)
         self._rid = self._fallback_rid
 
     def parse_request(self):
@@ -296,6 +322,8 @@ class _Handler(BaseHTTPRequestHandler):
         headers = getattr(self, "headers", None)
         upstream = (normalize_request_id(headers.get(REQUEST_ID_HEADER))
                     if headers is not None else None)
+        if getattr(self, "_internal_probe", False):
+            return              # 内部调用不占用业务 request id 命名空间
         if upstream:
             self._rid = upstream
         elif self._log_path == "/v1/chat/completions":
@@ -323,8 +351,19 @@ class _Handler(BaseHTTPRequestHandler):
         srv = self.server
         dur = (time.perf_counter() - self._t0) * 1000
         tokens = getattr(self, "_tokens", 0)
+        if getattr(self, "_internal_probe", False):
+            # master 的探活/聚合：worker 侧完全不计入业务指标，
+            # 否则 supervisor 每 0.5s × N 的请求会把 requests 与
+            # 延迟分位彻底灌水（实测 6s 静置每 worker 净增 12）。
+            return
         srv.end_request()
-        srv.record_latency(dur, tokens)
+        # 延迟分位只统计生成类请求；探活、抓取、管理端点与
+        # 401/404/429 仍计入 requests（保持 error_rate 分母为总 HTTP
+        # 请求数），但绝不混进延迟样本——K8s 高频探活的亚毫秒样本
+        # 会把业务 p50/p95 稀释到失去意义。
+        path = getattr(self, "_log_path", self.path)
+        if path in GENERATE_PATHS:
+            srv.record_latency(dur, tokens)
         srv.access_log.log(
             method=getattr(self, "_method", self.command),
             path=getattr(self, "_log_path", self.path),
@@ -909,6 +948,7 @@ class ActivaMoEServer(ThreadingHTTPServer):
         self.started = time.time()
         self.trust_proxy = bool(trust_proxy)
         self.trusted_hops = int(trusted_hops)
+        self.internal_token = os.environ.get(INTERNAL_TOKEN_ENV, "")
         self.n_requests = 0
         self.n_errors = 0
         self.n_cancelled = 0
@@ -934,12 +974,15 @@ class ActivaMoEServer(ThreadingHTTPServer):
         self.in_flight_peak = 0
         self.access_log = JsonAccessLogger(log_json)
 
-    def begin_request(self, chat: bool = False):
+    def begin_request(self, chat: bool = False, internal: bool = False):
         """每个 HTTP 请求开头调用：原子分配序号/唯一 id 并累计请求数。
 
         分母用总请求数，401/404/429 才能进入 error_rate 而不是算出 >1。
         in_flight 是容量耗尽的主要信号（比 CPU/GPU 利用率更可信）。
+        internal=True（master 内部探活/聚合）不占任何业务计数。
         """
+        if internal:
+            return "internal"
         with self.counter_lock:
             seq = next(self._request_seq)
             self.n_requests += 1
