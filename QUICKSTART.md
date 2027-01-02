@@ -39,7 +39,7 @@ wheel 内附 `LICENSE` 全文与 `METADATA` 许可证声明（MITNC-1.0，
 
 ```bash
 activamoe --version                          # 版本号 + 许可证标识
-python -m pytest -q tests                    # 354 项标准回归（或 python -m unittest discover -s tests）
+python -m pytest -q tests                    # 359 项标准回归（或 python -m unittest discover -s tests）
 python -m activamoe.cli verify --model ./served_model
 python -m activamoe.cli selftest --model ./served_model   # 48 项真 HTTP 端到端自检
 ```
@@ -376,6 +376,25 @@ curl -s localhost:8080/metrics      # Prometheus 0.0.4 文本
   形态的 `/metrics` TYPE 集合仍一致），可对「查不到 worker」这类降级告警。
   正常态不出现任何降级标记，恢复后自动清除。由
   `tests/test_aggregation_degradation.py` 守护。
+- **池上游断连不得破坏响应边界、也不得伪装成成功**：用假上游精确复现
+  三类故障。非流式 worker 声明 `Content-Length: 100` 只发 6 字节就关闭时，
+  `_pipe` 的 `send_response(200)` 已缓存状态行但未 flush，`r.read()` 抛
+  `IncompleteRead` 后外层 502 又追加一条 —— 客户端实测收到
+  `HTTP/1.1 200` 与 `HTTP/1.1 502` 拼在同一响应里，且 200 缺
+  `Content-Length`，keep-alive 挂死。SSE worker 发 1 个 token 后提前关闭时
+  `readline()` 只返回 EOF，master 记成 `errors=0 / cancelled=0 / status=200`，
+  把上游故障伪装成成功。另外三处 `worker 不可用: {e}` 把
+  `IncompleteRead(...)` 内部异常文本回给客户端。现在 `_pipe` 非流式读失败
+  清 `_headers_buffer`；`end_headers` 后记 `_response_committed`，已提交的
+  SSE 只补 error 事件、绝不写第二条状态行；SSE 缺 `data: [DONE]` 且非
+  客户端取消时记 502；502 统一固定文案 + `Connection: close`，内部异常
+  只在 verbose 下打服务端日志。
+  顺带修掉**靠 GC 才关的探活连接**：`ping_worker` 超时时
+  `HTTPConnection` 未 close，supervisor 每 0.5s × N 并发探测会持续产生
+  `unclosed socket` 警告（非 CPython 上就是真 fd 泄漏）；`_worker_json`、
+  `_pipe`、各聚合 `one()` 也统一 `try/finally` 关闭。由
+  `tests/test_pool_upstream_disconnect.py` 守护（含「修复前 40 个未关闭
+  socket、修复后 0 个」的回归断言）。
 - 凭据优先读 `ACTIVAMOE_API_KEY` 环境变量；显式 `--api-key` 仍兼容但
   会出现在 `ps` / 容器 inspect 里，不推荐。
 - Docker / Compose / K8s 基线见 `Dockerfile`、`docker-compose.yml`、

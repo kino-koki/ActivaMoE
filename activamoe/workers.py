@@ -326,12 +326,18 @@ class _PoolState:
             c = http.client.HTTPConnection(
                 "127.0.0.1", port,
                 timeout=self.probe_timeout if timeout is None else timeout)
-            c.request("GET", "/v1/health", headers={
-                INTERNAL_PROBE_HEADER: self.internal_token})
-            r = c.getresponse()
-            r.read()
-            c.close()
-            ok = r.status == 200
+            try:
+                c.request("GET", "/v1/health", headers={
+                    INTERNAL_PROBE_HEADER: self.internal_token})
+                r = c.getresponse()
+                r.read()
+                ok = r.status == 200
+            finally:
+                # worker 卡死/超时时 r.read() 抛异常，旧实现把连接
+                # 留给 GC；supervisor 每 0.5s × N 并发探测，长期运行
+                # 会持续漏 fd（实测一堆 unclosed socket 警告）。
+                try: c.close()
+                except Exception: pass
         except Exception:
             ok = False
         ms = (time.perf_counter() - t0) * 1000
@@ -564,6 +570,10 @@ class _ProxyHandler(BaseHTTPRequestHandler):
             super().log_message(fmt, *args)
 
     # ---------------- 请求生命周期 / 生产可观测性 ----------------
+    def end_headers(self):
+        super().end_headers()
+        self._response_committed = True
+
     def _begin(self):
         st = self.server.state
         self._t0 = time.perf_counter()
@@ -575,6 +585,9 @@ class _ProxyHandler(BaseHTTPRequestHandler):
         self._extra_headers = {}
         self._cancelled = False
         self._log_error = None
+        # end_headers() 一旦 flush，响应头就不可撤回；外层 502 处理
+        # 必须靠它判断能否再写一条 HTTP 状态行。
+        self._response_committed = False
         self._declared_body = False
         self._body_consumed = True
         self._rid = None
@@ -868,11 +881,24 @@ class _ProxyHandler(BaseHTTPRequestHandler):
     def _worker_json(self, idx, method, path, body=b"", timeout=5):
         """取 worker 的 JSON 响应（供拆分子请求并发使用，不碰 wfile）。"""
         c, r = self._worker_call(idx, method, path, body, timeout=timeout)
-        data = r.read()
-        c.close()
+        try:
+            data = r.read()
+        finally:
+            # 上游提前断连时 r.read() 抛 IncompleteRead，旧实现直接
+            # 把 HTTPConnection 丢给 GC（实测一堆 unclosed socket
+            # ResourceWarning）；拆分子请求并发时泄漏更明显。
+            c.close()
         return r.status, json.loads(data) if data else {}
 
     def _pipe(self, c, r, stream, sid=None):
+        """所有异常路径都放回 worker 连接，避免 GC 才关的悬挂 socket。"""
+        try:
+            return self._pipe_impl(c, r, stream, sid)
+        finally:
+            try: c.close()
+            except Exception: pass
+
+    def _pipe_impl(self, c, r, stream, sid=None):
         """把 worker 响应透传回客户端；SSE 按行 flush。
 
         只有 worker 真的返回 ``text/event-stream`` 才走流式分支。此前只要
@@ -896,6 +922,7 @@ class _ProxyHandler(BaseHTTPRequestHandler):
             self.send_header(k, v)
         self._cors()
         self.emitted_tokens = 0
+        saw_done = False
         if is_sse:
             self.send_header("Connection", "close")
             self.close_connection = True
@@ -919,6 +946,8 @@ class _ProxyHandler(BaseHTTPRequestHandler):
                     line = r.fp.readline()
                     if not line:
                         break
+                    if line.startswith(b"data: [DONE]"):
+                        saw_done = True
                     # 顺带数出真正发出去的 token，供 master 的
                     # total_tokens 使用（SSE 没有响应体 data 可解析）
                     if line.startswith(b"data: {\"token\""):
@@ -938,9 +967,38 @@ class _ProxyHandler(BaseHTTPRequestHandler):
                 # 与断连同属取消，不该抬高 errors_total。
                 self.server.state.note_cancelled()
                 self._cancelled = True
+            if (not saw_done and not self._cancelled
+                    and not getattr(self, "_log_error", None)):
+                # worker 的 _stream / _batch_sse 正常收尾都会写
+                # `data: [DONE]`。上游崩溃/连接提前关闭时
+                # HTTPResponse.readline() 只返回 EOF（不抛异常），
+                # 实测 master 把它当成正常结束：errors=0、
+                # cancelled=0、访问日志 status=200，纯属把故障
+                # 伪装成成功。响应头已提交，不能写第二条状态行，
+                # 按 SSE 契约补一个 error 事件并如实记 502。
+                self.server.state.note_error()
+                self._status = 502
+                self._log_error = "上游流式响应不完整"
+                try:
+                    self.wfile.write(("data: " + json.dumps(
+                        {"error": "上游流式响应不完整"},
+                        ensure_ascii=False) + "\n\n").encode("utf-8"))
+                    self.wfile.flush()
+                except OSError:
+                    pass
             data = b""
         else:
-            data = r.read()
+            try:
+                data = r.read()
+            except Exception:
+                # worker 提前断连（IncompleteRead 等）时，
+                # send_response(r.status) 已把 200 状态行写进
+                # _headers_buffer 但尚未 flush。若不清理，外层 502 的
+                # send_response 会追加第二条状态行，实测客户端收到
+                # 「HTTP/1.1 200」+「HTTP/1.1 502」拼在同一个响应里，
+                # 且 200 没有 Content-Length，keep-alive 直接挂死。
+                self._headers_buffer = []
+                raise
             self.send_header("Content-Length", str(len(data)))
             if self.close_connection:
                 self.send_header("Connection", "close")
@@ -1009,7 +1067,10 @@ class _ProxyHandler(BaseHTTPRequestHandler):
                     c, r = self._worker_call(
                         i, "GET", "/v1/health", timeout=0.6,
                         check_responsive=False, internal=True)
-                    h = json.loads(r.read()); c.close()
+                    try:
+                        h = json.loads(r.read())
+                    finally:
+                        c.close()
                     return {"idx": i, "alive": True, "responsive": True,
                             "pid": st.workers[i].proc.pid,
                             "probe_ms": round(
@@ -1078,8 +1139,10 @@ class _ProxyHandler(BaseHTTPRequestHandler):
                                              timeout=0.6,
                                              check_responsive=False,
                                              internal=True)
-                    d = {"idx": i, **json.loads(r.read())}
-                    c.close()
+                    try:
+                        d = {"idx": i, **json.loads(r.read())}
+                    finally:
+                        c.close()
                     return d
                 except Exception as e:
                     st.note_aggregation_unavailable()
@@ -1100,7 +1163,10 @@ class _ProxyHandler(BaseHTTPRequestHandler):
                                                  timeout=0.6,
                                                  check_responsive=False,
                                                  internal=True)
-                        j = json.loads(r.read()); c.close()
+                        try:
+                            j = json.loads(r.read())
+                        finally:
+                            c.close()
                         return j
                     except Exception:
                         return None
@@ -1154,7 +1220,11 @@ class _ProxyHandler(BaseHTTPRequestHandler):
                         return
                     except Exception as e:
                         last = e
-                self._err(f"worker 不可用: {last}", 502)
+                if last is not None and getattr(
+                        self.server.state, "verbose", False):
+                    print(f"[activamoe] worker 不可用: {last!r}",
+                          file=sys.stderr, flush=True)
+                self._err("worker 不可用，请稍后重试", 502)
         else:
             self._err(f"未知路径 {path}", 404)
 
@@ -1197,7 +1267,10 @@ class _ProxyHandler(BaseHTTPRequestHandler):
                 self._pipe(c, r, False)
                 st.unbind(sid)
             except Exception as e:
-                self._err(f"worker 不可用: {e}", 502)
+                if getattr(self.server.state, "verbose", False):
+                    print(f"[activamoe] worker 不可用: {e!r}",
+                          file=sys.stderr, flush=True)
+                self._err("worker 不可用，请稍后重试", 502)
         else:
             self._err(f"未知路径 {path}", 404)
 
@@ -1358,8 +1431,31 @@ class _ProxyHandler(BaseHTTPRequestHandler):
                 except Exception:
                     pass
         except Exception as e:
-            try: self._err(f"worker 不可用: {e}", 502)
-            except Exception: pass
+            if getattr(self.server, "verbose", False) or getattr(
+                    st, "verbose", False):
+                print(f"[activamoe] worker 不可用: {e!r}",
+                      file=sys.stderr, flush=True)
+            if getattr(self, "_response_committed", False):
+                # SSE 响应头/部分事件已经发出，绝不能再写第二条 HTTP
+                # 状态行。按 _stream 同口径记错误并断连，客户端从
+                # 事件流提前结束即可判断失败。
+                st.note_error()
+                self._status = 502
+                self._log_error = "worker 不可用"
+                self.close_connection = True
+                try:
+                    self.wfile.write(("data: " + json.dumps(
+                        {"error": "worker 不可用，请稍后重试"},
+                        ensure_ascii=False) + "\n\n").encode("utf-8"))
+                    self.wfile.flush()
+                except OSError:
+                    pass
+            else:
+                # 上游连接已处于异常状态，明确断连，不留半开的
+                # keep-alive 连接给下一次解析。
+                self.close_connection = True
+                try: self._err("worker 不可用，请稍后重试", 502)
+                except Exception: pass
             ok = False
         finally:
             self._tokens = tokens
