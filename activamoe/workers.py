@@ -503,13 +503,13 @@ class _PoolState:
             self.sid_owner.pop(sid, None)
             self.sid_seen.pop(sid, None)
 
-    def gate(self, path, ip):
+    def gate(self, path, ip, rate_checked=False):
         # 鉴权在 handler 里做（需要读 Authorization header）；
         # 这里只管限流与排空，不能因为开了 api_key 就把限流整段跳过。
         # 排空期探活/抓取仍可访问（/ready 报 503），新业务请求快速失败。
         if self.draining and path not in HEALTH_PATHS:
             return (503, "服务正在排空，请稍后重试")
-        if path not in HEALTH_PATHS:
+        if path not in HEALTH_PATHS and not rate_checked:
             ok, retry_after = self.limiter.check(ip)
             if not ok:
                 return (429, "速率超限（每 IP 每分钟）",
@@ -595,6 +595,8 @@ class _ProxyHandler(BaseHTTPRequestHandler):
         self._method = "-"
         self._log_path = "/"
         self._extra_headers = {}
+        # Expect: 100-continue 已在 handle_expect_100 里消耗过限流额度
+        self._expect_rate_checked = False
         self._cancelled = False
         self._log_error = None
         # end_headers() 一旦 flush，响应头就不可撤回；外层 502 处理
@@ -624,8 +626,30 @@ class _ProxyHandler(BaseHTTPRequestHandler):
         if r is not None:
             self.close_connection = True
             self._rid = getattr(self, "_fallback_rid", None)
-            self._err(r[1], r[0])
+            st = self.server.state
+            g = check_error_path(
+                st.limiter, getattr(self, "headers", None),
+                self.client_address[0], st.trust_proxy,
+                st.trusted_hops, st.draining)
+            if g:
+                if g[2]:
+                    self._extra_headers["Retry-After"] = g[2]
+                self._err(g[1], g[0])
+            else:
+                self._err(r[1], r[0])
             return False
+        st = self.server.state
+        g = check_error_path(
+            st.limiter, getattr(self, "headers", None),
+            self.client_address[0], st.trust_proxy, st.trusted_hops,
+            False)
+        if g:
+            self.close_connection = True
+            if g[2]:
+                self._extra_headers["Retry-After"] = g[2]
+            self._err(g[1], g[0])
+            return False
+        self._expect_rate_checked = True
         self.send_response_only(100)
         rid = getattr(self, "_rid", None)
         if rid:
@@ -891,7 +915,8 @@ class _ProxyHandler(BaseHTTPRequestHandler):
         st = self.server.state
         g = st.gate(path, resolve_client_ip(
             self.headers, self.client_address[0],
-            st.trust_proxy, st.trusted_hops))
+            st.trust_proxy, st.trusted_hops),
+            rate_checked=getattr(self, "_expect_rate_checked", False))
         if g:
             if len(g) > 2 and g[0] == 429:
                 self._extra_headers["Retry-After"] = g[2]

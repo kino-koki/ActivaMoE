@@ -341,6 +341,8 @@ class _Handler(BaseHTTPRequestHandler):
         self._method = "-"
         self._log_path = "/"
         self._extra_headers = {}
+        # Expect: 100-continue 已在 handle_expect_100 里消耗过限流额度
+        self._expect_rate_checked = False
         self._cancelled = False
         self._log_error = None
         self._internal_probe = False
@@ -389,20 +391,55 @@ class _Handler(BaseHTTPRequestHandler):
         body 又反悔。CPython 文档明确允许覆盖此方法：「send an error
         response and return False」。这里在发 100 前先跑一遍不会重复计数的
         预检（framing / 排空 / 鉴权），失败则统一 JSON 错误 + 断连。
-        限流与并发上限仍由 _gate 处理，避免一次请求消耗两次额度。
+        预检通过时由本方法消耗一次限流额度（通过才发 100），并通过
+        _expect_rate_checked 让 _gate 不再扣；预检拒绝时不再调用
+        do_*，由 check_error_path 兜底消耗一次。每个请求恰好一次，
+        既不重复计数，也不会「先发 100 再 429」。
         """
         # handle_expect_100 在 super().parse_request() 内部运行，此时我们
         # 的 parse_request 钩子尚未执行：补齐记账/rid，让拒绝也进
         # metrics 与结构化访问日志。
         self._start_request()
+        srv = self.server
         if getattr(self, "headers", None) is not None:
             self._late_init()
         r = self._expect_reject_reason()
         if r is not None:
             self.close_connection = True
             self._rid = getattr(self, "_fallback_rid", None)
-            self._err(r[1], r[0])
+            # 预检拒绝后标准库直接 return，不调用 do_*，因此 _gate
+            # 不会运行：这些请求本该和 send_error / parse_request 早退
+            # 一样过一遍限流兜底。实测 --rate-limit 2 下连发 5 个
+            #「Expect + 重复 CL / 错误 CT / 超大 CL / 错误 Bearer」
+            # 全是 400/401，一次 429 都没有，等于又一条限流绕过的口子。
+            g = check_error_path(
+                srv.limiter, getattr(self, "headers", None),
+                self.client_address[0], srv.trust_proxy,
+                srv.trusted_hops, srv.draining)
+            if g:
+                if g[2]:
+                    self._extra_headers["Retry-After"] = g[2]
+                self._err(g[1], g[0])
+            else:
+                self._err(r[1], r[0])
             return False
+        # 预检通过也必须现在就限流：否则服务端先发 100 Continue
+        # 承诺接收 body，客户端上传完才在 _gate 里收到 429（实测
+        # --rate-limit 2 下第 3 个合法 Expect 就是 100 + 429），
+        # 白白浪费最多 1 MiB 上行与一次连接，同样违反 §5.1.1。
+        # 这里消耗的那一次额度由 _expect_rate_checked 告诉 _gate
+        # 不要再扣，保证每个请求恰好一次。
+        g = check_error_path(
+            srv.limiter, getattr(self, "headers", None),
+            self.client_address[0], srv.trust_proxy,
+            srv.trusted_hops, False)
+        if g:
+            self.close_connection = True
+            if g[2]:
+                self._extra_headers["Retry-After"] = g[2]
+            self._err(g[1], g[0])
+            return False
+        self._expect_rate_checked = True
         self.send_response_only(100)
         rid = getattr(self, "_rid", None)
         if rid:
@@ -604,12 +641,15 @@ class _Handler(BaseHTTPRequestHandler):
         # 新业务请求快速失败，让在途请求独占资源尽快跑完。
         if srv.draining and path not in HEALTH_PATHS:
             return (503, "服务正在排空，请稍后重试")
-        if require_auth and key and path not in HEALTH_PATHS:
-            auth = self.headers.get("Authorization", "")
-            if not _auth_ok(auth, key):
-                return (401, "需要 Authorization: Bearer <api-key>")
+        # 限流必须在鉴权之前，与池 _gate_common（st.gate 先于 auth）
+        # 同序。实测漂移：--api-key SEC --rate-limit 2 下连发 3 个无
+        # 凭证 POST，单进程是 401/401/401 且完全不消耗额度（鉴权先行
+        # 直接 return），随后 3 个带凭证请求仍拿到 200/200/429；池是
+        # 401/401/429，额度被无凭证请求消耗。单进程等于对未认证洪泛
+        # 完全不限流，攻击者可无限打 401（解析、计数、访问日志全照跑）。
         # 探活不消耗限流额度（生产惯例），否则健康检查会先把自己挡掉
-        if path not in HEALTH_PATHS:
+        if path not in HEALTH_PATHS and not getattr(
+                self, "_expect_rate_checked", False):
             ip = resolve_client_ip(
                 self.headers, self.client_address[0],
                 srv.trust_proxy, srv.trusted_hops)
@@ -617,6 +657,10 @@ class _Handler(BaseHTTPRequestHandler):
             if not ok:
                 self._extra_headers["Retry-After"] = str(retry_after)
                 return (429, "速率超限（每 IP 每分钟）")
+        if require_auth and key and path not in HEALTH_PATHS:
+            auth = self.headers.get("Authorization", "")
+            if not _auth_ok(auth, key):
+                return (401, "需要 Authorization: Bearer <api-key>")
         return None
 
     def _acquire(self):

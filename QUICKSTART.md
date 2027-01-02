@@ -39,7 +39,7 @@ wheel 内附 `LICENSE` 全文与 `METADATA` 许可证声明（MITNC-1.0，
 
 ```bash
 activamoe --version                          # 版本号 + 许可证标识
-python -m pytest -q tests                    # 401 项标准回归（或 python -m unittest discover -s tests）
+python -m pytest -q tests                    # 413 项标准回归（或 python -m unittest discover -s tests）
 python -m activamoe.cli verify --model ./served_model
 python -m activamoe.cli selftest --model ./served_model   # 48 项真 HTTP 端到端自检
 ```
@@ -474,6 +474,26 @@ curl -s localhost:8080/metrics      # Prometheus 0.0.4 文本
   限流 429 + `Retry-After` 都不变。由
   `tests/test_delete_gate_contract.py` 守护，含源码级断言「四个 do_* 都走
   `_gate_common`」，换回旧写法时 6 项失败。
+- **准入顺序与 Expect 预检的限流闭环**：三处实测（单进程与池对比复现）
+  * `--api-key SEC --rate-limit 2` 下连发 3 个无凭证 POST：单进程
+    `401/401/401` 且**完全不消耗额度**（`_gate` 把鉴权放在限流之前，401
+    直接 return），随后 3 个带凭证请求仍 `200/200/429`；池 `401/401/429`。
+    单进程等于对未认证洪泛不限流。现在单进程 `_gate` 与池
+    `_gate_common`（`st.gate` 先于 auth）同序：**排空 → 限流 → 鉴权**。
+  * `Expect: 100-continue` 叠加重复 CL / 错误 CT / 超大 CL / 错误 Bearer
+    时，预检在 `handle_expect_100` 里直接拒绝并 `return False`，标准库不
+    调用 do_*，`_gate` 永不运行 —— `--rate-limit 2` 下连发 5 次全是
+    `400/401`，没有一次 429。现在拒绝分支过一遍 `check_error_path`。
+  * 反过来，预检**通过**时服务端先发 `100 Continue` 承诺接收 body，
+    客户端上传完才在 `_gate` 被限流（第 3 个合法 Expect 是 `100 + 429`），
+    白费最多 1 MiB 上行，同样违反 RFC 7231 §5.1.1。现在通过分支也消耗
+    一次额度，并用 `_expect_rate_checked` 让 `_gate` / `st.gate` 跳过重复
+    扣减；排空与鉴权检查不受该标记影响。修后合法 Expect 是
+    `100+200 / 100+200 / 429`（末次**不发 100**），拒绝型是
+    `原生错误 / 原生错误 / 429`，429 都带 `Retry-After` 且只有一条状态行。
+  `--rate-limit 20` 下 3 个合法 Expect 的 `requests+4`（含抓取）、
+  `errors+0`、`latency_count+3`、`total_tokens+6`，证明每请求恰好一次额度、
+  无双重计数。由 `tests/test_gate_order_and_expect_ratelimit.py` 守护。
 - 凭据优先读 `ACTIVAMOE_API_KEY` 环境变量；显式 `--api-key` 仍兼容但
   会出现在 `ps` / 容器 inspect 里，不推荐。
 - Docker / Compose / K8s 基线见 `Dockerfile`、`docker-compose.yml`、
