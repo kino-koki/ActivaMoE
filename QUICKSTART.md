@@ -39,7 +39,7 @@ wheel 内附 `LICENSE` 全文与 `METADATA` 许可证声明（MITNC-1.0，
 
 ```bash
 activamoe --version                          # 版本号 + 许可证标识
-python -m pytest -q tests                    # 279 项标准回归（或 python -m unittest discover -s tests）
+python -m pytest -q tests                    # 289 项标准回归（或 python -m unittest discover -s tests）
 python -m activamoe.cli verify --model ./served_model
 python -m activamoe.cli selftest --model ./served_model   # 48 项真 HTTP 端到端自检
 ```
@@ -236,6 +236,16 @@ curl -s localhost:8080/metrics      # Prometheus 0.0.4 文本
   回收；容量满且无过期项时**拒绝新键**并计 `rate_limit.over_capacity`，
   绝不淘汰活跃桶。`/v1/metrics` 的 `rate_limit` 字段可看跟踪键数、回收数
   与容量拒绝数，不含任何 IP 字面量。由 `tests/test_ratelimit.py` 守护。
+- **请求体边界与延迟窗口口径**：`Transfer-Encoding: chunked` 以前会被当成
+  0 字节 body 返回 200，客户端参数被静默丢弃且 chunk 残留被解析成下一条
+  请求；CL+TE 歧义、超大 CL 拒绝后同样会污染 keep-alive。现在单进程与池
+  共用 `http_body.read_body_bytes`，明确拒绝 TE / CL+TE / 超大 CL / 短读，
+  凡是请求体未读完就响应的分支都回 `Connection: close` 并断连；正常 POST
+  的 keep-alive 不受影响（实测同连接两个请求均成功）。另外延迟样本只留
+  最近 4000 个，而 `sum_ms` 以前累计全部历史，导致 Prometheus summary
+  的 `_sum/_count` 口径错位（20 万次 × 10ms 后平均延迟被报成 500ms 且随
+  运行时长线性增长）；现在改为窗口内滚动和，两者始终同属一个窗口。
+  由 `tests/test_body_boundary_and_latency.py` 守护。
 - 凭据优先读 `ACTIVAMOE_API_KEY` 环境变量；显式 `--api-key` 仍兼容但
   会出现在 `ps` / 容器 inspect 里，不推荐。
 - Docker / Compose / K8s 基线见 `Dockerfile`、`docker-compose.yml`、

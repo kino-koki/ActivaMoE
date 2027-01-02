@@ -39,6 +39,7 @@ from .observability import (PROM_CONTENT_TYPE, REQUEST_ID_HEADER,
                             JsonAccessLogger, normalize_request_id,
                             render_prometheus)
 from .client_ip import XFF_HEADER, client_ip as resolve_client_ip
+from .http_body import read_body_bytes
 from .ratelimit import SlidingWindowLimiter
 from .server import (GENERATE_PATHS, HEALTH_PATHS, INTERNAL_PROBE_HEADER,
                      INTERNAL_TOKEN_ENV, _auth_ok,
@@ -171,7 +172,8 @@ class _PoolState:
         self.counter_lock = threading.Lock()
         self.latencies = deque(maxlen=4000)
         self.total_tokens = 0
-        self.latency_sum_ms = 0.0
+        # 与单进程同口径：窗口内样本和，保证 summary _sum/_count 一致
+        self.latency_window_sum_ms = 0.0
         self.in_flight = 0
         self.in_flight_peak = 0
         self.draining = False
@@ -197,8 +199,10 @@ class _PoolState:
 
     def record_latency(self, wall_ms, tokens=0):
         with self.metrics_lock:
+            if len(self.latencies) == self.latencies.maxlen:
+                self.latency_window_sum_ms -= self.latencies[0]
             self.latencies.append(wall_ms)
-            self.latency_sum_ms += wall_ms
+            self.latency_window_sum_ms += wall_ms
             self.total_tokens += tokens
 
     def end_request(self):
@@ -244,7 +248,7 @@ class _PoolState:
         with self.metrics_lock:
             lat = list(self.latencies)
             total_tokens = self.total_tokens
-            lat_sum = self.latency_sum_ms
+            lat_sum = self.latency_window_sum_ms
         alive = self.workers_alive()
         return {
             "ready": int(self.ready()),
@@ -534,6 +538,8 @@ class _ProxyHandler(BaseHTTPRequestHandler):
         self._log_path = "/"
         self._extra_headers = {}
         self._cancelled = False
+        self._declared_body = False
+        self._body_consumed = True
         self._rid = None
         self._fallback_rid = None
         # 空闲 keep-alive 连接不占 in_flight（见单进程同口径说明）
@@ -560,6 +566,19 @@ class _ProxyHandler(BaseHTTPRequestHandler):
         self._log_path = (getattr(self, "path", "/").split("?", 1)[0]
                           .rstrip("/") or "/")
         headers = getattr(self, "headers", None)
+        try:
+            declared = int((headers.get("Content-Length", "0") or 0)
+                           if headers is not None else 0)
+        except (TypeError, ValueError):
+            declared = 0
+        # Transfer-Encoding (chunked 等) 同样意味着 rfile 里还有未读
+        # 字节；标准库不解析它，必须标成未消费以便响应后断连，
+        # 否则 chunk 会被 keep-alive 循环当成下一条请求行。
+        te = ((headers.get("Transfer-Encoding") or "").strip().lower()
+              if headers is not None else "")
+        undrained = declared > 0 or (te != "" and te != "identity")
+        self._declared_body = undrained
+        self._body_consumed = not undrained
         upstream = (normalize_request_id(headers.get(REQUEST_ID_HEADER))
                     if headers is not None else None)
         if upstream:
@@ -583,6 +602,10 @@ class _ProxyHandler(BaseHTTPRequestHandler):
         st = self.server.state
         dur = (time.perf_counter() - self._t0) * 1000
         tokens = getattr(self, "_tokens", 0)
+        if getattr(self, "_declared_body", False) and not getattr(
+                self, "_body_consumed", True):
+            # 与单进程同护栏：提前返回时未读 body 不能留给下一次解析
+            self.close_connection = True
         st.end_request()
         # 与单进程同口径：延迟分位只统计生成类请求。K8s 探活、
         # Prometheus 抓取、管理端点若混进来，p50/p95 会变成亚毫秒
@@ -634,11 +657,16 @@ class _ProxyHandler(BaseHTTPRequestHandler):
 
     def _json(self, obj, code=200):
         b = json.dumps(obj, ensure_ascii=False).encode()
+        if getattr(self, "_declared_body", False) and not getattr(
+                self, "_body_consumed", True):
+            self.close_connection = True
         try:
             self.send_response(code)
             self.send_header("Content-Type",
                              "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(b)))
+            if self.close_connection:
+                self.send_header("Connection", "close")
             self._cors(); self.end_headers(); self.wfile.write(b)
         except (BrokenPipeError, ConnectionResetError, OSError):
             self.close_connection = True
@@ -678,27 +706,8 @@ class _ProxyHandler(BaseHTTPRequestHandler):
             self.server.state.note_error()
 
     def _read_body(self):
-        try:
-            n = int(self.headers.get("Content-Length", "0") or 0)
-        except (TypeError, ValueError):
-            raise ValueError("Content-Length 必须是非负整数") from None
-        if n < 0:
-            raise ValueError("Content-Length 不能为负")
-        if n == 0:
-            return b""
-        if n > 1 << 20:
-            raise ValueError("请求体过大（上限 1 MiB）")
-        sock = self.connection
-        prev = sock.gettimeout()
-        sock.settimeout(30.0)
-        try:
-            data = self.rfile.read(n)
-        except (TimeoutError, OSError):
-            raise ValueError("请求体读取超时或不完整") from None
-        finally:
-            sock.settimeout(prev)
-        if len(data) != n:
-            raise ValueError("请求体不完整")
+        data = read_body_bytes(self.headers, self.rfile, self.connection)
+        self._body_consumed = True
         return data
 
     def _worker_call(self, idx, method, path, body=b"",
@@ -820,6 +829,8 @@ class _ProxyHandler(BaseHTTPRequestHandler):
         else:
             data = r.read()
             self.send_header("Content-Length", str(len(data)))
+            if self.close_connection:
+                self.send_header("Connection", "close")
             self.end_headers()
             self.wfile.write(data)
         c.close()

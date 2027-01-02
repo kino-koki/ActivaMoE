@@ -36,6 +36,7 @@ import os
 import signal
 import socket
 import sys
+from collections import deque
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -44,6 +45,7 @@ from .observability import (PROM_CONTENT_TYPE, REQUEST_ID_HEADER,
                             JsonAccessLogger, normalize_request_id,
                             render_prometheus)
 from .client_ip import client_ip as resolve_client_ip
+from .http_body import read_body_bytes
 from .ratelimit import SlidingWindowLimiter
 from .runtime import ActivaMoE
 from .sampling import SamplingParams
@@ -149,11 +151,19 @@ class _Handler(BaseHTTPRequestHandler):
 
     def _json(self, obj, code=200):
         body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        # 请求体没读完就回响应时，必须显式关闭连接：否则 keep-alive
+        # 循环会把残留 body 当成下一条请求行解析（实测一次产生两条
+        # 错误响应，是典型的 CL 请求边界混淆）。
+        if getattr(self, "_declared_body", False) and not getattr(
+                self, "_body_consumed", True):
+            self.close_connection = True
         try:
             self.send_response(code)
             self.send_header("Content-Type",
                              "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
+            if self.close_connection:
+                self.send_header("Connection", "close")
             self._cors()
             self.end_headers()
             self.wfile.write(body)
@@ -217,29 +227,10 @@ class _Handler(BaseHTTPRequestHandler):
         self._err(label, 500)
 
     def _body(self):
-        try:
-            n = int(self.headers.get("Content-Length", "0") or 0)
-        except (TypeError, ValueError):
-            raise ValueError("Content-Length 必须是非负整数") from None
-        if n < 0:
-            raise ValueError("Content-Length 不能为负")
-        if n == 0:
+        raw = read_body_bytes(self.headers, self.rfile, self.connection)
+        self._body_consumed = True
+        if not raw:
             return {}
-        if n > 1 << 20:
-            raise ValueError("请求体过大（上限 1 MiB）")
-        # 声明了 Content-Length 却不发完的客户端会永久占住一个线程；
-        # 只在读 body 期间设超时，读完恢复，不影响 keep-alive 空闲连接。
-        sock = self.connection
-        prev_timeout = sock.gettimeout()
-        sock.settimeout(30.0)
-        try:
-            raw = self.rfile.read(n)
-        except (TimeoutError, OSError):
-            raise ValueError("请求体读取超时或不完整") from None
-        finally:
-            sock.settimeout(prev_timeout)
-        if len(raw) != n:
-            raise ValueError("请求体不完整")
         try:
             obj = json.loads(raw.decode("utf-8"))
         except Exception as e:
@@ -270,6 +261,8 @@ class _Handler(BaseHTTPRequestHandler):
         self._extra_headers = {}
         self._cancelled = False
         self._internal_probe = False
+        self._declared_body = False
+        self._body_consumed = True
         self._rid = None
         self._fallback_rid = None
         # 关键：此时只是阻塞等待下一个请求（keep-alive），还没有
@@ -320,6 +313,19 @@ class _Handler(BaseHTTPRequestHandler):
         self._log_path = (getattr(self, "path", "/").split("?", 1)[0]
                           .rstrip("/") or "/")
         headers = getattr(self, "headers", None)
+        try:
+            declared = int((headers.get("Content-Length", "0") or 0)
+                           if headers is not None else 0)
+        except (TypeError, ValueError):
+            declared = 0
+        # Transfer-Encoding (chunked 等) 同样意味着 rfile 里还有未读
+        # 字节；标准库不解析它，必须标成未消费以便响应后断连，
+        # 否则 chunk 会被 keep-alive 循环当成下一条请求行。
+        te = ((headers.get("Transfer-Encoding") or "").strip().lower()
+              if headers is not None else "")
+        undrained = declared > 0 or (te != "" and te != "identity")
+        self._declared_body = undrained
+        self._body_consumed = not undrained
         upstream = (normalize_request_id(headers.get(REQUEST_ID_HEADER))
                     if headers is not None else None)
         if getattr(self, "_internal_probe", False):
@@ -351,6 +357,11 @@ class _Handler(BaseHTTPRequestHandler):
         srv = self.server
         dur = (time.perf_counter() - self._t0) * 1000
         tokens = getattr(self, "_tokens", 0)
+        if getattr(self, "_declared_body", False) and not getattr(
+                self, "_body_consumed", True):
+            # 任何分支提前返回（鉴权/限流/排空/未知方法/参数错误）
+            # 都会留下未读 body；统一在这里断连，防止下一次解析错位。
+            self.close_connection = True
         if getattr(self, "_internal_probe", False):
             # master 的探活/聚合：worker 侧完全不计入业务指标，
             # 否则 supervisor 每 0.5s × N 的请求会把 requests 与
@@ -953,9 +964,12 @@ class ActivaMoEServer(ThreadingHTTPServer):
         # 单进程/池共用的 LRU 滑动窗口限流器，自带锁与空闲回收
         self.limiter = SlidingWindowLimiter(rate_limit)
         self.metrics_lock = threading.Lock()
-        self.latencies = []
+        self.latencies = deque(maxlen=4000)
         self.total_tokens = 0
-        self.latency_sum_ms = 0.0
+        # 只统计最近 4000 个生成请求样本的和：Prometheus summary 的
+        # _sum/_count 必须同属一个窗口，否则长期运行后平均延迟会
+        # 被历史累计值无限放大（实测 20 万次 x 10ms 报 500ms）。
+        self.latency_window_sum_ms = 0.0
         self.in_flight = 0
         self.in_flight_peak = 0
         self.access_log = JsonAccessLogger(log_json)
@@ -984,10 +998,10 @@ class ActivaMoEServer(ThreadingHTTPServer):
     def record_latency(self, wall_ms, tokens=0):
         """在响应写完的 finally 里调用，保证下游抓取指标时已入账。"""
         with self.metrics_lock:
+            if len(self.latencies) == self.latencies.maxlen:
+                self.latency_window_sum_ms -= self.latencies[0]
             self.latencies.append(wall_ms)
-            if len(self.latencies) > 4000:
-                self.latencies = self.latencies[-4000:]
-            self.latency_sum_ms += wall_ms
+            self.latency_window_sum_ms += wall_ms
             self.total_tokens += tokens
 
     def end_request(self):
@@ -1039,7 +1053,7 @@ class ActivaMoEServer(ThreadingHTTPServer):
         with self.metrics_lock:
             lat = list(self.latencies)
             total_tokens = self.total_tokens
-            lat_sum = self.latency_sum_ms
+            lat_sum = self.latency_window_sum_ms
         db = self.dynamic_batch
         waiting = 0
         if db is not None:
