@@ -23,6 +23,8 @@ from __future__ import annotations
 
 import ipaddress
 
+from .http_body import all_header_values
+
 XFF_HEADER = "X-Forwarded-For"
 MAX_XFF_LEN = 1024
 MAX_XFF_HOPS = 32
@@ -49,8 +51,17 @@ def client_ip(headers, peer, trust_proxy=False, trusted_hops=1):
         peer_s = str(peer) if peer is not None else "unknown"
     if not trust_proxy or headers is None:
         return peer_s
-    raw = headers.get(XFF_HEADER)
-    if not raw or len(raw) > MAX_XFF_LEN:
+    # 必须合并 XFF 的**所有出现值**：nginx 等代理会把真实客户端 IP
+    # 追加到最后一个 XFF 头，而 headers.get() 只返回第一个。实测
+    # --trust-proxy --rate-limit 2 下，客户端在第一个 XFF 里伪造
+    # 192.0.2.1/2/3、代理把 10.0.0.1 追加到第二个 XFF 时，三次请求
+    # 全部 200（每换一个伪造 IP 就得到新限流桶），访问日志也记成
+    # 伪造地址。按出现顺序把所有头的值拼成同一条 hop 链再取右侧第 N 跳。
+    values = all_header_values(headers, XFF_HEADER)
+    if not values:
+        return peer_s
+    raw = ",".join(values)
+    if len(raw) > MAX_XFF_LEN:
         return peer_s
     parts = [p.strip() for p in raw.split(",")]
     if not parts or len(parts) > MAX_XFF_HOPS:

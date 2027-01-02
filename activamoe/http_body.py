@@ -26,8 +26,13 @@ class BodyError(ValueError):
     """请求体边界/格式错误；调用方应关闭连接。"""
 
 
-def _all(headers, name):
-    """取某个头的全部出现值（email.message.Message.get_all）。"""
+def all_header_values(headers, name):
+    """取某个头的全部出现值（email.message.Message.get_all）。
+
+    ``headers.get()`` 只返回第一个同名头，前端代理可能读最后一个或把
+    值追加到最后一个头里；身份 / 定界 / 凭证类头必须用这个口径才不会
+    出现「客户端与服务端看到不同值」的分歧。
+    """
     getter = getattr(headers, "get_all", None)
     if getter is not None:
         return [str(v).strip() for v in (getter(name) or [])]
@@ -50,8 +55,8 @@ def check_framing(headers, request_version=None):
 
     返回规范化的 Content-Length 整数，供 read_body_bytes 复用。
     """
-    cls = _all(headers, "Content-Length")
-    tes = _all(headers, "Transfer-Encoding")
+    cls = all_header_values(headers, "Content-Length")
+    tes = all_header_values(headers, "Transfer-Encoding")
     if len(set(cls)) > 1:
         raise BodyError("重复的 Content-Length 且取值不一致")
     if len(tes) > 1:
@@ -64,8 +69,15 @@ def check_framing(headers, request_version=None):
             f"不支持 Transfer-Encoding: {te}，请使用 Content-Length")
     # identity 表示「无传输编码」，与 Content-Length 并存不产生定界歧义，
     # 保持历史契约（旧版 check_transfer_encoding 即如此）。
+    hosts = all_header_values(headers, "Host")
+    if len(hosts) > 1:
+        raise BodyError("重复的 Host 头")
+    for name, msg in (("Authorization", "重复的 Authorization 头"),
+                      ("X-Request-Id", "重复的 X-Request-Id 头")):
+        if len(all_header_values(headers, name)) > 1:
+            raise BodyError(msg)
     if request_version and str(request_version).upper() == "HTTP/1.1" \
-            and not _all(headers, "Host"):
+            and not hosts:
         raise BodyError("HTTP/1.1 请求必须带 Host 头")
     try:
         n = int(cls[0]) if cls and cls[0] else 0

@@ -39,7 +39,7 @@ wheel 内附 `LICENSE` 全文与 `METADATA` 许可证声明（MITNC-1.0，
 
 ```bash
 activamoe --version                          # 版本号 + 许可证标识
-python -m pytest -q tests                    # 318 项标准回归（或 python -m unittest discover -s tests）
+python -m pytest -q tests                    # 326 项标准回归（或 python -m unittest discover -s tests）
 python -m activamoe.cli verify --model ./served_model
 python -m activamoe.cli selftest --model ./served_model   # 48 项真 HTTP 端到端自检
 ```
@@ -305,6 +305,17 @@ curl -s localhost:8080/metrics      # Prometheus 0.0.4 文本
   各 2/1 个会话时上报 3），单进程显式报 `mode=single-process`；
   `sticky-session` 作为真实部署能力差异保留在池的 features 里。
   由 `tests/test_expect_and_health_contract.py` 守护。
+- **身份/凭证头的重复歧义（真实限流绕过）**：`--trust-proxy --rate-limit 2`
+  下，客户端在**第一个** `X-Forwarded-For` 头伪造 `192.0.2.1/2/3`、可信代理
+  把真实 `10.0.0.1` 追加到**第二个** XFF 头时（nginx 的实际行为），
+  `client_ip()` 原先用 `headers.get()` 只看到第一个：三次请求全部 200，
+  每换一个伪造 IP 就得到一个新限流桶，访问日志也全是伪造地址。现在按出现
+  顺序合并所有 XFF 值为同一条 hop 链再取右侧第 N 跳，任一侧跳非法仍整体
+  回退对端 IP；实测三次请求变成 `[200, 200, 429]`、日志记录真实 IP。
+  同理，重复 `Authorization`（服务端按第一个鉴权、代理可能按最后一个）、
+  重复 `Host`、重复 `X-Request-Id`（日志关联对不上）一律 400；framing
+  预检失败时不回显有争议的上游 rid，改用服务端兜底 id。
+  由 `tests/test_identity_headers.py` 守护。
 - 凭据优先读 `ACTIVAMOE_API_KEY` 环境变量；显式 `--api-key` 仍兼容但
   会出现在 `ps` / 容器 inspect 里，不推荐。
 - Docker / Compose / K8s 基线见 `Dockerfile`、`docker-compose.yml`、

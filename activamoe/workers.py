@@ -584,6 +584,7 @@ class _ProxyHandler(BaseHTTPRequestHandler):
         r = self._expect_reject_reason()
         if r is not None:
             self.close_connection = True
+            self._rid = getattr(self, "_fallback_rid", None)
             self._err(r[1], r[0])
             return False
         self.send_response_only(100)
@@ -619,6 +620,9 @@ class _ProxyHandler(BaseHTTPRequestHandler):
                                   getattr(self, "request_version", None))
                 except BodyError as e:
                     self.close_connection = True
+                    # 上游 X-Request-Id 可能是重复头里的第一个值；
+                    # 拒绝歧义头时不应把有争议的值回显给客户端。
+                    self._rid = getattr(self, "_fallback_rid", None)
                     self._err(e, 400)
                     return False
         return ok
