@@ -172,8 +172,25 @@ class TestIdleConnectionReclaim(unittest.TestCase):
             self.assertEqual(after["cancelled"],
                              attached["cancelled"])
             if base_threads is not None:
-                self.assertLessEqual(_threads(p), base_threads + 2,
-                                     "空闲连接线程未被回收")
+                # 池的 supervisor 每 0.5s 用 ThreadPoolExecutor 并发探活
+                # 每个 worker（瞬时 +N 个线程），单次采样撞上探活窗口
+                # 就会多出 1~2 个线程。实测全量 pytest 跑到 18 分钟时
+                # 出现过一次 `7 not less than or equal to 6`，单独重跑
+                # 3/3 通过 —— 是采样时序，不是连接没回收。改成在回收
+                # 窗口内轮询，只要观测到回落即判定完成；真正的语义由
+                # 上面「窗口内无额外请求/errors/cancelled」和下面的
+                # EOF 断言守护，不靠一次瞬时线程快照。
+                limit = base_threads + 2
+                deadline = time.monotonic() + 4.0
+                observed = []
+                while True:
+                    t = _threads(p)
+                    observed.append(t)
+                    if t is None or t <= limit or time.monotonic() >= deadline:
+                        break
+                    time.sleep(0.25)
+                self.assertLessEqual(t, limit,
+                                     f"空闲连接线程未被回收: {observed}")
 
             # 服务端已 FIN：客户端再读应得到 b''
             for s in socks[:2]:
