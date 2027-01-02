@@ -39,7 +39,7 @@ wheel 内附 `LICENSE` 全文与 `METADATA` 许可证声明（MITNC-1.0，
 
 ```bash
 activamoe --version                          # 版本号 + 许可证标识
-python -m pytest -q tests                    # 331 项标准回归（或 python -m unittest discover -s tests）
+python -m pytest -q tests                    # 338 项标准回归（或 python -m unittest discover -s tests）
 python -m activamoe.cli verify --model ./served_model
 python -m activamoe.cli selftest --model ./served_model   # 48 项真 HTTP 端到端自检
 ```
@@ -327,6 +327,17 @@ curl -s localhost:8080/metrics      # Prometheus 0.0.4 文本
   把 p50 从 null 拉到 0.22，与「401/404/429 不进分位」自相矛盾。
   `activamoe_request_latency_ms` 的 HELP 改为「成功完成且未被取消」。
   由 `tests/test_stream_failure_observability.py` 守护。
+- **请求体媒体类型契约（415）**：实测 `POST /v1/generate` 带合法 JSON body
+  但 `Content-Type` 写成 `text/plain` / `application/x-www-form-urlencoded`
+  / 缺失时，单进程与池都返回 200 并把 body 当 JSON 解析——客户端声明与
+  服务端解析不一致，前端按 CT 做的 WAF/过滤可被绕过。池更隐蔽：
+  `_worker_call` 默认头是 `application/json`，master 会把客户端 CT
+  静默重写后再转发，worker 根本看不到原始声明。现在有 body 的请求只接受
+  `application/json`（大小写不敏感、允许 `; charset=...`），缺失/不符回
+  415 + `Connection: close`（body 未消费，不留残留请求）；重复
+  `Content-Type` 头按既有歧义口径回 400；无 body 的 GET/HEAD/OPTIONS
+  不受约束。声明超大 CL 仍优先报「请求体过大」，不破坏既有错误契约。
+  由 `tests/test_content_type_contract.py` 守护。
 - 凭据优先读 `ACTIVAMOE_API_KEY` 环境变量；显式 `--api-key` 仍兼容但
   会出现在 `ps` / 容器 inspect 里，不推荐。
 - Docker / Compose / K8s 基线见 `Dockerfile`、`docker-compose.yml`、

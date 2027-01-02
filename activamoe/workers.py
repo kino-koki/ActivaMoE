@@ -39,7 +39,8 @@ from .observability import (PROM_CONTENT_TYPE, REQUEST_ID_HEADER,
                             JsonAccessLogger, normalize_request_id,
                             render_prometheus)
 from .client_ip import XFF_HEADER, client_ip as resolve_client_ip
-from .http_body import BodyError, check_framing, read_body_bytes
+from .http_body import (BodyError, UnsupportedMediaType,
+                        check_framing, read_body_bytes)
 from .ratelimit import SlidingWindowLimiter
 from .server import (DEFAULT_CONNECTION_TIMEOUT, GENERATE_PATHS,
                      HEALTH_PATHS, INTERNAL_PROBE_HEADER,
@@ -1168,6 +1169,8 @@ class _ProxyHandler(BaseHTTPRequestHandler):
         try:
             try:
                 body = self._read_body()
+            except UnsupportedMediaType as e:
+                self._err(e, 415); return
             except ValueError as e:
                 self._err(e, 400); return
             req = {}

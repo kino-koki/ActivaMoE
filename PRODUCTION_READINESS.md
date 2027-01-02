@@ -13,7 +13,7 @@
 
 ## 1. 已经做到（服务化 / 运维面）
 
-这些是真实可复现的，由 `tests/` 331 项标准回归、48 项 HTTP E2E、
+这些是真实可复现的，由 `tests/` 338 项标准回归、48 项 HTTP E2E、
 24 项池自检、三后端 verify 与 wheel 脱树安装守护，CI 三作业全绿。
 
 | 维度 | 现状 |
@@ -21,7 +21,7 @@
 | 接口契约 | OpenAI 风格 completions/chat、严格参数校验、统一 JSON 错误 + CORS、HEAD/未知方法契约 |
 | 生成正确性 | 三后端逐 token 一致、不同 seed 独立 rng、停止条件（EOS / stop / SSE tail）、会话 KV 等价性 |
 | 批处理 | 显式 `batch_generate`、严格路径、批量 SSE、透明自动攒批、迭代级连续批处理、池 split |
-| 韧性 | 请求体大小/超时/短读防护、限流、并发上限、常量时间鉴权、SSE 断连取消（含池侧上游连接闭环）、SIGTERM 排空、池 worker 崩溃自动拉起与绑定解绑、响应性就绪判据与并发短超时探活、会话流式续期/活跃计数与取消后状态一致性、可信代理客户端身份与防伪造限流（含重复 XFF/凭证头歧义）、内部探活与业务指标隔离、LRU 限流与容量防御、请求体边界与 CL/TE、CL/CL、TE/TE 请求走私防护、Expect 100 预检与 health 双形态契约、Prometheus 告警闭环与反代流式头、取消/失败请求与延迟 SLI 隔离及 SSE 失败可观测性、连接空闲超时与 slowloris 防护、调度器超时放弃任务清理、粘性绑定回收；engine 侧仍无显存驱动的抢占/准入 |
+| 韧性 | 请求体大小/超时/短读防护、限流、并发上限、常量时间鉴权、SSE 断连取消（含池侧上游连接闭环）、SIGTERM 排空、池 worker 崩溃自动拉起与绑定解绑、响应性就绪判据与并发短超时探活、会话流式续期/活跃计数与取消后状态一致性、可信代理客户端身份与防伪造限流（含重复 XFF/凭证头歧义）、内部探活与业务指标隔离、LRU 限流与容量防御、请求体边界与 CL/TE、CL/CL、TE/TE 请求走私防护、Content-Type 媒体类型契约（415）、Expect 100 预检与 health 双形态契约、Prometheus 告警闭环与反代流式头、取消/失败请求与延迟 SLI 隔离及 SSE 失败可观测性、连接空闲超时与 slowloris 防护、调度器超时放弃任务清理、粘性绑定回收；engine 侧仍无显存驱动的抢占/准入 |
 | 可观测 | `/metrics`（Prometheus 0.0.4 文本）、`/v1/metrics`（JSON）、在途请求数/峰值（按请求粒度，空闲 keep-alive 不虚占）、延迟分位、错误率、取消数、worker 重启数/响应数、token 计数、生成请求延迟分位与同窗口 _sum/_count（不含探活/抓取）、结构化 JSON 访问日志 + `X-Request-Id` 全链路透传（池模式含 worker）、错误体带 `request_id`、`429` 带 `Retry-After` |
 | 探针 | `/live` 与 `/ready` 分离；池模式下 worker 全挂时 `/ready` 返回 503、`/v1/health` 报 `degraded`、`activamoe_ready=0`，不再出现「health 200 但全部 502」的僵尸服务 |
 | 部署 | 非 root 镜像、固定 tag、凭据走 `ACTIVAMOE_API_KEY`（不进命令行）、Docker healthcheck、K8s 探针/NetworkPolicy 示例、日志轮转、优雅停机 |

@@ -73,6 +73,7 @@ class TestCheckFraming(unittest.TestCase):
     def test_identity_te_with_cl_is_allowed(self):
         """identity = 无传输编码，与 CL 并存不产生定界歧义（历史契约）。"""
         h = _h(b"Host: x\r\nTransfer-Encoding: identity\r\n"
+               b"Content-Type: application/json\r\n"
                b"Content-Length: 3")
         self.assertEqual(check_framing(h, "HTTP/1.1"), 3)
         self.assertEqual(read_body_bytes(h, io.BytesIO(b"abc"),
@@ -103,7 +104,8 @@ class TestCheckFraming(unittest.TestCase):
         self.assertEqual(check_framing(_h(b"Content-Length: 0")), 0)
 
     def test_read_body_uses_normalized_length(self):
-        h = _h(b"Host: x\r\nContent-Length: 3\r\nContent-Length: 3")
+        h = _h(b"Host: x\r\nContent-Type: application/json\r\n"
+               b"Content-Length: 3\r\nContent-Length: 3")
         self.assertEqual(read_body_bytes(h, io.BytesIO(b"abc"),
                                          _Sock()), b"abc")
 

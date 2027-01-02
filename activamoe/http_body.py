@@ -26,6 +26,10 @@ class BodyError(ValueError):
     """请求体边界/格式错误；调用方应关闭连接。"""
 
 
+class UnsupportedMediaType(BodyError):
+    """请求体媒体类型不被支持；调用方应回 415。"""
+
+
 def all_header_values(headers, name):
     """取某个头的全部出现值（email.message.Message.get_all）。
 
@@ -73,7 +77,8 @@ def check_framing(headers, request_version=None):
     if len(hosts) > 1:
         raise BodyError("重复的 Host 头")
     for name, msg in (("Authorization", "重复的 Authorization 头"),
-                      ("X-Request-Id", "重复的 X-Request-Id 头")):
+                      ("X-Request-Id", "重复的 X-Request-Id 头"),
+                      ("Content-Type", "重复的 Content-Type 头")):
         if len(all_header_values(headers, name)) > 1:
             raise BodyError(msg)
     if request_version and str(request_version).upper() == "HTTP/1.1" \
@@ -84,6 +89,30 @@ def check_framing(headers, request_version=None):
     except (TypeError, ValueError):
         raise BodyError("Content-Length 必须是非负整数") from None
     return n
+
+
+def check_media_type(headers, body_len):
+    """有请求体时，声明的媒体类型必须与实际解析方式一致。
+
+    实测：POST /v1/generate 带合法 JSON body，但 Content-Type 写成
+    text/plain、application/x-www-form-urlencoded 或干脆不写，单进程与
+    池都返回 200 并把 body 当 JSON 解析——客户端声明与服务端解析不一致，
+    前端按 Content-Type 做的 WAF/过滤可被绕过。池更隐蔽：_worker_call
+    默认头是 application/json，master 会把客户端的 CT 静默重写后再转发，
+    worker 根本看不到原始声明。
+
+    只接受 application/json（允许 ; charset=... 等参数），大小写不敏感。
+    无 body 的请求不受约束（GET/HEAD/OPTIONS 没有请求体）。
+    """
+    values = all_header_values(headers, "Content-Type")
+    if len(values) > 1:
+        raise BodyError("重复的 Content-Type 头")
+    if body_len <= 0:
+        return
+    media = (values[0].split(";", 1)[0].strip().lower()
+             if values else "")
+    if media != "application/json":
+        raise UnsupportedMediaType("需要 Content-Type: application/json")
 
 
 def check_transfer_encoding(headers):
@@ -100,6 +129,9 @@ def read_body_bytes(headers, rfile, connection):
         return b""
     if n > MAX_BODY_BYTES:
         raise BodyError("请求体过大（上限 1 MiB）")
+    # 放在大小上限之后：声明超大 CL 的请求仍报「请求体过大」，
+    # 不会先因为缺 Content-Type 变成 415，保持既有错误契约。
+    check_media_type(headers, n)
     prev = connection.gettimeout()
     connection.settimeout(BODY_READ_TIMEOUT)
     try:

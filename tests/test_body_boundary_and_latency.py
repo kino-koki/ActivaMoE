@@ -74,6 +74,7 @@ class TestRequestBodyModule(unittest.TestCase):
     def test_identity_and_normal_body(self):
         self.assertEqual(read_body_bytes(
             _Headers({"Transfer-Encoding": "identity",
+                      "Content-Type": "application/json",
                       "Content-Length": "3"}),
             io.BytesIO(b"abc"), _Sock()), b"abc")
         self.assertEqual(read_body_bytes(_Headers({}),
@@ -82,12 +83,14 @@ class TestRequestBodyModule(unittest.TestCase):
     def test_bad_length_and_short_read(self):
         for h in ({"Content-Length": "-1"},
                   {"Content-Length": "abc"},
-                  {"Content-Length": str((1 << 20) + 1)}):
+                  {"Content-Length": str((1 << 20) + 1),
+                   "Content-Type": "application/json"}):
             with self.subTest(h=h):
                 with self.assertRaises(BodyError):
                     read_body_bytes(_Headers(h), io.BytesIO(b""), _Sock())
         with self.assertRaises(BodyError) as c:
-            read_body_bytes(_Headers({"Content-Length": "10"}),
+            read_body_bytes(_Headers({"Content-Length": "10",
+                                     "Content-Type": "application/json"}),
                             io.BytesIO(b"abc"), _Sock())
         self.assertIn("不完整", str(c.exception))
 

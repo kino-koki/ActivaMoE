@@ -45,7 +45,8 @@ from .observability import (PROM_CONTENT_TYPE, REQUEST_ID_HEADER,
                             JsonAccessLogger, normalize_request_id,
                             render_prometheus)
 from .client_ip import client_ip as resolve_client_ip
-from .http_body import BodyError, check_framing, read_body_bytes
+from .http_body import (BodyError, UnsupportedMediaType,
+                        check_framing, read_body_bytes)
 from .ratelimit import SlidingWindowLimiter
 from .runtime import ActivaMoE
 from .sampling import SamplingParams
@@ -797,6 +798,8 @@ class _Handler(BaseHTTPRequestHandler):
                 try:
                     req = self._body()
                     seed = _int_field(req, "seed", 0, 0, MAX_SEED)
+                except UnsupportedMediaType as e:
+                    self._err(e, 415); return
                 except ValueError as e:
                     self._err(f"参数非法: {e}", 400); return
                 sid = self.server.model.create_session(seed=seed)
@@ -804,6 +807,8 @@ class _Handler(BaseHTTPRequestHandler):
                 return
             try:
                 req = self._body()
+            except UnsupportedMediaType as e:
+                self._err(e, 415); return
             except ValueError as e:
                 self._err(e, 400); return
 
