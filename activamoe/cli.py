@@ -191,7 +191,9 @@ def cmd_serve(a):
                    session_limit=a.session_limit,
                    log_json=log_json,
                    shutdown_timeout=a.shutdown_timeout,
-                   worker_supervisor=not a.no_worker_supervisor)
+                   worker_supervisor=not a.no_worker_supervisor,
+                   trust_proxy=a.trust_proxy,
+                   trusted_hops=a.trusted_proxy_hops)
         return
     m = _model(a)
     try:
@@ -204,7 +206,9 @@ def cmd_serve(a):
               join_window_ms=a.join_window_ms,
               session_ttl=a.session_ttl,
               session_limit=a.session_limit, log_json=log_json,
-              shutdown_timeout=a.shutdown_timeout)
+              shutdown_timeout=a.shutdown_timeout,
+              trust_proxy=a.trust_proxy,
+              trusted_hops=a.trusted_proxy_hops)
     finally:
         m.close()
 
@@ -370,6 +374,12 @@ def build_parser():
                    help="SIGTERM 排空在途请求的最长等待秒数（默认 30）")
     s.add_argument("--no-worker-supervisor", action="store_true",
                    help="关闭池 worker 崩溃自动重启（交给外部编排器接管）")
+    s.add_argument("--trust-proxy", action="store_true",
+                   help="信任反代追加的 X-Forwarded-For（默认关闭，"
+                        "开启后限流按真实客户端 IP 而非网关 IP）")
+    s.add_argument("--trusted-proxy-hops", type=int, default=1,
+                   help="XFF 从右往左第 N 跳作为客户端 IP（默认 1，"
+                        "需配合 --trust-proxy；范围 1~32）")
     s.add_argument("--rate-limit", type=int, default=0,
                    help="每 IP 每分钟请求上限，0=不限")
     s.add_argument("--max-concurrency", type=int, default=0,
@@ -448,6 +458,11 @@ def _validate(a):
         # HTTP 契约是 0..5；CLI 之前静默接受 99 并把它送进 softmax
         raise ValueError(
             f"--temperature 必须在 [0, 5] 内（当前 {temp}）")
+    hops = getattr(a, "trusted_proxy_hops", 1)
+    if not 1 <= hops <= 32:
+        raise ValueError("--trusted-proxy-hops 必须是 1~32 之间的整数")
+    if hops != 1 and not getattr(a, "trust_proxy", False):
+        raise ValueError("--trusted-proxy-hops 需配合 --trust-proxy 使用")
     st = getattr(a, "shutdown_timeout", None)
     if st is not None and not (0 <= st <= 3600):
         raise ValueError(

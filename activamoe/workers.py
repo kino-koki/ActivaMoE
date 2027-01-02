@@ -38,6 +38,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from .observability import (PROM_CONTENT_TYPE, REQUEST_ID_HEADER,
                             JsonAccessLogger, normalize_request_id,
                             render_prometheus, retry_after_seconds)
+from .client_ip import XFF_HEADER, client_ip as resolve_client_ip
 from .server import (GENERATE_PATHS, HEALTH_PATHS, _auth_ok,
                      _bool_field, _percentile)
 from .version import VERSION, LICENSE_ID
@@ -125,8 +126,11 @@ class _PoolState:
     def __init__(self, workers, api_key, rate_limit, max_concurrency,
                  session_ttl=600.0, session_limit=64,
                  log_json=False, shutdown_timeout=30.0,
-                 spawn_worker=None, supervisor_interval=0.5):
+                 spawn_worker=None, supervisor_interval=0.5,
+                 trust_proxy=False, trusted_hops=1):
         self.workers = workers
+        self.trust_proxy = bool(trust_proxy)
+        self.trusted_hops = int(trusted_hops)
         # idx -> 可重新构造该 worker 的零参工厂（保存全部启动参数）
         self.spawn_worker = spawn_worker
         self.supervisor_interval = float(supervisor_interval)
@@ -593,7 +597,11 @@ class _ProxyHandler(BaseHTTPRequestHandler):
             status=getattr(self, "_status", None) or 0,
             duration_ms=dur, tokens=tokens,
             request_id=getattr(self, "_rid", None),
-            cancelled=bool(getattr(self, "_cancelled", False)))
+            cancelled=bool(getattr(self, "_cancelled", False)),
+            client_ip=resolve_client_ip(
+                getattr(self, "headers", None),
+                self.client_address[0],
+                st.trust_proxy, st.trusted_hops))
 
     def log_request(self, code="-", size="-"):
         try:
@@ -725,6 +733,9 @@ class _ProxyHandler(BaseHTTPRequestHandler):
         if rid:
             hs[REQUEST_ID_HEADER] = rid
         if headers: hs.update(headers)
+        # 内部转发绝不能带客户端 XFF：worker 若也开 trust-proxy 会二次
+        # 解析、把 master 已判定的身份改掉（也避免内部链路被计入限流）。
+        hs.pop(XFF_HEADER, None)
         if body:
             hs["Content-Length"] = str(len(body))
         c.request(method, path, body=body or None, headers=hs)
@@ -817,7 +828,9 @@ class _ProxyHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         path = self.path.split("?")[0].rstrip("/") or "/"
         st = self.server.state
-        g = st.gate(path, self.client_address[0])
+        g = st.gate(path, resolve_client_ip(
+            self.headers, self.client_address[0],
+            st.trust_proxy, st.trusted_hops))
         if g:
             if len(g) > 2 and g[0] == 429:
                 self._extra_headers["Retry-After"] = g[2]
@@ -978,7 +991,9 @@ class _ProxyHandler(BaseHTTPRequestHandler):
     def do_DELETE(self):
         path = self.path.split("?")[0].rstrip("/")
         st = self.server.state
-        g = st.gate(path, self.client_address[0])
+        g = st.gate(path, resolve_client_ip(
+            self.headers, self.client_address[0],
+            st.trust_proxy, st.trusted_hops))
         if g:
             if len(g) > 2 and g[0] == 429:
                 self._extra_headers["Retry-After"] = g[2]
@@ -1019,7 +1034,9 @@ class _ProxyHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         path = self.path.split("?")[0].rstrip("/")
         st = self.server.state
-        g = st.gate(path, self.client_address[0])
+        g = st.gate(path, resolve_client_ip(
+            self.headers, self.client_address[0],
+            st.trust_proxy, st.trusted_hops))
         if g:
             if len(g) > 2 and g[0] == 429:
                 self._extra_headers["Retry-After"] = g[2]
@@ -1215,7 +1232,8 @@ def serve_pool(model_dir, backend="mmap", budget=1.0, workers=2,
                batch_max=32, scheduler="dynamic",
                join_window_ms=2.0,
                session_ttl=600.0, session_limit=64, log_json=False,
-               shutdown_timeout=30.0, worker_supervisor=True):
+               shutdown_timeout=30.0, worker_supervisor=True,
+               trust_proxy=False, trusted_hops=1):
     assert workers >= 1, "workers 至少 1"
     env = dict(os.environ)
     # 工厂保留全部启动参数，supervisor 才能在 worker 崩溃后原样重建
@@ -1233,7 +1251,9 @@ def serve_pool(model_dir, backend="mmap", budget=1.0, workers=2,
                        session_limit=session_limit,
                        log_json=log_json,
                        shutdown_timeout=shutdown_timeout,
-                       spawn_worker=(spawn if worker_supervisor else None))
+                       spawn_worker=(spawn if worker_supervisor else None),
+                       trust_proxy=trust_proxy,
+                       trusted_hops=trusted_hops)
     state.verbose = verbose
     srv = _PoolServer((host, port), state, verbose=verbose)
     state.start_supervisor()

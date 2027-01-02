@@ -125,7 +125,8 @@ class JsonAccessLogger:
         self.enabled = bool(enabled)
 
     def log(self, *, method, path, status, duration_ms, request_id=None,
-            tokens=0, worker=None, error=None, cancelled=False):
+            tokens=0, worker=None, error=None, cancelled=False,
+            client_ip=None):
         if not self.enabled:
             return
         rec = {
@@ -140,6 +141,10 @@ class JsonAccessLogger:
         }
         if request_id:
             rec["request_id"] = str(request_id)
+        if client_ip:
+            # 仅 IP 字面量（由 client_ip() 规范化），不写 XFF 原文，
+            # 避免把伪造头里的任意文本灌进结构化日志
+            rec["client_ip"] = str(client_ip)[:64]
         if tokens:
             rec["tokens"] = int(tokens)
         if worker is not None:

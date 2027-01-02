@@ -39,7 +39,7 @@ wheel 内附 `LICENSE` 全文与 `METADATA` 许可证声明（MITNC-1.0，
 
 ```bash
 activamoe --version                          # 版本号 + 许可证标识
-python -m pytest -q tests                    # 253 项标准回归（或 python -m unittest discover -s tests）
+python -m pytest -q tests                    # 264 项标准回归（或 python -m unittest discover -s tests）
 python -m activamoe.cli verify --model ./served_model
 python -m activamoe.cli selftest --model ./served_model   # 48 项真 HTTP 端到端自检
 ```
@@ -208,6 +208,15 @@ curl -s localhost:8080/metrics      # Prometheus 0.0.4 文本
   没发出」的 token 污染重复惩罚。注意空闲 TTL 仍从服务端生成结束起算：
   客户端慢慢读已缓冲完的 SSE 不算会话活动。由
   `tests/test_session_stream_lifecycle.py` 守护。
+- **反代后的客户端身份**：默认限流键是 TCP 对端 IP，nginx / ingress 后面
+  所有用户会共享一个桶（实测 `--rate-limit 2` 下第二个客户端就 429）。
+  显式开 `--trust-proxy` 后按 `X-Forwarded-For` **从右往左第 N 跳**
+  （`--trusted-proxy-hops`，默认 1）取客户端 IP，限流与结构化日志
+  `client_ip` 字段共用同一口径；任一项非法、超长、过多跳就整体回退到
+  对端 IP，不会因伪造头给攻击者新桶。内部 worker 转发不透传 XFF。
+  ⚠️ 开启前必须保证服务端口只对可信反代可达（网络策略/防火墙），
+  否则客户端直连时自己写的最后一跳仍可绕过限流。默认关闭即安全默认。
+  由 `tests/test_proxy_client_ip.py` 守护。
 - 凭据优先读 `ACTIVAMOE_API_KEY` 环境变量；显式 `--api-key` 仍兼容但
   会出现在 `ps` / 容器 inspect 里，不推荐。
 - Docker / Compose / K8s 基线见 `Dockerfile`、`docker-compose.yml`、

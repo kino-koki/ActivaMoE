@@ -43,6 +43,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from .observability import (PROM_CONTENT_TYPE, REQUEST_ID_HEADER,
                             JsonAccessLogger, normalize_request_id,
                             render_prometheus, retry_after_seconds)
+from .client_ip import client_ip as resolve_client_ip
 from .runtime import ActivaMoE
 from .sampling import SamplingParams
 from .stops import StopCondition
@@ -330,7 +331,11 @@ class _Handler(BaseHTTPRequestHandler):
             status=getattr(self, "_status", None) or 0,
             duration_ms=dur, request_id=getattr(self, "_rid", None),
             tokens=tokens,
-            cancelled=bool(getattr(self, "_cancelled", False)))
+            cancelled=bool(getattr(self, "_cancelled", False)),
+            client_ip=resolve_client_ip(
+                getattr(self, "headers", None),
+                self.client_address[0],
+                srv.trust_proxy, srv.trusted_hops))
 
     def log_request(self, code="-", size="-"):
         """send_response 的标准钩子：所有响应路径（含 SSE / OPTIONS）都过。"""
@@ -356,7 +361,9 @@ class _Handler(BaseHTTPRequestHandler):
                 return (401, "需要 Authorization: Bearer <api-key>")
         # 探活不消耗限流额度（生产惯例），否则健康检查会先把自己挡掉
         if srv.rate_limit > 0 and path not in HEALTH_PATHS:
-            ip = self.client_address[0]
+            ip = resolve_client_ip(
+                self.headers, self.client_address[0],
+                srv.trust_proxy, srv.trusted_hops)
             now = time.time()
             with srv.gate_lock:
                 dq = srv.rate_bucket.setdefault(ip, deque())
@@ -873,7 +880,8 @@ class ActivaMoEServer(ThreadingHTTPServer):
                  batch_max=32, scheduler="dynamic",
                  join_window_ms=2.0,
                  session_ttl=600.0, session_limit=64,
-                 log_json=False, shutdown_timeout=30.0):
+                 log_json=False, shutdown_timeout=30.0,
+                 trust_proxy=False, trusted_hops=1):
         super().__init__(addr, _Handler)
         from .batch import BatchEngine
         from .dynamic import DynamicBatcher
@@ -899,6 +907,8 @@ class ActivaMoEServer(ThreadingHTTPServer):
         else:
             self.dynamic_batch = None
         self.started = time.time()
+        self.trust_proxy = bool(trust_proxy)
+        self.trusted_hops = int(trusted_hops)
         self.n_requests = 0
         self.n_errors = 0
         self.n_cancelled = 0
@@ -1066,7 +1076,7 @@ def serve(model: ActivaMoE, host="127.0.0.1", port=8080,
           dynamic_batch=True, batch_window_ms=4.0, batch_max=32,
           scheduler="dynamic", join_window_ms=2.0,
           session_ttl=600.0, session_limit=64, log_json=False,
-          shutdown_timeout=30.0):
+          shutdown_timeout=30.0, trust_proxy=False, trusted_hops=1):
     srv = ActivaMoEServer((host, port), model, verbose=verbose,
                           api_key=api_key, rate_limit=rate_limit,
                           max_concurrency=max_concurrency,
@@ -1077,7 +1087,9 @@ def serve(model: ActivaMoE, host="127.0.0.1", port=8080,
                           session_ttl=session_ttl,
                           session_limit=session_limit,
                           log_json=log_json,
-                          shutdown_timeout=shutdown_timeout)
+                          shutdown_timeout=shutdown_timeout,
+                          trust_proxy=trust_proxy,
+                          trusted_hops=trusted_hops)
 
     def _stop(signum, frame):
         threading.Thread(target=srv.shutdown, daemon=True).start()

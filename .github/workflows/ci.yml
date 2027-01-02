@@ -162,6 +162,7 @@ jobs:
           assert 'activamoe/version.py' in z.namelist()
           assert 'activamoe/manifest.py' in z.namelist()
           assert 'activamoe/observability.py' in z.namelist()
+          assert 'activamoe/client_ip.py' in z.namelist()
           print('wheel metadata OK:', p)
           PY
 
