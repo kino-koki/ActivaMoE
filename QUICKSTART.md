@@ -39,7 +39,7 @@ wheel 内附 `LICENSE` 全文与 `METADATA` 许可证声明（MITNC-1.0，
 
 ```bash
 activamoe --version                          # 版本号 + 许可证标识
-python -m pytest -q tests                    # 378 项标准回归（或 python -m unittest discover -s tests）
+python -m pytest -q tests                    # 389 项标准回归（或 python -m unittest discover -s tests）
 python -m activamoe.cli verify --model ./served_model
 python -m activamoe.cli selftest --model ./served_model   # 48 项真 HTTP 端到端自检
 ```
@@ -441,6 +441,25 @@ curl -s localhost:8080/metrics      # Prometheus 0.0.4 文本
   HEAD 错误后同连接 GET 正常解析。由 `tests/test_head_options_gate.py` 守护
   （移除 gate 时 6 项失败），`tests/test_http_methods.py` 的旧 HEAD 用例已
   同步到新鉴权契约。
+- **标准库错误路径不得绕过限流**：实测 `--rate-limit 2` 下连发 5 个
+  `PUT` 得到 5 个 501，畸形请求行得到 5 个 400，70KB 超长头得到 5 个
+  431，两词请求行（HTTP/0.9）得到 5 个 505，重复 Content-Length 得到 5 个
+  400 —— 一次 429 都没有。这些响应走 `BaseHTTPRequestHandler.send_error()`
+  或在 `parse_request()` 里 `_err` 后 `return False`（标准库随后直接
+  return，不会再调 send_error），完全不经过 do_* 方法，前面建立的「限流
+  唯一口径」被整类错误请求绕过。现在 `ratelimit.check_error_path()` 是这类
+  路径的唯一兜底：与业务路径共用 `client_ip()` 口径（含 `--trust-proxy`
+  的 XFF 链）和同一个 `SlidingWindowLimiter` 实例，超限时返回与
+  `_PoolState.gate` 同形的 `(429, message, retry_after)`。两个 handler 的
+  `send_error` 与新增 `_early_error`（两个 parse_request 早退分支）都接它；
+  429 带 `Retry-After`、`Connection: close`、`X-Request-Id`、JSON 错误体且
+  只有一条状态行。`limit<=0` 表示不限流，由 `limiter.check` 自己决定，不
+  重复语义；排空期这类请求直接 503。这里不豁免探活路径：无法可靠解析
+  路径的畸形请求本就不该免费。修后五类入口都是「前两次原生错误、第 3 次
+  429」，`--rate-limit 0` 时全部保持原生状态码；计数不重复（3 个错误请求
+  → `requests+4` 含抓取、`errors+3`）；`--trust-proxy` 下不同 IP 各 1 次不
+  误伤、同 IP 第 3 次 429。由 `tests/test_error_path_ratelimit.py` 守护
+  （移除兜底时 14 项失败）。
 - 凭据优先读 `ACTIVAMOE_API_KEY` 环境变量；显式 `--api-key` 仍兼容但
   会出现在 `ps` / 容器 inspect 里，不推荐。
 - Docker / Compose / K8s 基线见 `Dockerfile`、`docker-compose.yml`、

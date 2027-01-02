@@ -48,7 +48,7 @@ from .client_ip import client_ip as resolve_client_ip
 from .http_body import (BodyError, UnsupportedMediaType,
                         check_body_limits, check_framing,
                         read_body_bytes)
-from .ratelimit import SlidingWindowLimiter
+from .ratelimit import SlidingWindowLimiter, check_error_path
 from .runtime import ActivaMoE
 from .sampling import SamplingParams
 from .stops import StopCondition
@@ -259,6 +259,17 @@ class _Handler(BaseHTTPRequestHandler):
         if message and getattr(self.server, "verbose", False):
             print(f"[activamoe] {code}: {message}", file=sys.stderr,
                   flush=True)
+        # send_error 不经过 do_* 方法，必须在这里补上限流检查，否则
+        # 未知方法 / 畸形请求行 / 超长头可以无限绕过速率限制。
+        g = check_error_path(
+            self.server.limiter, getattr(self, "headers", None),
+            self.client_address[0], self.server.trust_proxy,
+            self.server.trusted_hops, self.server.draining)
+        if g:
+            if g[2]:
+                self._extra_headers["Retry-After"] = g[2]
+            self._err(g[1], g[0])
+            return
         # 不把标准库的内部文案（如 "Unsupported method ('PUT')"）回给客户端
         self._err("不支持的 HTTP 方法或请求格式", code)
 
@@ -420,6 +431,24 @@ class _Handler(BaseHTTPRequestHandler):
             return (400, str(e))
         return None
 
+    def _early_error(self, msg, code):
+        """parse_request 早退分支的错误响应，补上标准库路径的限流兜底。
+
+        标准库在 parse_request 返回 False 后直接 return，不会再调
+        send_error；因此 505（HTTP/0.9）、framing 400 这两个 _err
+        早退点必须自己过一遍 check_error_path，否则同样可无限绕过限流。
+        """
+        g = check_error_path(
+            self.server.limiter, getattr(self, "headers", None),
+            self.client_address[0], self.server.trust_proxy,
+            self.server.trusted_hops, self.server.draining)
+        if g:
+            if g[2]:
+                self._extra_headers["Retry-After"] = g[2]
+            self._err(g[1], g[0])
+        else:
+            self._err(msg, code)
+
     def parse_request(self):
         ok = super().parse_request()
         # raw_requestline 非空才算读到一个请求；EOF 只是连接关闭
@@ -434,8 +463,8 @@ class _Handler(BaseHTTPRequestHandler):
                 if self.request_version == "HTTP/0.9":
                     self.request_version = self.protocol_version
                     self.close_connection = True
-                    self._err("不支持 HTTP/0.9，需要 HTTP/1.1 请求行",
-                              505)
+                    self._early_error(
+                        "不支持 HTTP/0.9，需要 HTTP/1.1 请求行", 505)
                     return False
                 # 请求定界头必须全局一致：重复 CL/TE、CL+TE 歧义、
                 # HTTP/1.1 缺 Host 都是代理与服务端解释不一致的走私面。
@@ -448,7 +477,7 @@ class _Handler(BaseHTTPRequestHandler):
                     # 上游 X-Request-Id 可能是重复头里的第一个值；
                     # 拒绝歧义头时不应把有争议的值回显给客户端。
                     self._rid = getattr(self, "_fallback_rid", None)
-                    self._err(e, 400)
+                    self._early_error(e, 400)
                     return False
         return ok
 

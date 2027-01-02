@@ -42,7 +42,7 @@ from .client_ip import XFF_HEADER, client_ip as resolve_client_ip
 from .http_body import (BodyError, UnsupportedMediaType,
                         check_body_limits, check_framing,
                         read_body_bytes)
-from .ratelimit import SlidingWindowLimiter
+from .ratelimit import SlidingWindowLimiter, check_error_path
 from .server import (DEFAULT_CONNECTION_TIMEOUT, GENERATE_PATHS,
                      HEALTH_PATHS, INTERNAL_PROBE_HEADER,
                      INTERNAL_TOKEN_ENV, _auth_ok, peer_fin,
@@ -654,6 +654,25 @@ class _ProxyHandler(BaseHTTPRequestHandler):
             return (400, str(e))
         return None
 
+    def _early_error(self, msg, code):
+        """parse_request 早退分支的错误响应，补上标准库路径的限流兜底。
+
+        标准库在 parse_request 返回 False 后直接 return，不会再调
+        send_error；因此 505（HTTP/0.9）、framing 400 这两个 _err
+        早退点必须自己过一遍 check_error_path，否则同样可无限绕过限流。
+        """
+        st = self.server.state
+        g = check_error_path(
+            st.limiter, getattr(self, "headers", None),
+            self.client_address[0], st.trust_proxy, st.trusted_hops,
+            st.draining)
+        if g:
+            if g[2]:
+                self._extra_headers["Retry-After"] = g[2]
+            self._err(g[1], g[0])
+        else:
+            self._err(msg, code)
+
     def parse_request(self):
         ok = super().parse_request()
         if getattr(self, "raw_requestline", b""):
@@ -665,8 +684,8 @@ class _ProxyHandler(BaseHTTPRequestHandler):
                 if self.request_version == "HTTP/0.9":
                     self.request_version = self.protocol_version
                     self.close_connection = True
-                    self._err("不支持 HTTP/0.9，需要 HTTP/1.1 请求行",
-                              505)
+                    self._early_error(
+                        "不支持 HTTP/0.9，需要 HTTP/1.1 请求行", 505)
                     return False
                 try:
                     check_framing(self.headers,
@@ -676,7 +695,7 @@ class _ProxyHandler(BaseHTTPRequestHandler):
                     # 上游 X-Request-Id 可能是重复头里的第一个值；
                     # 拒绝歧义头时不应把有争议的值回显给客户端。
                     self._rid = getattr(self, "_fallback_rid", None)
-                    self._err(e, 400)
+                    self._early_error(e, 400)
                     return False
         return ok
 
@@ -825,6 +844,16 @@ class _ProxyHandler(BaseHTTPRequestHandler):
         if message and getattr(self.server, "verbose", False):
             print(f"[activamoe] {code}: {message}", file=sys.stderr,
                   flush=True)
+        st = self.server.state
+        g = check_error_path(
+            st.limiter, getattr(self, "headers", None),
+            self.client_address[0], st.trust_proxy, st.trusted_hops,
+            st.draining)
+        if g:
+            if g[2]:
+                self._extra_headers["Retry-After"] = g[2]
+            self._err(g[1], g[0])
+            return
         self._err("不支持的 HTTP 方法或请求格式", code)
 
     def do_HEAD(self):

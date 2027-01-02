@@ -90,3 +90,33 @@ class SlidingWindowLimiter:
                     "max_keys": self.max_keys,
                     "evictions": self.evictions,
                     "over_capacity": self.over_capacity}
+
+
+def check_error_path(limiter, headers, peer_ip, trust_proxy=False,
+                     trusted_hops=1, draining=False):
+    """标准库错误路径（501 / 400 / 431 / 505）的限流兜底。
+
+    实测（--rate-limit 2，单进程与池均复现）：连发 5 个 ``PUT`` 得到
+    5 个 501，连发畸形请求行得到 5 个 400，连发 70KB 超长头得到 5 个
+    431 —— **没有一次 429**。这些响应走 BaseHTTPRequestHandler 的
+    ``send_error()``，不经过任何 do_* 方法，因此前面几轮建立的
+    「限流唯一口径」被整类错误请求绕过：恶意客户端可以无限打未知方法、
+    畸形请求行或超长头，服务只能靠线程/CPU 硬扛。
+
+    返回 None 表示放行，否则返回 (429, message, retry_after)，与
+    ``_PoolState.gate`` 的三元组形状一致，调用方直接接 _err 即可。
+    这里不豁免探活路径：无法可靠解析路径的畸形请求本就不该免费，
+    而 ``PUT /live`` 这类异常请求也不是真正的健康检查。
+    """
+    if draining:
+        return (503, "服务正在排空，请稍后重试", None)
+    if limiter is None:
+        return None
+    # limit<=0 表示不限流，由 SlidingWindowLimiter.check 自己决定，
+    # 这里不重复一份语义。
+    from .client_ip import client_ip  # 局部导入，避免与上层模块形成环
+    ip = client_ip(headers, peer_ip, trust_proxy, trusted_hops)
+    ok, retry_after = limiter.check(ip)
+    if ok:
+        return None
+    return (429, "速率超限（每 IP 每分钟）", str(retry_after))
