@@ -39,7 +39,7 @@ wheel 内附 `LICENSE` 全文与 `METADATA` 许可证声明（MITNC-1.0，
 
 ```bash
 activamoe --version                          # 版本号 + 许可证标识
-python -m pytest -q tests                    # 291 项标准回归（或 python -m unittest discover -s tests）
+python -m pytest -q tests                    # 297 项标准回归（或 python -m unittest discover -s tests）
 python -m activamoe.cli verify --model ./served_model
 python -m activamoe.cli selftest --model ./served_model   # 48 项真 HTTP 端到端自检
 ```
@@ -250,6 +250,18 @@ curl -s localhost:8080/metrics      # Prometheus 0.0.4 文本
   的 `_sum/_count` 口径错位（20 万次 × 10ms 后平均延迟被报成 500ms 且随
   运行时长线性增长）；现在改为窗口内滚动和，两者始终同属一个窗口。
   由 `tests/test_body_boundary_and_latency.py` 守护。
+- **Prometheus 告警闭环与反代流式**：前面几轮加的信号只在 `/v1/metrics`
+  JSON 里看得到，`/metrics` 抓取端完全缺失（实测 14 个 TYPE），其中
+  `rate_limit.over_capacity` 是「限流正在拒绝新客户端」的关键告警却无法
+  配置规则。现在 `render_prometheus` 展开嵌套 `rate_limit` 为扁平
+  gauge/counter，补齐 `draining`、`sid_bindings`、
+  `worker_restart_failures_total`，并让单进程/池的指标**形状完全一致**
+  （23 个 TYPE，告警规则可复用），实测两边集合无差异。
+  SSE 增加 `X-Accel-Buffering: no`：nginx 默认 `proxy_buffering on` 会把
+  事件攒成一次性响应，客户端看不到逐 token 流，服务端断连探测也会因
+  网关保持连接而失效；池 `_pipe` 原样透传且不重复。CORS
+  `Allow-Methods` 补 HEAD 以支持预检。
+  由 `tests/test_prometheus_coverage.py` 守护。
 - 凭据优先读 `ACTIVAMOE_API_KEY` 环境变量；显式 `--api-key` 仍兼容但
   会出现在 `ps` / 容器 inspect 里，不推荐。
 - Docker / Compose / K8s 基线见 `Dockerfile`、`docker-compose.yml`、

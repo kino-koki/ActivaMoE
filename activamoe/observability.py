@@ -18,11 +18,25 @@ import time
 PROM_CONTENT_TYPE = "text/plain; version=0.0.4; charset=utf-8"
 
 _COUNTERS = ("requests_total", "errors_total", "tokens_total",
-             "cancelled_total", "worker_restarts_total")
-_GAUGES = ("up", "ready", "requests_in_flight",
+             "cancelled_total", "worker_restarts_total",
+             "worker_restart_failures_total",
+             "rate_limit_evictions_total",
+             "rate_limit_over_capacity_total")
+_GAUGES = ("up", "ready", "draining", "requests_in_flight",
            "requests_in_flight_peak", "uptime_seconds",
            "workers_total", "workers_alive", "workers_responsive",
-           "scheduler_tasks_waiting")
+           "scheduler_tasks_waiting", "sid_bindings",
+           "rate_limit_limit", "rate_limit_window_s",
+           "rate_limit_tracked_keys", "rate_limit_max_keys")
+# /v1/metrics 里嵌套的 rate_limit 字典 -> Prometheus 扁平指标的映射
+_RATE_LIMIT_FIELDS = {
+    "limit": "rate_limit_limit",
+    "window_s": "rate_limit_window_s",
+    "tracked_keys": "rate_limit_tracked_keys",
+    "max_keys": "rate_limit_max_keys",
+    "evictions": "rate_limit_evictions_total",
+    "over_capacity": "rate_limit_over_capacity_total",
+}
 _HELP = {
     "up": "服务进程是否存活 (1)",
     "ready": "服务是否可承接流量 (1/0)",
@@ -30,6 +44,15 @@ _HELP = {
     "errors_total": "累计 4xx/5xx 响应数",
     "cancelled_total": "客户端断连后主动取消的生成数",
     "worker_restarts_total": "池 supervisor 自动拉起的 worker 次数",
+    "worker_restart_failures_total": "池 supervisor 重建 worker 失败次数",
+    "rate_limit_evictions_total": "限流器按空闲回收的客户端键数",
+    "rate_limit_over_capacity_total": "限流键达上限且无空闲项而拒绝的新键数",
+    "rate_limit_limit": "每客户端每窗口允许的请求数（0 为不限流）",
+    "rate_limit_window_s": "限流滑动窗口秒数",
+    "rate_limit_tracked_keys": "限流器当前跟踪的客户端键数",
+    "rate_limit_max_keys": "限流器跟踪键数的防御上限",
+    "sid_bindings": "池 master 当前粘性会话绑定数",
+    "draining": "是否处于 SIGTERM 排空期 (1/0)",
     "tokens_total": "累计生成的 token 数（含流式）",
     "requests_in_flight": "当前在途请求数",
     "requests_in_flight_peak": "在途请求数历史峰值",
@@ -57,9 +80,17 @@ def render_prometheus(s: dict) -> str:
 
     ``s`` 至少含 ``requests_total`` / ``errors_total`` / ``tokens_total`` /
     ``uptime_seconds``；``latency_ms`` 是 ``{"count","p50","p95","p99",
-    "max","sum_ms"}`` 形式，可选。
+    "max","sum_ms"}`` 形式，可选。``rate_limit`` 嵌套字典会被展开成
+    扁平的 gauge/counter，否则 /v1/metrics 里看得到的容量告警信号在
+    Prometheus 抓取端完全不可见。
     """
     lines = []
+    s = dict(s)
+    rl = s.pop("rate_limit", None)
+    if isinstance(rl, dict):
+        for src, dst in _RATE_LIMIT_FIELDS.items():
+            if src in rl:
+                s[dst] = rl[src]
 
     def emit(name, typ, value):
         v = _num(name, value)

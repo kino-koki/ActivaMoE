@@ -250,7 +250,11 @@ class _PoolState:
             total_tokens = self.total_tokens
             lat_sum = self.latency_window_sum_ms
         alive = self.workers_alive()
+        with self.owner_lock:
+            self._prune_bindings_locked()
+            bindings = len(self.sid_owner)
         return {
+            "sid_bindings": bindings,
             "ready": int(self.ready()),
             "draining": int(draining),
             "cancelled_total": cancelled,
@@ -265,6 +269,10 @@ class _PoolState:
             "workers_total": len(self.workers),
             "workers_alive": alive,
             "workers_responsive": self.responsive_count(),
+            # master 自身不做攒批（调度器在 worker 进程内），master
+            # 视角恒为 0；保留这个键让两种部署形态的指标形状一致，
+            # 同一条 Prometheus 告警规则可以复用。
+            "scheduler_tasks_waiting": 0,
             "rate_limit": self.limiter.stats(),
             "latency_ms": {
                 "count": len(lat),
@@ -648,7 +656,7 @@ class _ProxyHandler(BaseHTTPRequestHandler):
         self.send_header("Access-Control-Allow-Headers",
                          f"Content-Type, Authorization, {REQUEST_ID_HEADER}")
         self.send_header("Access-Control-Allow-Methods",
-                         "GET, POST, DELETE, OPTIONS")
+                         "GET, POST, DELETE, OPTIONS, HEAD")
         rid = getattr(self, "_rid", None)
         if rid:
             self.send_header(REQUEST_ID_HEADER, rid)

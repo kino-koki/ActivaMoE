@@ -140,7 +140,7 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_header("Access-Control-Allow-Headers",
                          f"Content-Type, Authorization, {REQUEST_ID_HEADER}")
         self.send_header("Access-Control-Allow-Methods",
-                         "GET, POST, DELETE, OPTIONS")
+                         "GET, POST, DELETE, OPTIONS, HEAD")
         # 每个响应都回带 request id：客户端报错时能直接给出可检索的 id，
         # 与结构化访问日志的 request_id 字段一一对应。
         rid = getattr(self, "_rid", None)
@@ -846,6 +846,10 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream; charset=utf-8")
         self.send_header("Cache-Control", "no-cache")
+        # nginx 默认 proxy_buffering on 会把 SSE 攒成一次性响应：客户端
+        # 看不到逐 token 流，服务端的断连探测也因网关保持连接而失效。
+        # 这是反代事实标准头；池 _pipe 会原样透传给 master。
+        self.send_header("X-Accel-Buffering", "no")
         # 无 Content-Length 时用连接关闭界定消息体，否则客户端一直等 EOF
         self.send_header("Connection", "close")
         self.close_connection = True
@@ -1075,6 +1079,12 @@ class ActivaMoEServer(ThreadingHTTPServer):
             "requests_in_flight_peak": peak,
             "workers_total": 1,
             "workers_alive": 1 if self.model is not None else 0,
+            # 与池模式保持同一套指标键：Prometheus 告警规则不该因为
+            # 部署形态（单进程 / --workers）不同而变成 no-data。
+            "workers_responsive": 1 if self.model is not None else 0,
+            "sid_bindings": 0,
+            "worker_restarts_total": 0,
+            "worker_restart_failures_total": 0,
             "scheduler_tasks_waiting": max(0, waiting),
             "latency_ms": {
                 "count": len(lat),
