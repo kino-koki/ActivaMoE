@@ -571,8 +571,19 @@ class _ProxyHandler(BaseHTTPRequestHandler):
 
     # ---------------- 请求生命周期 / 生产可观测性 ----------------
     def end_headers(self):
+        # handle_expect_100() 也走 end_headers()，但 100 Continue 只是
+        # 中间响应，不代表最终响应头已提交。上一轮把这里一律置 True
+        # 后实测：Expect: 100-continue + worker 不可用，客户端只收到
+        # 100 Continue 再接一段裸 `data: {"error":...}`，没有最终
+        # HTTP 状态行（urllib 直接 BadStatusLine）。102/103 同理。
+        buf = getattr(self, "_headers_buffer", None) or []
+        first = buf[0].split(b"\r\n", 1)[0] if buf else b""
+        interim = (first.startswith(b"HTTP/")
+                   and any(b" %d " % c in first
+                           for c in (100, 102, 103)))
         super().end_headers()
-        self._response_committed = True
+        if not interim:
+            self._response_committed = True
 
     def _begin(self):
         st = self.server.state

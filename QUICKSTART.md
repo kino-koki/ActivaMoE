@@ -39,7 +39,7 @@ wheel 内附 `LICENSE` 全文与 `METADATA` 许可证声明（MITNC-1.0，
 
 ```bash
 activamoe --version                          # 版本号 + 许可证标识
-python -m pytest -q tests                    # 359 项标准回归（或 python -m unittest discover -s tests）
+python -m pytest -q tests                    # 362 项标准回归（或 python -m unittest discover -s tests）
 python -m activamoe.cli verify --model ./served_model
 python -m activamoe.cli selftest --model ./served_model   # 48 项真 HTTP 端到端自检
 ```
@@ -395,6 +395,19 @@ curl -s localhost:8080/metrics      # Prometheus 0.0.4 文本
   `_pipe`、各聚合 `one()` 也统一 `try/finally` 关闭。由
   `tests/test_pool_upstream_disconnect.py` 守护（含「修复前 40 个未关闭
   socket、修复后 0 个」的回归断言）。
+- **100 Continue 不能被当成「最终响应已提交」**：上一轮给池
+  `end_headers` 加 `_response_committed` 时无条件置 True，而
+  `handle_expect_100()` 也走 `end_headers()`。实测
+  `Expect: 100-continue` + worker 不可用时，客户端只收到
+  `HTTP/1.1 100 Continue` 再接一段裸 `data: {"error":...}`，**没有最终
+  HTTP 状态行**（urllib 直接 BadStatusLine）。现在 `end_headers` 检查
+  `_headers_buffer` 首行，100/102/103 这类中间响应不算提交；只有最终
+  响应才置位。修后 Expect + 上游断连得到 `100 Continue` + 完整
+  `502 Bad Gateway`（带 Content-Length 与 `Connection: close`）；
+  Expect + SSE 上游断连仍是 `100` + `200` + error 事件，不追加第二条
+  最终状态行；Expect + 正常生成两种部署形态都一次请求、零错误、延迟
+  样本 +1。由 `tests/test_pool_upstream_disconnect.py` 的
+  `TestExpect100FinalStatusLine` 守护（修复前该组第 1 项必失败）。
 - 凭据优先读 `ACTIVAMOE_API_KEY` 环境变量；显式 `--api-key` 仍兼容但
   会出现在 `ps` / 容器 inspect 里，不推荐。
 - Docker / Compose / K8s 基线见 `Dockerfile`、`docker-compose.yml`、

@@ -301,6 +301,134 @@ class TestNormalSseHasDone(unittest.TestCase):
                 except subprocess.TimeoutExpired: p.kill()
 
 
+def _raw_expect(port, head, body, timeout=10):
+    """发 Expect: 100-continue，等 100 后再发 body，返回全部字节。"""
+    s = socket.create_connection(("127.0.0.1", port))
+    s.settimeout(timeout)
+    s.sendall(head)
+    out = b""
+    try:
+        while b"100 Continue" not in out:
+            x = s.recv(65536)
+            if not x:
+                break
+            out += x
+        if b"100 Continue" in out:
+            s.sendall(body)
+        while True:
+            x = s.recv(65536)
+            if not x:
+                break
+            out += x
+    except socket.timeout:
+        pass
+    s.close()
+    return out
+
+
+def _expect_head(body):
+    return (b"POST /v1/generate HTTP/1.1\r\nHost: x\r\n"
+            b"Content-Type: application/json\r\nContent-Length: "
+            + str(len(body)).encode()
+            + b"\r\nExpect: 100-continue\r\n\r\n")
+
+
+class TestExpect100FinalStatusLine(unittest.TestCase):
+    """100 Continue 是中间响应，不能让外层误判「最终响应已提交」。
+
+    上一轮给 end_headers 加 _response_committed 后实测回归：
+    Expect: 100-continue + worker 不可用时，客户端只收到
+    `HTTP/1.1 100 Continue` 再接一段裸 `data: {"error":...}`，
+    没有最终状态行，urllib 直接 BadStatusLine。
+    """
+
+    def test_expect_then_short_json_yields_real_502(self):
+        ctx = _PoolWithFakeUpstream("short_json")
+        try:
+            body = b'{"prompt":"ROMEO: ","max_new_tokens":2}'
+            a = ctx.st.counters()[1]
+            out = _raw_expect(ctx.port, _expect_head(body), body)
+            status = [l for l in out.split(b"\r\n")
+                      if l.startswith(b"HTTP/1.1 ")]
+            self.assertEqual(status,
+                             [b"HTTP/1.1 100 Continue",
+                              b"HTTP/1.1 502 Bad Gateway"],
+                             out[:700])
+            self.assertIn(b'"code": 502', out)
+            self.assertIn(b"Connection: close", out)
+            self.assertNotIn(b"IncompleteRead", out)
+            self.assertNotIn(b'data: {"error"', out,
+                             "非流式路径不该吐 SSE 事件")
+            self.assertEqual(ctx.st.counters()[1] - a, 1)
+        finally:
+            ctx.close()
+
+    def test_expect_then_short_sse_yields_sse_error_not_status_line(self):
+        ctx = _PoolWithFakeUpstream("short_sse")
+        try:
+            body = (b'{"prompt":"ROMEO: ","max_new_tokens":4,'
+                    b'"stream":true}')
+            a = ctx.st.counters()[1]
+            out = _raw_expect(ctx.port, _expect_head(body), body)
+            status = [l for l in out.split(b"\r\n")
+                      if l.startswith(b"HTTP/1.1 ")]
+            self.assertEqual(status,
+                             [b"HTTP/1.1 100 Continue",
+                              b"HTTP/1.1 200 OK"], out[:700])
+            self.assertIn("上游流式响应不完整".encode(), out)
+            self.assertNotIn(b"HTTP/1.1 502", out,
+                             "已提交的 SSE 不能追加第二条最终状态行")
+            self.assertEqual(ctx.st.counters()[1] - a, 1)
+        finally:
+            ctx.close()
+
+    def test_expect_normal_has_final_status_line(self):
+        """真实 worker 下 100 + 200，且只算一次请求、不涨 errors。"""
+        import subprocess
+        for extra in ((), ("--workers", "2")):
+            with self.subTest(extra=extra):
+                port = _free_port()
+                p = subprocess.Popen(
+                    [sys.executable, "-m", "activamoe.cli", "serve",
+                     "--model", MODEL, "--port", str(port), "--quiet",
+                     *extra],
+                    cwd=ROOT, stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL)
+                base = f"http://127.0.0.1:{port}"
+                try:
+                    for _ in range(120):
+                        try:
+                            urllib.request.urlopen(
+                                base + "/live", timeout=1).read()
+                            break
+                        except Exception:
+                            time.sleep(0.05)
+                    a = json.load(urllib.request.urlopen(
+                        base + "/v1/metrics", timeout=5))
+                    body = (b'{"prompt":"ROMEO: ",'
+                            b'"max_new_tokens":4}')
+                    out = _raw_expect(port, _expect_head(body), body)
+                    status = [l for l in out.split(b"\r\n")
+                              if l.startswith(b"HTTP/1.1 ")]
+                    self.assertEqual(status,
+                                     [b"HTTP/1.1 100 Continue",
+                                      b"HTTP/1.1 200 OK"], out[:700])
+                    self.assertIn(b'"text"', out)
+                    c = json.load(urllib.request.urlopen(
+                        base + "/v1/metrics", timeout=5))
+                    # metrics 查询自身 +1，生成 +1
+                    self.assertEqual(c["requests"] - a["requests"], 2)
+                    self.assertEqual(c["errors"] - a["errors"], 0)
+                    self.assertEqual(
+                        c["latency_ms"]["count"]
+                        - a["latency_ms"]["count"], 1)
+                finally:
+                    if p.poll() is None:
+                        p.terminate()
+                        try: p.wait(timeout=30)
+                        except subprocess.TimeoutExpired: p.kill()
+
+
 class TestProbeConnectionCleanup(unittest.TestCase):
     """supervisor 每 0.5s × N 并发探活，卡死 worker 不能持续漏 fd。"""
 
