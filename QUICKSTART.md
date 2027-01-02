@@ -39,7 +39,7 @@ wheel 内附 `LICENSE` 全文与 `METADATA` 许可证声明（MITNC-1.0，
 
 ```bash
 activamoe --version                          # 版本号 + 许可证标识
-python -m pytest -q tests                    # 297 项标准回归（或 python -m unittest discover -s tests）
+python -m pytest -q tests                    # 300 项标准回归（或 python -m unittest discover -s tests）
 python -m activamoe.cli verify --model ./served_model
 python -m activamoe.cli selftest --model ./served_model   # 48 项真 HTTP 端到端自检
 ```
@@ -262,6 +262,15 @@ curl -s localhost:8080/metrics      # Prometheus 0.0.4 文本
   网关保持连接而失效；池 `_pipe` 原样透传且不重复。CORS
   `Allow-Methods` 补 HEAD 以支持预检。
   由 `tests/test_prometheus_coverage.py` 守护。
+- **取消请求不进延迟 SLI**：客户端 SSE 断连的耗时取决于「它何时断开」，
+  不是服务端生成能力。实测 5 个正常 64-token 请求建立基线后再发 5 个
+  只读 1 个事件就断开的请求，池模式 `p50` 从 52.21ms 掉到 **7.91ms**，
+  `latency_ms.count` 从 5 涨到 10，告警阈值随之失效。现在 token 累加拆成
+  `note_tokens`（总是调用，已发 token 如实计入 `total_tokens`），延迟样本
+  只在「生成类路径 + 未被取消」时记录；`requests` 分母与
+  `cancelled_total` 口径不变，summary 的 `_sum/_count` 仍严格同窗口。
+  `activamoe_request_latency_ms` 的 HELP 已写明「完成且未被取消」。
+  由 `tests/test_cancelled_latency.py` 守护。
 - 凭据优先读 `ACTIVAMOE_API_KEY` 环境变量；显式 `--api-key` 仍兼容但
   会出现在 `ps` / 容器 inspect 里，不推荐。
 - Docker / Compose / K8s 基线见 `Dockerfile`、`docker-compose.yml`、

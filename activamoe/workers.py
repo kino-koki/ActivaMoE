@@ -197,6 +197,12 @@ class _PoolState:
 
     note_request = begin_request
 
+    def note_tokens(self, tokens):
+        """独立累加已发出的 token：取消请求也要如实计入 total_tokens。"""
+        if tokens:
+            with self.metrics_lock:
+                self.total_tokens += tokens
+
     def record_latency(self, wall_ms, tokens=0):
         with self.metrics_lock:
             if len(self.latencies) == self.latencies.maxlen:
@@ -619,8 +625,12 @@ class _ProxyHandler(BaseHTTPRequestHandler):
         # Prometheus 抓取、管理端点若混进来，p50/p95 会变成亚毫秒
         # 噪声，业务延迟完全看不出来（requests 仍按总 HTTP 请求数）。
         path = getattr(self, "_log_path", self.path)
-        if path in GENERATE_PATHS:
-            st.record_latency(dur, tokens)
+        # 与单进程同口径：取消请求的耗时不是服务端生成能力，
+        # 不得污染延迟分位；token 与 requests 分母仍照常入账。
+        st.note_tokens(tokens)
+        if path in GENERATE_PATHS and not getattr(
+                self, "_cancelled", False):
+            st.record_latency(dur)
         st.access_log.log(
             method=getattr(self, "_method", self.command),
             path=getattr(self, "_log_path", self.path),

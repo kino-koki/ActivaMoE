@@ -373,8 +373,14 @@ class _Handler(BaseHTTPRequestHandler):
         # 请求数），但绝不混进延迟样本——K8s 高频探活的亚毫秒样本
         # 会把业务 p50/p95 稀释到失去意义。
         path = getattr(self, "_log_path", self.path)
-        if path in GENERATE_PATHS:
-            srv.record_latency(dur, tokens)
+        # 客户端主动取消的请求耗时取决于「它何时断开」，不是服务端
+        # 生成能力：混入分位会把 p50/p95 拉低（实测池模式 5 个正常
+        # 64-token 请求后 p50=52ms，5 个取消请求进来变成 7.9ms）。
+        # token 仍单独如实计入，requests 分母口径也不变。
+        srv.note_tokens(tokens)
+        if path in GENERATE_PATHS and not getattr(
+                self, "_cancelled", False):
+            srv.record_latency(dur)
         srv.access_log.log(
             method=getattr(self, "_method", self.command),
             path=getattr(self, "_log_path", self.path),
@@ -999,8 +1005,18 @@ class ActivaMoEServer(ThreadingHTTPServer):
     # 兼容旧调用名
     note_request = begin_request
 
+    def note_tokens(self, tokens):
+        """独立累加已发出的 token：取消请求也要如实计入 total_tokens。"""
+        if tokens:
+            with self.metrics_lock:
+                self.total_tokens += tokens
+
     def record_latency(self, wall_ms, tokens=0):
-        """在响应写完的 finally 里调用，保证下游抓取指标时已入账。"""
+        """在响应写完的 finally 里调用，保证下游抓取指标时已入账。
+
+        只应由「完整完成且未被取消」的生成请求调用；tokens 参数保留
+        兼容旧的直接调用，主链路统一走 note_tokens，避免重复累加。
+        """
         with self.metrics_lock:
             if len(self.latencies) == self.latencies.maxlen:
                 self.latency_window_sum_ms -= self.latencies[0]
