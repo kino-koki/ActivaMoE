@@ -617,6 +617,14 @@ class _ProxyHandler(BaseHTTPRequestHandler):
             self._start_request()
             if ok:
                 self._late_init()
+                # 与单进程同口径：两词请求行被标准库当 HTTP/0.9，
+                # send_response_only() 不发状态行，/live 会回裸 JSON。
+                if self.request_version == "HTTP/0.9":
+                    self.request_version = self.protocol_version
+                    self.close_connection = True
+                    self._err("不支持 HTTP/0.9，需要 HTTP/1.1 请求行",
+                              505)
+                    return False
                 try:
                     check_framing(self.headers,
                                   getattr(self, "request_version", None))
@@ -760,6 +768,11 @@ class _ProxyHandler(BaseHTTPRequestHandler):
 
     def send_error(self, code, message=None, explain=None):
         """未知方法/畸形请求行也走统一 JSON 错误契约并计入 metrics。"""
+        # 与单进程同口径：解析失败时必须发状态行并断连，否则
+        # HTTP/0.9 的 request_version 让响应变成裸 JSON，且残留
+        # 未读头数据会被 keep-alive 循环解析成第二条畸形请求。
+        self.request_version = self.protocol_version
+        self.close_connection = True
         self._start_request()
         if message and getattr(self.server, "verbose", False):
             print(f"[activamoe] {code}: {message}", file=sys.stderr,

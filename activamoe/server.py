@@ -237,6 +237,16 @@ class _Handler(BaseHTTPRequestHandler):
         标准库默认回一段 HTML 501，既没有 CORS、也不进 metrics，
         log_message 又被静默，等于整个错误对外不可见。
         """
+        # 标准库在解析失败时把 request_version 留成
+        # default_request_version (HTTP/0.9)，send_response_only() 因此
+        # **不发状态行**：实测畸形请求行只回一段裸 JSON body，urllib 直接
+        # BadStatusLine，任何标准客户端都解析不了。
+        # 另外 parse_request 在请求行版本解析成功后就把 close_connection
+        # 置 False，而 parse_headers 抛 LineTooLong(431) 发生在其后：
+        # 残留 70KB 未读头数据被 keep-alive 循环当成下一条请求，实测
+        # 产生第二条无状态行的 400 响应拼在第一个 body 后面。
+        self.request_version = self.protocol_version
+        self.close_connection = True
         self._start_request()
         if message and getattr(self.server, "verbose", False):
             print(f"[activamoe] {code}: {message}", file=sys.stderr,
@@ -397,6 +407,16 @@ class _Handler(BaseHTTPRequestHandler):
             self._start_request()
             if ok:
                 self._late_init()
+                # 标准库对两词请求行（GET /path，无版本）默认按
+                # HTTP/0.9 处理：send_response_only() 不发状态行，
+                # 实测 GET /live 直接回一段裸 JSON，客户端无法解析。
+                # 本服务只声明 HTTP/1.1，明确拒绝并带状态行断连。
+                if self.request_version == "HTTP/0.9":
+                    self.request_version = self.protocol_version
+                    self.close_connection = True
+                    self._err("不支持 HTTP/0.9，需要 HTTP/1.1 请求行",
+                              505)
+                    return False
                 # 请求定界头必须全局一致：重复 CL/TE、CL+TE 歧义、
                 # HTTP/1.1 缺 Host 都是代理与服务端解释不一致的走私面。
                 # 在 parse_request 阶段就拒绝，且强制断连（body 未消费）。

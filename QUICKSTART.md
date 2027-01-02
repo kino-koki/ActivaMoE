@@ -39,7 +39,7 @@ wheel 内附 `LICENSE` 全文与 `METADATA` 许可证声明（MITNC-1.0，
 
 ```bash
 activamoe --version                          # 版本号 + 许可证标识
-python -m pytest -q tests                    # 338 项标准回归（或 python -m unittest discover -s tests）
+python -m pytest -q tests                    # 341 项标准回归（或 python -m unittest discover -s tests）
 python -m activamoe.cli verify --model ./served_model
 python -m activamoe.cli selftest --model ./served_model   # 48 项真 HTTP 端到端自检
 ```
@@ -338,6 +338,17 @@ curl -s localhost:8080/metrics      # Prometheus 0.0.4 文本
   `Content-Type` 头按既有歧义口径回 400；无 body 的 GET/HEAD/OPTIONS
   不受约束。声明超大 CL 仍优先报「请求体过大」，不破坏既有错误契约。
   由 `tests/test_content_type_contract.py` 守护。
+- **解析失败响应契约（状态行与断连）**：标准库把解析失败时的
+  `request_version` 留成 `HTTP/0.9`，`send_response_only()` 因此**不发状态
+  行**——实测畸形请求行只回一段裸 JSON body，urllib 直接 `BadStatusLine`。
+  两词请求行 `GET /live\r\n\r\n` 被当 HTTP/0.9 放行到 `do_GET`，同样回
+  裸 JSON。另外 `parse_request` 在版本解析成功后就把 `close_connection`
+  置 False，而 431（超长头）发生在其后：70KB 残留被 keep-alive 循环当成
+  下一条请求，实测第二个无状态行的 400 直接拼在第一个 body 后面。现在两个
+  handler 的 `send_error` 强制 `request_version=protocol_version` 与断连，
+  `parse_request` 成功后对 HTTP/0.9 明确回 505；400/414/431/501/505 一律
+  完整 HTTP/1.1 状态行 + JSON 错误 + `Connection: close`。HTTP/1.0 客户端
+  仍保持 200 兼容。由 `tests/test_malformed_request_status_line.py` 守护。
 - 凭据优先读 `ACTIVAMOE_API_KEY` 环境变量；显式 `--api-key` 仍兼容但
   会出现在 `ps` / 容器 inspect 里，不推荐。
 - Docker / Compose / K8s 基线见 `Dockerfile`、`docker-compose.yml`、
