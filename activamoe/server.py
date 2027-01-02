@@ -46,7 +46,8 @@ from .observability import (PROM_CONTENT_TYPE, REQUEST_ID_HEADER,
                             render_prometheus)
 from .client_ip import client_ip as resolve_client_ip
 from .http_body import (BodyError, UnsupportedMediaType,
-                        check_framing, read_body_bytes)
+                        check_body_limits, check_framing,
+                        read_body_bytes)
 from .ratelimit import SlidingWindowLimiter
 from .runtime import ActivaMoE
 from .sampling import SamplingParams
@@ -388,8 +389,8 @@ class _Handler(BaseHTTPRequestHandler):
     def _expect_reject_reason(self):
         srv = self.server
         try:
-            check_framing(self.headers,
-                          getattr(self, "request_version", None))
+            n = check_framing(self.headers,
+                              getattr(self, "request_version", None))
         except BodyError as e:
             return (400, str(e))
         path = getattr(self, "path", "/").split("?", 1)[0].rstrip("/") or "/"
@@ -398,6 +399,12 @@ class _Handler(BaseHTTPRequestHandler):
         if srv.api_key and path not in HEALTH_PATHS and not _auth_ok(
                 self.headers.get("Authorization", ""), srv.api_key):
             return (401, "需要 Authorization: Bearer <api-key>")
+        try:
+            check_body_limits(self.headers, n)
+        except UnsupportedMediaType as e:
+            return (415, str(e))
+        except BodyError as e:
+            return (400, str(e))
         return None
 
     def parse_request(self):

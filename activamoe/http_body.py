@@ -120,18 +120,46 @@ def check_transfer_encoding(headers):
     return check_framing(headers)
 
 
-def read_body_bytes(headers, rfile, connection):
-    """读取并返回请求体字节；失败抛 BodyError。"""
-    n = check_framing(headers)
+def check_body_preflight(headers, request_version=None):
+    """只靠请求头就能判定「注定会被拒绝」的全部条件，不发 100。
+
+    Expect: 100-continue 的语义是「服务端愿意接收 body 再发」。实测
+    旧预检只跑 check_framing()，大小和媒体类型的校验发生在
+    read_body_bytes() 里（100 之后）：声明 99MB CL 或
+    Content-Type: text/plain 时，服务端先回 100 Continue 再回
+    400/415，等于「说发吧」然后拒收，客户端可能已经上传大段 body。
+    RFC 7231 §5.1.1 要求打算拒绝时不应发 100。
+
+    返回规范化的 Content-Length；抛 BodyError（400）或
+    UnsupportedMediaType（415）。顺序与 read_body_bytes 完全一致：
+    大小上限在媒体类型之前，声明超大 CL 仍报「请求体过大」。
+    """
+    return check_body_limits(
+        headers, check_framing(headers, request_version))
+
+
+def check_body_limits(headers, n):
+    """只查「规范化 Content-Length 已知」后的大小上限与媒体类型。
+
+    拆出来是为了让 Expect 预检能保持既有优先级：framing → 排空 →
+    鉴权 → body 限制。未鉴权的调用方仍应先看到 401，而不是由 415
+    提前暴露请求体契约。
+    """
     if n < 0:
         raise BodyError("Content-Length 不能为负")
-    if n == 0:
-        return b""
     if n > MAX_BODY_BYTES:
         raise BodyError("请求体过大（上限 1 MiB）")
     # 放在大小上限之后：声明超大 CL 的请求仍报「请求体过大」，
     # 不会先因为缺 Content-Type 变成 415，保持既有错误契约。
     check_media_type(headers, n)
+    return n
+
+
+def read_body_bytes(headers, rfile, connection):
+    """读取并返回请求体字节；失败抛 BodyError。"""
+    n = check_body_preflight(headers)
+    if n == 0:
+        return b""
     prev = connection.gettimeout()
     connection.settimeout(BODY_READ_TIMEOUT)
     try:

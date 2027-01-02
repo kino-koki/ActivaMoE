@@ -39,7 +39,7 @@ wheel 内附 `LICENSE` 全文与 `METADATA` 许可证声明（MITNC-1.0，
 
 ```bash
 activamoe --version                          # 版本号 + 许可证标识
-python -m pytest -q tests                    # 362 项标准回归（或 python -m unittest discover -s tests）
+python -m pytest -q tests                    # 370 项标准回归（或 python -m unittest discover -s tests）
 python -m activamoe.cli verify --model ./served_model
 python -m activamoe.cli selftest --model ./served_model   # 48 项真 HTTP 端到端自检
 ```
@@ -408,6 +408,21 @@ curl -s localhost:8080/metrics      # Prometheus 0.0.4 文本
   最终状态行；Expect + 正常生成两种部署形态都一次请求、零错误、延迟
   样本 +1。由 `tests/test_pool_upstream_disconnect.py` 的
   `TestExpect100FinalStatusLine` 守护（修复前该组第 1 项必失败）。
+- **Expect 预检必须覆盖请求体大小与媒体类型**：实测
+  `Expect: 100-continue` + `Content-Length: 99999999` 会先回
+  `100 Continue` 再回 `400 请求体过大`，`Content-Type: text/plain` 会先回
+  `100 Continue` 再回 `415` —— 服务端说「发吧」然后拒收，客户端可能已
+  上传大段 body，违反 RFC 7231 §5.1.1，也与同一处已修好的「重复 CL /
+  缺 Host / 错误 Bearer 不发 100」口径不一致。单进程与池均复现。现在
+  `http_body.check_body_limits()` 是唯一的头级 body 限制入口（大小上限
+  在媒体类型之前，声明超大 CL 仍优先报「请求体过大」），
+  `read_body_bytes` 与两个 `_expect_reject_reason` 共用；预检顺序保持
+  `framing → 排空 → 鉴权 → body 限制`，未鉴权请求仍先看到 401，不会由
+  415 提前暴露请求体契约。修后上述请求都是**零个 100**、一条最终状态行
+  + `Connection: close`，残留 body 不被 keep-alive 当成下一条请求；合法
+  Expect 仍是 `100 + 200` 且计数不重复。由
+  `tests/test_expect_body_preflight.py` 守护（换回旧预检时该组 8 个子
+  用例失败）。
 - 凭据优先读 `ACTIVAMOE_API_KEY` 环境变量；显式 `--api-key` 仍兼容但
   会出现在 `ps` / 容器 inspect 里，不推荐。
 - Docker / Compose / K8s 基线见 `Dockerfile`、`docker-compose.yml`、

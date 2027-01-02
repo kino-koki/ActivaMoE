@@ -169,11 +169,24 @@ class TestExpectPrecheck(unittest.TestCase):
                               b"Expect: 100-continue\r\n\r\n{\"a\":1}"))
             self.assertEqual(out.count(b"HTTP/1.1 100"), 0)
             self.assertEqual(out.count(b"HTTP/1.1 401"), 1)
+            # 必须带合规 Content-Type：现在预检也覆盖 body 限制，
+            # 一个注定 415 的请求即使鉴权通过也不该收到 100。
             authed = (b"POST /v1/generate HTTP/1.1\r\nHost: x\r\n"
                       b"Content-Length: 5\r\nExpect: 100-continue\r\n"
+                      b"Content-Type: application/json\r\n"
                       b"Authorization: Bearer secret\r\n\r\n{\"a\":1}")
             out = _raw(port, authed)
             self.assertEqual(out.count(b"HTTP/1.1 100"), 1)
+            self.assertEqual(out.count(b"HTTP/1.1 401"), 0)
+            # 该用例的 CL 故意短于 body，最终 400 是 JSON 解析失败；
+            # 这里只关心「鉴权通过 → 允许继续」，不约束业务状态。
+            self.assertGreaterEqual(out.count(b"HTTP/1.1 "), 2)
+            # 鉴权通过但媒体类型非法：不发 100，直接 415
+            wrong_ct = authed.replace(b"application/json",
+                                      b"text/plain")
+            out = _raw(port, wrong_ct)
+            self.assertEqual(out.count(b"HTTP/1.1 100"), 0)
+            self.assertEqual(out.count(b"HTTP/1.1 415"), 1)
         finally:
             _stop(p)
 
