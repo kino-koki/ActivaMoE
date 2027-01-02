@@ -745,7 +745,7 @@ class _ProxyHandler(BaseHTTPRequestHandler):
         c.close()
         return r.status, json.loads(data) if data else {}
 
-    def _pipe(self, c, r, stream):
+    def _pipe(self, c, r, stream, sid=None):
         """把 worker 响应透传回客户端；SSE 按行 flush。
 
         只有 worker 真的返回 ``text/event-stream`` 才走流式分支。此前只要
@@ -773,8 +773,15 @@ class _ProxyHandler(BaseHTTPRequestHandler):
             self.send_header("Connection", "close")
             self.close_connection = True
             self.end_headers()
+            lines = 0
             try:
                 while True:
+                    # 长流期间持续给 master 绑定续期：否则 bind_ttl
+                    # （worker TTL+1s）会在慢客户端流式生成途中把绑定
+                    # 回收，流还没结束 sid 就已经不可路由。
+                    lines += 1
+                    if sid and lines % 4 == 0:
+                        self.server.state.owner(sid)
                     if self._peer_closed():
                         # 客户端已走：立刻断开到 worker 的连接，让
                         # worker 自己的 _peer_closed 取消生成，避免
@@ -1141,7 +1148,7 @@ class _ProxyHandler(BaseHTTPRequestHandler):
 
             c, r = self._worker_call(idx, "POST", path, body,
                                      stream=stream)
-            data = self._pipe(c, r, stream)
+            data = self._pipe(c, r, stream, sid=sid)
             ok = r.status == 200
             if r.status == 404 and sid:
                 # worker 已因 TTL/LRU 丢掉会话，master 的粘性绑定必须同步

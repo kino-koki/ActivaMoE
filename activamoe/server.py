@@ -809,6 +809,7 @@ class _Handler(BaseHTTPRequestHandler):
         self._cors()
         self.end_headers()
         emitted = 0
+        it = None
         try:
             it, done = (m.session_stream(sid, prompt, n, sp, stop=stop)
                         if sid else m.stream_generate(
@@ -850,6 +851,16 @@ class _Handler(BaseHTTPRequestHandler):
             except OSError:
                 pass
             return False, 0
+        finally:
+            # 显式 close，不依赖 GC：session_stream 的 generator 用
+            # `with sess["lock"]` 包住整个迭代，断连/异常时若只丢引用，
+            # 锁要等到解释器回收 generator 才释放（非 CPython 上可能
+            # 长期不释放），同会话的下一个请求就会一直阻塞。
+            if it is not None:
+                try:
+                    it.close()
+                except Exception:
+                    pass
 
 
 class ActivaMoEServer(ThreadingHTTPServer):

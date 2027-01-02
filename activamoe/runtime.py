@@ -809,6 +809,23 @@ class ActivaMoE:
         with self._sess_lock:
             return self._sessions.pop(sid, None) is not None
 
+    def _touch_session(self, sess):
+        """流式生成期间持续续期：刷新空闲时间与 LRU 位置。
+
+        长 SSE（尤其是慢客户端）可能持续数十秒，而 last_used 只在
+        session_stream 开头刷新一次。期间任何 create_session /
+        list_sessions 触发的 prune 都会按 TTL 把正在生成的会话回收，
+        或按 session_limit 把它从 LRU 最旧端淘汰——客户端手里的 sid
+        在流还没结束时就失效，续写只能得到 404。
+        """
+        with self._sess_lock:
+            sid = sess["id"]
+            if self._sessions.get(sid) is not sess:
+                return False
+            sess["last_used"] = time.time()
+            self._sessions.move_to_end(sid)
+            return True
+
     def _get_session(self, sid):
         with self._sess_lock:
             self._prune_sessions_locked()
@@ -852,6 +869,7 @@ class ActivaMoE:
                 if sess["lg"] is None and not ids:
                     ids = [self.stoi.get(" ", 0)]
                 for ch in ids:
+                    self._touch_session(sess)
                     pos = sess["pos"] % c.max_position_embeddings
                     x_t = D["tok_emb"][ch] + D["pos_emb"][pos]
                     sess["lg"] = self._step(x_t, pos, kv, provider, [])
@@ -860,6 +878,7 @@ class ActivaMoE:
                     raise ValueError("会话尚无上下文，请先提供 text")
 
                 for i in range(max_new_tokens):
+                    self._touch_session(sess)
                     nxt = sample(sess["lg"], sp, sess["rng"], sess["recent"])
                     pos = sess["pos"] % c.max_position_embeddings
                     x_t = D["tok_emb"][nxt] + D["pos_emb"][pos]
@@ -872,17 +891,21 @@ class ActivaMoE:
                         finish["finish_reason"] = "stop"
                         finish["eos_token_id"] = int(nxt)
                         break
+                    yield StreamChunk(token=nxt, piece=c.chars[nxt],
+                                      index=i)
+                    # recent / pos / lg 必须在一起推进：客户端断连时
+                    # generator 会在 yield 处被 close，若提前 append，
+                    # 那个「算了但没发出」的 token 会污染重复惩罚，
+                    # 而 KV 里根本没有它 —— 会话状态与所见历史分叉。
                     sess["recent"].append(nxt)
                     # 长期会话不能让历史列表无限增长
                     if len(sess["recent"]) > 4096:
                         del sess["recent"][:-4096]
-                    yield StreamChunk(token=nxt, piece=c.chars[nxt],
-                                      index=i)
                     sess["pos"] += 1
                     token_local.clear()
                     sess["lg"] = self._step(x_t, pos, kv, provider, [])
                 sess["calls"] += 1
-                sess["last_used"] = time.time()
+                self._touch_session(sess)
 
         def done():
             st = self._stats_delta(before, acts_this)
