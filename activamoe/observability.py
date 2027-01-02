@@ -21,7 +21,8 @@ _COUNTERS = ("requests_total", "errors_total", "tokens_total",
              "cancelled_total", "worker_restarts_total",
              "worker_restart_failures_total",
              "rate_limit_evictions_total",
-             "rate_limit_over_capacity_total")
+             "rate_limit_over_capacity_total",
+             "aggregation_unavailable_total")
 _GAUGES = ("up", "ready", "draining", "requests_in_flight",
            "requests_in_flight_peak", "uptime_seconds",
            "workers_total", "workers_alive", "workers_responsive",
@@ -47,6 +48,7 @@ _HELP = {
     "worker_restart_failures_total": "池 supervisor 重建 worker 失败次数",
     "rate_limit_evictions_total": "限流器按空闲回收的客户端键数",
     "rate_limit_over_capacity_total": "限流键达上限且无空闲项而拒绝的新键数",
+    "aggregation_unavailable_total": "池聚合接口查询 worker 失败的次数",
     "rate_limit_limit": "每客户端每窗口允许的请求数（0 为不限流）",
     "rate_limit_window_s": "限流滑动窗口秒数",
     "rate_limit_tracked_keys": "限流器当前跟踪的客户端键数",

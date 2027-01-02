@@ -1253,6 +1253,9 @@ class ActivaMoEServer(ThreadingHTTPServer):
             "sid_bindings": 0,
             "worker_restarts_total": 0,
             "worker_restart_failures_total": 0,
+            # 单进程没有聚合查询，恒 0；保留此键让两种部署形态的
+            # Prometheus 指标形状一致，同一套告警规则都能命中。
+            "aggregation_unavailable_total": 0,
             "scheduler_tasks_waiting": max(0, waiting),
             "latency_ms": {
                 "count": len(lat),

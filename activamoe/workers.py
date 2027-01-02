@@ -147,6 +147,10 @@ class _PoolState:
         self._supervisor = None
         self.n_restarts = 0
         self.n_restart_failures = 0
+        # 聚合接口（/v1/sessions、/v1/metrics 的 per_worker）查询
+        # worker 失败次数：worker 全卡死时不能把「查不到」伪装成
+        # 「空列表 200」，Prometheus 也需要能对这类降级告警。
+        self.n_aggregation_unavailable = 0
         # idx -> 最近一次短超时探活是否有响应；probe_ms 记该轮耗时。
         # 「进程活着」不等于「能接流量」：SIGSTOP / 线程池卡死 / 死锁时
         # poll() 仍是 None，但 HTTP 无响应，此时必须摘流量。
@@ -255,6 +259,7 @@ class _PoolState:
             draining = self.draining
             restarts = self.n_restarts
             restart_failures = self.n_restart_failures
+            agg_fail = self.n_aggregation_unavailable
         with self.metrics_lock:
             lat = list(self.latencies)
             total_tokens = self.total_tokens
@@ -270,6 +275,7 @@ class _PoolState:
             "cancelled_total": cancelled,
             "worker_restarts_total": restarts,
             "worker_restart_failures_total": restart_failures,
+            "aggregation_unavailable_total": agg_fail,
             "requests_total": reqs,
             "errors_total": errors,
             "tokens_total": total_tokens,
@@ -418,6 +424,10 @@ class _PoolState:
         if t is not None and t is not threading.current_thread():
             t.join(timeout=3)
 
+    def note_aggregation_unavailable(self, n=1):
+        with self.counter_lock:
+            self.n_aggregation_unavailable += n
+
     def note_cancelled(self):
         with self.counter_lock:
             self.n_cancelled += 1
@@ -509,6 +519,7 @@ class _PoolState:
             cancelled = self.n_cancelled
             restarts = self.n_restarts
             restart_failures = self.n_restart_failures
+            agg_fail = self.n_aggregation_unavailable
         with self.metrics_lock:
             lat = list(self.latencies)
             return {
@@ -530,6 +541,7 @@ class _PoolState:
                 "cancelled": cancelled,
                 "worker_restarts": restarts,
                 "worker_restart_failures": restart_failures,
+                "aggregation_unavailable": agg_fail,
                 "ready": self.ready(),
                 "draining": self.draining,
                 "in_flight": inflight,
@@ -1025,12 +1037,19 @@ class _ProxyHandler(BaseHTTPRequestHandler):
                 int(w.get("sessions", {}).get("active", 0)) for w in ws)
             sess_cfg = next((w.get("sessions", {}) for w in ws
                              if w.get("sessions")), {})
+            # 部分 worker 无响应时 active 只是「可见会话数」，不能让
+            # 运维误读成全集群总数；明确标注不完整与响应的 worker 数。
+            responded = sum(1 for w in ws if w.get("responsive"))
+            sess_out = {"active": sess_active,
+                        "limit": sess_cfg.get("limit"),
+                        "ttl_s": sess_cfg.get("ttl_s")}
+            if responded < len(ws):
+                sess_out.update({"partial": True,
+                                 "workers_responded": responded})
             self._json({"status": "ok" if snap["ready"] else "degraded",
                         "mode": "worker-pool",
                         "version": VERSION, "license": LICENSE_ID,
-                        "sessions": {"active": sess_active,
-                                     "limit": sess_cfg.get("limit"),
-                                     "ttl_s": sess_cfg.get("ttl_s")},
+                        "sessions": sess_out,
                         "workers": len(st.workers),
                         "workers_total": len(st.workers),
                         "workers_alive": alive,
@@ -1063,11 +1082,14 @@ class _ProxyHandler(BaseHTTPRequestHandler):
                     c.close()
                     return d
                 except Exception as e:
+                    st.note_aggregation_unavailable()
                     return {"idx": i, "error": str(e)[:120]}
 
             with ThreadPoolExecutor(max_workers=max(1, len(st.workers))) as ex:
                 per = list(ex.map(one, range(len(st.workers))))
-            self._json({**st.metrics(), "per_worker": per})
+            unavailable = [x["idx"] for x in per if "error" in x]
+            self._json({**st.metrics(), "per_worker": per,
+                        "per_worker_unavailable": unavailable})
         elif path in ("/v1/models", "/v1/stats", "/v1/sessions"):
             # 聚合：models/stats 取 worker0；sessions 合并全部
             from concurrent.futures import ThreadPoolExecutor
@@ -1085,6 +1107,17 @@ class _ProxyHandler(BaseHTTPRequestHandler):
                 with ThreadPoolExecutor(
                         max_workers=max(1, len(st.workers))) as ex:
                     got = list(ex.map(one, range(len(st.workers))))
+                failed = [i for i, j in enumerate(got) if j is None]
+                if failed:
+                    st.note_aggregation_unavailable(len(failed))
+                # 实测：两个 worker 各持 1 个会话且全被 SIGSTOP 时，
+                # 旧实现把异常吞成 None 后返回
+                # 200 {"object":"list","data":[],"workers":2}
+                # —— 明明有活跃会话却报「空列表且成功」。这是把
+                # 「查不到」伪装成「没有」，运维排障会被引到错误方向。
+                if st.workers and len(failed) == len(st.workers):
+                    self._err("所有 worker 均不可用，无法列出会话", 503)
+                    return
                 all_s, limits = [], None
                 for i, j in enumerate(got):
                     if j is None:
@@ -1093,8 +1126,15 @@ class _ProxyHandler(BaseHTTPRequestHandler):
                         all_s.append({**s, "worker": i})
                     limits = {"limit": j.get("limit"),
                               "ttl_s": j.get("ttl_s")}
-                self._json({"object": "list", "data": all_s,
-                            **(limits or {}), "workers": len(st.workers)})
+                out = {"object": "list", "data": all_s,
+                       **(limits or {}), "workers": len(st.workers)}
+                if failed:
+                    # 部分降级：只报拿得到的 worker，并明确标注不完整
+                    out.update({"degraded": True,
+                                "unavailable_workers": failed,
+                                "workers_responded":
+                                    len(st.workers) - len(failed)})
+                self._json(out)
             else:
                 # 别死盯 worker0：它可能正被 SIGSTOP / 线程打满，
                 # 而其它 worker 完全健康。按最近探活结果挑一个可用的。

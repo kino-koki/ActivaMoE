@@ -39,7 +39,7 @@ wheel 内附 `LICENSE` 全文与 `METADATA` 许可证声明（MITNC-1.0，
 
 ```bash
 activamoe --version                          # 版本号 + 许可证标识
-python -m pytest -q tests                    # 348 项标准回归（或 python -m unittest discover -s tests）
+python -m pytest -q tests                    # 354 项标准回归（或 python -m unittest discover -s tests）
 python -m activamoe.cli verify --model ./served_model
 python -m activamoe.cli selftest --model ./served_model   # 48 项真 HTTP 端到端自检
 ```
@@ -362,6 +362,20 @@ curl -s localhost:8080/metrics      # Prometheus 0.0.4 文本
   B>=2 的批量前向路径不变。顺带把批量流式失败补齐 `_status=500` /
   `_log_error`，与 `_stream` 同口径。由 `tests/test_batch_stream_strict.py`
   守护。
+- **池聚合降级不得伪装成成功**：实测 `--workers 2`、两个 worker 各持 1 个
+  会话再全部 `SIGSTOP` 时，`/v1/sessions` 把每个 worker 的超时异常吞成
+  `None`，返回 `200 {"object":"list","data":[],"workers":2}`——明明有活跃
+  会话却报「空列表且成功」；`/v1/metrics` 的 `per_worker` 两项都是
+  `{"error":"timed out"}` 而 master 仍 `errors=0`，Prometheus 端无告警信号；
+  `/v1/health` 的 `sessions.active` 只是「可见会话数」也易被误读成总数。
+  现在全部 worker 不可用时 `/v1/sessions` 回统一 503（计入 errors），部分
+  不可用时 200 但带 `degraded` / `unavailable_workers` / `workers_responded`
+  且 data 只含成功 worker；`/v1/metrics` 带 `per_worker_unavailable` 与
+  `aggregation_unavailable`；`/v1/health.sessions` 带 `partial`。新增
+  `activamoe_aggregation_unavailable_total` counter（单进程恒 0，两种部署
+  形态的 `/metrics` TYPE 集合仍一致），可对「查不到 worker」这类降级告警。
+  正常态不出现任何降级标记，恢复后自动清除。由
+  `tests/test_aggregation_degradation.py` 守护。
 - 凭据优先读 `ACTIVAMOE_API_KEY` 环境变量；显式 `--api-key` 仍兼容但
   会出现在 `ps` / 容器 inspect 里，不推荐。
 - Docker / Compose / K8s 基线见 `Dockerfile`、`docker-compose.yml`、

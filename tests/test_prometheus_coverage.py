@@ -38,7 +38,8 @@ from activamoe.ratelimit import SlidingWindowLimiter  # noqa: E402
 PROM_COUNTERS = ("cancelled_total", "worker_restarts_total",
                  "worker_restart_failures_total",
                  "rate_limit_evictions_total",
-                 "rate_limit_over_capacity_total")
+                 "rate_limit_over_capacity_total",
+                 "aggregation_unavailable_total")
 PROM_GAUGES = ("draining", "sid_bindings", "rate_limit_limit",
                "rate_limit_window_s", "rate_limit_tracked_keys",
                "rate_limit_max_keys")
@@ -121,6 +122,7 @@ class TestRenderPrometheus(unittest.TestCase):
                 "draining": 1, "sid_bindings": 7,
                 "cancelled_total": 0, "worker_restarts_total": 1,
                 "worker_restart_failures_total": 2,
+                "aggregation_unavailable_total": 3,
                 "rate_limit": {"limit": 2, "window_s": 60.0,
                                "tracked_keys": 3, "max_keys": 4096,
                                "evictions": 11,
@@ -141,6 +143,8 @@ class TestRenderPrometheus(unittest.TestCase):
         self.assertEqual(m["activamoe_sid_bindings"], ("gauge", "7"))
         self.assertEqual(m["activamoe_worker_restart_failures_total"],
                          ("counter", "2"))
+        self.assertEqual(m["activamoe_aggregation_unavailable_total"],
+                         ("counter", "3"))
         # 每个指标都有 HELP，且 HELP 文案不是裸露的键名
         for name in PROM_GAUGES + PROM_COUNTERS:
             with self.subTest(name=name):
@@ -230,7 +234,7 @@ class TestHttpEndpoints(unittest.TestCase):
             finally:
                 _stop(p)
         self.assertEqual(shapes[0], shapes[1])
-        self.assertGreaterEqual(len(shapes[0]), 23)
+        self.assertGreaterEqual(len(shapes[0]), 24)
 
 
 if __name__ == "__main__":
