@@ -56,6 +56,12 @@ GENERATE_PATHS = ("/v1/generate", "/v1/completions",
 MAX_BATCH = 64
 MAX_NEW_TOKENS = 1024
 MAX_SEED = 2**31 - 1
+# 每个 TCP 连接的读/写空闲超时（秒）。ThreadingHTTPServer 每条连接
+# 一个线程且默认 socket 无超时：慢速请求行（slowloris）或完成一次请求
+# 后不发第二个的 keep-alive 连接会永久占住线程。实测挂 20 个连接后
+# 线程数 4 -> 24，等 12 秒不回收，只有客户端关闭才降回 4。
+# 由 --connection-timeout 配置，测试可设短值验证回收。
+DEFAULT_CONNECTION_TIMEOUT = 60.0
 # 探活与抓取端点统一免鉴权、免限流（生产惯例：/metrics 由网络策略保护，
 # 不靠 Bearer 令牌，否则 Prometheus 抓取本身会消耗限流额度并拖垮 health）
 HEALTH_PATHS = ("/v1/health", "/health", "/", "/ready", "/live",
@@ -78,6 +84,37 @@ def _auth_ok(header, key):
                                    expected.encode("latin-1"))
     except UnicodeEncodeError:
         return False
+
+
+def peer_fin(sock):
+    """非阻塞窥探对端是否 orderly shutdown（单进程/池共用唯一口径）。
+
+    仅靠 wfile.write 的 BrokenPipeError 不够——内核发送缓冲会把已关闭
+    连接的前若干次写全部收下，等 RST 抵达时 generator 可能已经跑完 n
+    个 token（幽灵生成）。MSG_PEEK 不消费数据，返回 b'' 即 FIN。
+
+    ⚠️ 一旦 socket 用 settimeout() 设了超时（连接空闲防护开启后），
+    Python 的 recv() 会走 select 等待可读，即使带 MSG_DONTWAIT 也会
+    等满 timeout 再抛 socket.timeout；实测 --connection-timeout 2 下
+    SSE 每个 token 前卡 2 秒并被误判为客户端断连，响应 200 却一个
+    事件都没有。这里临时切回 blocking 模式让 MSG_DONTWAIT 立即返回，
+    再恢复原 timeout，保证写阶段仍受空闲超时保护。
+    """
+    prev = sock.gettimeout()
+    try:
+        if prev is not None:
+            sock.setblocking(True)
+        return sock.recv(1, socket.MSG_PEEK | socket.MSG_DONTWAIT) == b""
+    except (BlockingIOError, InterruptedError):
+        return False
+    except (OSError, ValueError):
+        return True
+    finally:
+        if prev is not None:
+            try:
+                sock.settimeout(prev)
+            except OSError:
+                pass
 
 
 def _percentile(vals, q):
@@ -133,6 +170,15 @@ def _int_field(req, name, default, lo, hi, aliases=()):
 class _Handler(BaseHTTPRequestHandler):
     server_version = "ActivaMoE/0.1"
     protocol_version = "HTTP/1.1"
+
+    @property
+    def timeout(self):
+        """socketserver.StreamRequestHandler.setup() 会用它设置
+        connection.settimeout(self.timeout)。从 server 实例取值，让
+        --connection-timeout 对每个连接生效；覆盖类属性的默认值 None。
+        """
+        return getattr(self.server, "connection_timeout",
+                       DEFAULT_CONNECTION_TIMEOUT)
 
     # ---------------- 工具 ----------------
     def _cors(self):
@@ -346,6 +392,11 @@ class _Handler(BaseHTTPRequestHandler):
         self._begin()
         try:
             super().handle_one_request()
+        except socket.timeout:
+            # 空闲连接（请求行没读完 / keep-alive 一直不发新请求）到期。
+            # 这不是一个 HTTP 请求，不能计入 requests/errors，也不能
+            # 让 socketserver.handle_error 打一屏 traceback。
+            self.close_connection = True
         finally:
             self._finish_one()
 
@@ -444,13 +495,7 @@ class _Handler(BaseHTTPRequestHandler):
         跑完 n 个 token（幽灵生成）。MSG_PEEK 不消费数据、不阻塞，
         返回 b'' 即表示对端已 orderly shutdown。
         """
-        try:
-            return self.connection.recv(
-                1, socket.MSG_PEEK | socket.MSG_DONTWAIT) == b""
-        except (BlockingIOError, InterruptedError):
-            return False
-        except (OSError, ValueError):
-            return True
+        return peer_fin(self.connection)
 
     def _record(self, wall_ms, tokens=0):
         # 延迟与 token 统一在 finish() -> end_request() 里累计，避免重复
@@ -885,8 +930,9 @@ class _Handler(BaseHTTPRequestHandler):
             self.wfile.write(b"data: [DONE]\n\n")
             self.wfile.flush()
             return True, emitted
-        except (BrokenPipeError, ConnectionResetError):
-            # 客户端断连是正常现象：计为「取消」，不是服务端错误，
+        except (BrokenPipeError, ConnectionResetError, socket.timeout):
+            # 客户端断连 / 完全不读导致写超时：计为「取消」，不是服务端
+            # 错误（连接空闲超时开启后 wfile.write 也可能抛 timeout）。
             # 已发出的 token 仍要计入 total_tokens。
             self.server.note_cancelled()
             self._cancelled = True
@@ -927,7 +973,8 @@ class ActivaMoEServer(ThreadingHTTPServer):
                  join_window_ms=2.0,
                  session_ttl=600.0, session_limit=64,
                  log_json=False, shutdown_timeout=30.0,
-                 trust_proxy=False, trusted_hops=1):
+                 trust_proxy=False, trusted_hops=1,
+                 connection_timeout=DEFAULT_CONNECTION_TIMEOUT):
         super().__init__(addr, _Handler)
         from .batch import BatchEngine
         from .dynamic import DynamicBatcher
@@ -961,6 +1008,7 @@ class ActivaMoEServer(ThreadingHTTPServer):
         self.n_cancelled = 0
         self.draining = False
         self.shutdown_timeout = float(shutdown_timeout)
+        self.connection_timeout = float(connection_timeout)
         # 之前响应 id 取自 ``n_requests`` 的当前值，并发下 24 个请求只
         # 有 12 个不同 id；计数也是无锁的 += 。统一收进 counter_lock。
         self.counter_lock = threading.Lock()
@@ -1147,7 +1195,8 @@ def serve(model: ActivaMoE, host="127.0.0.1", port=8080,
           dynamic_batch=True, batch_window_ms=4.0, batch_max=32,
           scheduler="dynamic", join_window_ms=2.0,
           session_ttl=600.0, session_limit=64, log_json=False,
-          shutdown_timeout=30.0, trust_proxy=False, trusted_hops=1):
+          shutdown_timeout=30.0, trust_proxy=False, trusted_hops=1,
+          connection_timeout=DEFAULT_CONNECTION_TIMEOUT):
     srv = ActivaMoEServer((host, port), model, verbose=verbose,
                           api_key=api_key, rate_limit=rate_limit,
                           max_concurrency=max_concurrency,
@@ -1160,7 +1209,8 @@ def serve(model: ActivaMoE, host="127.0.0.1", port=8080,
                           log_json=log_json,
                           shutdown_timeout=shutdown_timeout,
                           trust_proxy=trust_proxy,
-                          trusted_hops=trusted_hops)
+                          trusted_hops=trusted_hops,
+                          connection_timeout=connection_timeout)
 
     def _stop(signum, frame):
         threading.Thread(target=srv.shutdown, daemon=True).start()

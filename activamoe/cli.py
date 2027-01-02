@@ -193,7 +193,8 @@ def cmd_serve(a):
                    shutdown_timeout=a.shutdown_timeout,
                    worker_supervisor=not a.no_worker_supervisor,
                    trust_proxy=a.trust_proxy,
-                   trusted_hops=a.trusted_proxy_hops)
+                   trusted_hops=a.trusted_proxy_hops,
+                   connection_timeout=a.connection_timeout)
         return
     m = _model(a)
     try:
@@ -208,7 +209,8 @@ def cmd_serve(a):
               session_limit=a.session_limit, log_json=log_json,
               shutdown_timeout=a.shutdown_timeout,
               trust_proxy=a.trust_proxy,
-              trusted_hops=a.trusted_proxy_hops)
+              trusted_hops=a.trusted_proxy_hops,
+              connection_timeout=a.connection_timeout)
     finally:
         m.close()
 
@@ -372,6 +374,9 @@ def build_parser():
                    help="每行一条结构化 JSON 访问日志（不含 prompt/文本）")
     s.add_argument("--shutdown-timeout", type=float, default=30.0,
                    help="SIGTERM 排空在途请求的最长等待秒数（默认 30）")
+    s.add_argument("--connection-timeout", type=float, default=60.0,
+                   help="单条 TCP 连接的读/写空闲超时秒数（默认 60，"
+                        "范围 1~600；防止慢请求行与空闲 keep-alive 占满线程）")
     s.add_argument("--no-worker-supervisor", action="store_true",
                    help="关闭池 worker 崩溃自动重启（交给外部编排器接管）")
     s.add_argument("--trust-proxy", action="store_true",
@@ -463,6 +468,10 @@ def _validate(a):
         raise ValueError("--trusted-proxy-hops 必须是 1~32 之间的整数")
     if hops != 1 and not getattr(a, "trust_proxy", False):
         raise ValueError("--trusted-proxy-hops 需配合 --trust-proxy 使用")
+    ct = getattr(a, "connection_timeout", None)
+    if ct is not None and not (1 <= ct <= 600):
+        raise ValueError(
+            f"--connection-timeout 必须是 1~600 之间的数（当前 {ct}）")
     st = getattr(a, "shutdown_timeout", None)
     if st is not None and not (0 <= st <= 3600):
         raise ValueError(

@@ -41,8 +41,9 @@ from .observability import (PROM_CONTENT_TYPE, REQUEST_ID_HEADER,
 from .client_ip import XFF_HEADER, client_ip as resolve_client_ip
 from .http_body import read_body_bytes
 from .ratelimit import SlidingWindowLimiter
-from .server import (GENERATE_PATHS, HEALTH_PATHS, INTERNAL_PROBE_HEADER,
-                     INTERNAL_TOKEN_ENV, _auth_ok,
+from .server import (DEFAULT_CONNECTION_TIMEOUT, GENERATE_PATHS,
+                     HEALTH_PATHS, INTERNAL_PROBE_HEADER,
+                     INTERNAL_TOKEN_ENV, _auth_ok, peer_fin,
                      _bool_field, _percentile)
 from .version import VERSION, LICENSE_ID
 
@@ -131,9 +132,11 @@ class _PoolState:
                  log_json=False, shutdown_timeout=30.0,
                  spawn_worker=None, supervisor_interval=0.5,
                  trust_proxy=False, trusted_hops=1,
-                 internal_token=""):
+                 internal_token="",
+                 connection_timeout=DEFAULT_CONNECTION_TIMEOUT):
         self.workers = workers
         self.internal_token = internal_token
+        self.connection_timeout = float(connection_timeout)
         self.trust_proxy = bool(trust_proxy)
         self.trusted_hops = int(trusted_hops)
         # idx -> 可重新构造该 worker 的零参工厂（保存全部启动参数）
@@ -534,6 +537,12 @@ class _PoolState:
 
 
 class _ProxyHandler(BaseHTTPRequestHandler):
+    @property
+    def timeout(self):
+        """与单进程同口径：每条 TCP 连接设读/写空闲超时。"""
+        return getattr(self.server.state, "connection_timeout",
+                       DEFAULT_CONNECTION_TIMEOUT)
+
     server_version = "ActivaMoEPool/0.3"
     protocol_version = "HTTP/1.1"
 
@@ -605,6 +614,9 @@ class _ProxyHandler(BaseHTTPRequestHandler):
         self._begin()
         try:
             super().handle_one_request()
+        except socket.timeout:
+            # 空闲连接到期：不是 HTTP 请求，不计数、不打 traceback
+            self.close_connection = True
         finally:
             self._finish_one()
 
@@ -653,13 +665,7 @@ class _ProxyHandler(BaseHTTPRequestHandler):
 
     def _peer_closed(self):
         """与单进程同口径：窥探客户端 FIN，及时取消上游 worker 生成。"""
-        try:
-            return self.connection.recv(
-                1, socket.MSG_PEEK | socket.MSG_DONTWAIT) == b""
-        except (BlockingIOError, InterruptedError):
-            return False
-        except (OSError, ValueError):
-            return True
+        return peer_fin(self.connection)
 
     def _cors(self):
         self.send_header("Access-Control-Allow-Origin", "*")
@@ -840,7 +846,10 @@ class _ProxyHandler(BaseHTTPRequestHandler):
                         self.emitted_tokens += 1
                     self.wfile.write(line)
                     self.wfile.flush()
-            except (BrokenPipeError, ConnectionResetError):
+            except (BrokenPipeError, ConnectionResetError,
+                    socket.timeout):
+                # 客户端不读导致 wfile.write 触发连接空闲超时，
+                # 与断连同属取消，不该抬高 errors_total。
                 self.server.state.note_cancelled()
                 self._cancelled = True
             data = b""
@@ -1239,6 +1248,10 @@ class _PoolServer(ThreadingHTTPServer):
         self.state = state
         self.verbose = verbose
 
+    @property
+    def connection_timeout(self):
+        return self.state.connection_timeout
+
     def shutdown(self):
         """关服务前先停 supervisor 与 worker，避免留下子进程。
 
@@ -1269,7 +1282,8 @@ def serve_pool(model_dir, backend="mmap", budget=1.0, workers=2,
                join_window_ms=2.0,
                session_ttl=600.0, session_limit=64, log_json=False,
                shutdown_timeout=30.0, worker_supervisor=True,
-               trust_proxy=False, trusted_hops=1):
+               trust_proxy=False, trusted_hops=1,
+               connection_timeout=DEFAULT_CONNECTION_TIMEOUT):
     assert workers >= 1, "workers 至少 1"
     # master -> worker 内部调用的一次性身份：worker 只认这个 token，
     # 客户端即便猜到头名也无法把自己的业务请求从指标里消掉。
@@ -1295,7 +1309,8 @@ def serve_pool(model_dir, backend="mmap", budget=1.0, workers=2,
                        spawn_worker=(spawn if worker_supervisor else None),
                        trust_proxy=trust_proxy,
                        trusted_hops=trusted_hops,
-                       internal_token=internal_token)
+                       internal_token=internal_token,
+                       connection_timeout=connection_timeout)
     state.verbose = verbose
     srv = _PoolServer((host, port), state, verbose=verbose)
     state.start_supervisor()
