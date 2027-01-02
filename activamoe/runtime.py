@@ -742,12 +742,29 @@ class ActivaMoE:
     def generate(self, prompt: str, max_new_tokens: int = 16,
                  temperature: float = 0.0, seed: int = 0,
                  sampling: SamplingParams | None = None,
-                 stop: StopCondition | None = None) -> Generation:
+                 stop: StopCondition | None = None,
+                 on_step=None) -> Generation:
+        """``on_step(step, [token])`` 在每个 decode token 算出时实时调用。
+
+        批量流式的 strict 路径用它把单请求生成接成 SSE 事件，避免
+        「先攒完再补发」；回调抛异常（客户端断连）时显式 close
+        generator，不依赖 GC。
+        """
         t0 = time.perf_counter()
         it, done = self.stream_generate(prompt, max_new_tokens,
                                         temperature, seed,
                                         sampling=sampling, stop=stop)
-        chunks = list(it)
+        chunks = []
+        try:
+            for step, c in enumerate(it):
+                if on_step is not None:
+                    on_step(step, [c.token])
+                chunks.append(c)
+        finally:
+            try:
+                it.close()
+            except Exception:
+                pass
         toks = [c.token for c in chunks]
         pieces = [c.piece for c in chunks]
         st = done()

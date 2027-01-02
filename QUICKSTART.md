@@ -39,7 +39,7 @@ wheel 内附 `LICENSE` 全文与 `METADATA` 许可证声明（MITNC-1.0，
 
 ```bash
 activamoe --version                          # 版本号 + 许可证标识
-python -m pytest -q tests                    # 341 项标准回归（或 python -m unittest discover -s tests）
+python -m pytest -q tests                    # 348 项标准回归（或 python -m unittest discover -s tests）
 python -m activamoe.cli verify --model ./served_model
 python -m activamoe.cli selftest --model ./served_model   # 48 项真 HTTP 端到端自检
 ```
@@ -349,6 +349,19 @@ curl -s localhost:8080/metrics      # Prometheus 0.0.4 文本
   `parse_request` 成功后对 HTTP/0.9 明确回 505；400/414/431/501/505 一律
   完整 HTTP/1.1 状态行 + JSON 错误 + `Connection: close`。HTTP/1.0 客户端
   仍保持 200 兼容。由 `tests/test_malformed_request_status_line.py` 守护。
+- **批量流式 B=1 的「零步却生成了文本」**：`batch_generate` 的
+  `goes_strict = strict or B == 1` 分支完全不调用 `on_step`，实测
+  `/v1/batch_generate` 带 `stream=true` 且单条 prompt 时 SSE 一个
+  `batch.chunk` 都没有，只有 `done(steps=0, texts=["the "])` + `[DONE]`，
+  `total_tokens` 也因 `emitted=0` 漏记；池模式同样复现。现在
+  `ActivaMoE.generate` 增加可选的 `on_step(step, [token])`，在
+  `stream_generate` 迭代中**逐 token 实时**回调（回调抛断连异常可立即
+  中断生成，实测第 1 步就停、不是攒完补发），`strict` 分支在 B=1 时
+  透传；B>1 且库 API 直接带回调时按最短长度补推。修后 B=1 得到 4 个
+  chunk、`steps=4`、token 序列与非流式完全一致、total_tokens 如实入账；
+  B>=2 的批量前向路径不变。顺带把批量流式失败补齐 `_status=500` /
+  `_log_error`，与 `_stream` 同口径。由 `tests/test_batch_stream_strict.py`
+  守护。
 - 凭据优先读 `ACTIVAMOE_API_KEY` 环境变量；显式 `--api-key` 仍兼容但
   会出现在 `ps` / 容器 inspect 里，不推荐。
 - Docker / Compose / K8s 基线见 `Dockerfile`、`docker-compose.yml`、

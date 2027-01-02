@@ -182,17 +182,30 @@ class BatchEngine:
         if goes_strict:
             self.reset()
             t0 = time.perf_counter()
+            # B==1 会「自动 strict」：此前该分支完全不调用 on_step，
+            # 实测 /v1/batch_generate?stream=true 且单条 prompt 时
+            # SSE 一个 batch.chunk 都没有，只有 done(steps=0)+[DONE]，
+            # 客户端看到「零步却生成了文本」，total_tokens 也漏记。
+            # 单请求时把回调透传给 generate，是真正逐 token 实时推送。
+            step_cb = on_step if (on_step is not None and B == 1) else None
             if seeds is not None:
                 rs = []
                 for i, p in enumerate(prompts):
                     spi = SamplingParams(**{**sp.__dict__,
                                             "seed": int(seeds[i])})
                     rs.append(m.generate(p, max_new_tokens=n,
-                                         sampling=spi, stop=stop))
+                                         sampling=spi, stop=stop,
+                                         on_step=step_cb))
             else:
                 rs = [m.generate(p, max_new_tokens=n, sampling=sp,
-                                 stop=stop)
+                                 stop=stop, on_step=step_cb)
                       for p in prompts]
+            if on_step is not None and B > 1 and step_cb is None:
+                # strict 是逐个独立生成，无法给出「所有请求同步一步」的
+                # nxts；库 API 若直接这么调，按最短长度补推，保证事件
+                # 契约不缺失（HTTP 层 stream 与 strict 互斥，不走这里）。
+                for t in range(min(len(g.tokens) for g in rs)):
+                    on_step(t, [g.tokens[t] for g in rs])
             # 命中停止条件时按实际 token 数记账，不再一律按 n+1 估算
             actual = sum(len(g.tokens) + 1 for g in rs)
             self.stats["strict_steps"] += actual

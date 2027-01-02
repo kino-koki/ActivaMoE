@@ -758,6 +758,12 @@ class _Handler(BaseHTTPRequestHandler):
                 print(f"[activamoe] 批量流式生成失败: {e!r}",
                       file=sys.stderr, flush=True)
             self._note_error()
+            # 与 _stream 同口径：SSE 响应头已是 200，失败只能靠
+            # 200 里的 error 事件表达；访问日志与延迟分位必须按
+            # 实际结果标记，否则 errors_total 涨了却查不到日志行，
+            # 且 0.x ms 的失败会混进业务延迟分位。
+            self._status = 500
+            self._log_error = "批量流式生成失败"
             try:
                 self.wfile.write(("data: " + json.dumps(
                     {"error": "批量流式生成失败"}, ensure_ascii=False)
