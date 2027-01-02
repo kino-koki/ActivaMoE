@@ -781,11 +781,16 @@ class _ProxyHandler(BaseHTTPRequestHandler):
         rid = getattr(self, "_rid", None)
         if rid:
             self.send_header(REQUEST_ID_HEADER, rid)
+        self.send_header("Access-Control-Max-Age", "600")
         for k, v in (getattr(self, "_extra_headers", None) or {}).items():
             self.send_header(k, v)
 
     def _json(self, obj, code=200):
         b = json.dumps(obj, ensure_ascii=False).encode()
+        # HEAD 响应按 HTTP 语义不能有 body：客户端不读残留字节，
+        # 会污染同一 keep-alive 连接上的下一次响应解析。
+        if getattr(self, "command", None) == "HEAD":
+            b = b""
         if getattr(self, "_declared_body", False) and not getattr(
                 self, "_body_consumed", True):
             self.close_connection = True
@@ -825,6 +830,8 @@ class _ProxyHandler(BaseHTTPRequestHandler):
     def do_HEAD(self):
         """HEAD 探活：与 GET 相同的状态码，不带响应体。"""
         p = self.path.split("?")[0].rstrip("/") or "/"
+        if self._gate_common(p):
+            return
         code = 200 if p in HEALTH_PATHS else 405
         try:
             self.send_response(code)
@@ -838,6 +845,35 @@ class _ProxyHandler(BaseHTTPRequestHandler):
             self.close_connection = True
         if code >= 400:
             self.server.state.note_error()
+
+    def _gate_common(self, path, require_auth=True):
+        """do_HEAD / do_OPTIONS 与 do_GET / do_POST 共用同一套准入。
+
+        此前这两个方法完全不跑 gate：--rate-limit 2 下连发 3 个
+        HEAD /v1/models 全是 405、没有 429；OPTIONS 同理；开启
+        api_key 时也不校验；排空期仍照常响应 —— 限流/鉴权/排空
+        可被 HEAD/OPTIONS 整体绕过。
+
+        ``require_auth=False`` 仅供 CORS 预检：浏览器预检按规范
+        不带 Authorization，要求鉴权会让跨域调用全部失败。
+
+        返回 None 表示放行，否则已经写好错误响应并返回 True。
+        """
+        st = self.server.state
+        g = st.gate(path, resolve_client_ip(
+            self.headers, self.client_address[0],
+            st.trust_proxy, st.trusted_hops))
+        if g:
+            if len(g) > 2 and g[0] == 429:
+                self._extra_headers["Retry-After"] = g[2]
+            self._err(g[1], g[0])
+            return True
+        if (require_auth and st.api_key and path not in HEALTH_PATHS
+                and not _auth_ok(self.headers.get("Authorization", ""),
+                                 st.api_key)):
+            self._err("需要 Authorization: Bearer <api-key>", 401)
+            return True
+        return None
 
     def _read_body(self):
         data = read_body_bytes(self.headers, self.rfile, self.connection)
@@ -1026,6 +1062,9 @@ class _ProxyHandler(BaseHTTPRequestHandler):
         return data
 
     def do_OPTIONS(self):
+        p = self.path.split("?")[0].rstrip("/") or "/"
+        if self._gate_common(p, require_auth=False):
+            return
         self.send_response(204); self._cors()
         self.send_header("Content-Length", "0"); self.end_headers()
 

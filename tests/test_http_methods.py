@@ -85,7 +85,15 @@ class _ContractMixin:
                 self.assertEqual(code, 200, body)
 
     def test_head_non_health_is_405_with_allow(self):
+        # HEAD 现在与 GET/POST 共用准入闸门：无凭证先 401，
+        # 带凭证才是原本的 405 契约。
         code, h, body = _req("HEAD", self.base + "/v1/generate")
+        self.assertEqual(code, 401, body)
+        self.assertEqual(body, "")
+        self.assertIn("HEAD", h.get("Access-Control-Allow-Methods", ""))
+        code, h, body = _req(
+            "HEAD", self.base + "/v1/generate",
+            headers={"Authorization": f"Bearer {KEY}"})
         self.assertEqual(code, 405)
         self.assertEqual(body, "")
         self.assertIn("HEAD", h.get("Allow", ""))

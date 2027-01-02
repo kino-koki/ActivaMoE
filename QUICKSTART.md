@@ -39,7 +39,7 @@ wheel 内附 `LICENSE` 全文与 `METADATA` 许可证声明（MITNC-1.0，
 
 ```bash
 activamoe --version                          # 版本号 + 许可证标识
-python -m pytest -q tests                    # 370 项标准回归（或 python -m unittest discover -s tests）
+python -m pytest -q tests                    # 378 项标准回归（或 python -m unittest discover -s tests）
 python -m activamoe.cli verify --model ./served_model
 python -m activamoe.cli selftest --model ./served_model   # 48 项真 HTTP 端到端自检
 ```
@@ -423,6 +423,24 @@ curl -s localhost:8080/metrics      # Prometheus 0.0.4 文本
   Expect 仍是 `100 + 200` 且计数不重复。由
   `tests/test_expect_body_preflight.py` 守护（换回旧预检时该组 8 个子
   用例失败）。
+- **HEAD / OPTIONS 不得绕过准入闸门**：实测 `--rate-limit 2` 下连发 3 个
+  `HEAD /v1/models` 全是 405、没有 429；`OPTIONS` 同理；开启 api_key 时也不
+  校验，排空期也不返回 503。根因是 `do_HEAD` / `do_OPTIONS` 直接
+  `send_response` → `end_headers`，完全不跑 `_gate`，而 do_GET / do_POST 都跑，
+  前面建立的「限流唯一口径」被两个方法整体绕过。现在单进程 `_gate` 增加
+  `require_auth` 参数，池新增 `_gate_common`：HEAD 完整检查，OPTIONS
+  **免鉴权**（CORS 预检按规范不携带 Authorization，要求鉴权会让跨域调用
+  全部失败）但限流与排空照常生效。配套两处：
+  * HEAD 的错误响应按 HTTP 语义不带 body —— `_json` 在 `command == HEAD`
+    时把 body 置空、`Content-Length: 0`，否则客户端不读残留字节会污染同一
+    keep-alive 连接上的下一次响应解析；
+  * `_cors` 加 `Access-Control-Max-Age: 600`，浏览器缓存预检结果，避免每次
+    跨域请求都消耗一次限流额度。
+  修后第 3 个 HEAD → 429 带 `Retry-After` 且无 body；OPTIONS 预检在开启
+  api_key 时仍 204；HEAD 业务路径无凭证 → 401；探活路径连发 5 次不消耗额度；
+  HEAD 错误后同连接 GET 正常解析。由 `tests/test_head_options_gate.py` 守护
+  （移除 gate 时 6 项失败），`tests/test_http_methods.py` 的旧 HEAD 用例已
+  同步到新鉴权契约。
 - 凭据优先读 `ACTIVAMOE_API_KEY` 环境变量；显式 `--api-key` 仍兼容但
   会出现在 `ps` / 容器 inspect 里，不推荐。
 - Docker / Compose / K8s 基线见 `Dockerfile`、`docker-compose.yml`、

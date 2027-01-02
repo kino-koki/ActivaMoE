@@ -194,11 +194,18 @@ class _Handler(BaseHTTPRequestHandler):
         rid = getattr(self, "_rid", None)
         if rid:
             self.send_header(REQUEST_ID_HEADER, rid)
+        self.send_header("Access-Control-Max-Age", "600")
         for k, v in (getattr(self, "_extra_headers", None) or {}).items():
             self.send_header(k, v)
 
     def _json(self, obj, code=200):
         body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        # HEAD 响应按 HTTP 语义不能有 body。若 _err() 仍写一段 JSON，
+        # 客户端不会读它，残留字节会污染同一 keep-alive 连接上的下一次
+        # 响应解析。置空 body 并让 Content-Length 为 0 即可，错误码、
+        # X-Request-Id、CORS 与计数口径全部不变。
+        if getattr(self, "command", None) == "HEAD":
+            body = b""
         # 请求体没读完就回响应时，必须显式关闭连接：否则 keep-alive
         # 循环会把残留 body 当成下一条请求行解析（实测一次产生两条
         # 错误响应，是典型的 CL 请求边界混淆）。
@@ -258,6 +265,12 @@ class _Handler(BaseHTTPRequestHandler):
     def do_HEAD(self):
         """HEAD 探活：与 GET 相同的状态码，但不带响应体。"""
         p = self.path.split("?")[0].rstrip("/") or "/"
+        # 此前 HEAD 完全不跑 _gate：--rate-limit 2 下连发 3 个
+        # HEAD /v1/models 全是 405、没有 429，开了 api_key 也不校验，
+        # 排空期也不返回 503 —— 限流/鉴权可被 HEAD 整体绕过。
+        g = self._gate(p)
+        if g:
+            self._err(g[1], g[0]); return
         code = 200 if p in HEALTH_PATHS else 405
         try:
             self.send_response(code)
@@ -549,15 +562,20 @@ class _Handler(BaseHTTPRequestHandler):
             super().log_request(code, size)
 
     # ---------------- 护栏 ----------------
-    def _gate(self, path):
-        """返回 None 表示放行，否则返回 (code, message)。"""
+    def _gate(self, path, require_auth=True):
+        """返回 None 表示放行，否则返回 (code, message)。
+
+        ``require_auth=False`` 仅供 CORS 预检（OPTIONS）使用：浏览器
+        预检请求按规范不携带 Authorization，若要求鉴权会让跨域调用
+        全部失败；限流与排空检查仍照常生效。
+        """
         srv = self.server
         key = srv.api_key
         # 排空期：探活/抓取仍可访问（/ready 会报 503 摘流量），
         # 新业务请求快速失败，让在途请求独占资源尽快跑完。
         if srv.draining and path not in HEALTH_PATHS:
             return (503, "服务正在排空，请稍后重试")
-        if key and path not in HEALTH_PATHS:
+        if require_auth and key and path not in HEALTH_PATHS:
             auth = self.headers.get("Authorization", "")
             if not _auth_ok(auth, key):
                 return (401, "需要 Authorization: Bearer <api-key>")
@@ -601,6 +619,12 @@ class _Handler(BaseHTTPRequestHandler):
 
     # ---------------- 路由 ----------------
     def do_OPTIONS(self):
+        p = self.path.split("?")[0].rstrip("/") or "/"
+        # 预检免鉴权（不携带凭证），但限流与排空必须生效，否则
+        # OPTIONS 同样可以无限绕过速率限制。
+        g = self._gate(p, require_auth=False)
+        if g:
+            self._err(g[1], g[0]); return
         self.send_response(204)
         self._cors()
         self.send_header("Content-Length", "0")
