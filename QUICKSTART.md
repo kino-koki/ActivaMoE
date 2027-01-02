@@ -39,7 +39,7 @@ wheel 内附 `LICENSE` 全文与 `METADATA` 许可证声明（MITNC-1.0，
 
 ```bash
 activamoe --version                          # 版本号 + 许可证标识
-python -m pytest -q tests                    # 304 项标准回归（或 python -m unittest discover -s tests）
+python -m pytest -q tests                    # 313 项标准回归（或 python -m unittest discover -s tests）
 python -m activamoe.cli verify --model ./served_model
 python -m activamoe.cli selftest --model ./served_model   # 48 项真 HTTP 端到端自检
 ```
@@ -282,6 +282,16 @@ curl -s localhost:8080/metrics      # Prometheus 0.0.4 文本
   临时切回 blocking 模式窥探再恢复 timeout，单进程与池共用唯一口径；
   SSE 写超时归入取消而非错误。
   由 `tests/test_connection_idle_timeout.py` 守护。
+- **请求定界头歧义（CL/CL、TE/TE）**：`email.message.get()` 只返回第一个
+  同名头，前端代理若取最后一个就是经典 CL/CL 走私。实测双 `Content-Length`
+  (5,9) 被静默按 5 处理；(9,5) 则让服务端按 9 读而客户端只发 5 字节，
+  线程白等 30 秒无响应；`Transfer-Encoding: identity` + `chunked` 双头时
+  只看到 identity，chunked 被忽略，又退化成「请求体静默丢弃、200 用默认
+  参数生成」；HTTP/1.1 不带 Host 标准库也不校验直接 200。现在两个 handler
+  在 `parse_request` 后统一过 `check_framing`，重复不同值 CL / 重复 TE /
+  非 identity TE+CL / HTTP/1.1 缺 Host 一律 400 + `Connection: close`；
+  RFC 7230 允许的「重复且完全相同的 CL」与 `identity` TE+CL 仍按历史
+  契约正常处理。由 `tests/test_header_framing.py` 守护。
 - 凭据优先读 `ACTIVAMOE_API_KEY` 环境变量；显式 `--api-key` 仍兼容但
   会出现在 `ps` / 容器 inspect 里，不推荐。
 - Docker / Compose / K8s 基线见 `Dockerfile`、`docker-compose.yml`、

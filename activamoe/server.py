@@ -45,7 +45,7 @@ from .observability import (PROM_CONTENT_TYPE, REQUEST_ID_HEADER,
                             JsonAccessLogger, normalize_request_id,
                             render_prometheus)
 from .client_ip import client_ip as resolve_client_ip
-from .http_body import read_body_bytes
+from .http_body import BodyError, check_framing, read_body_bytes
 from .ratelimit import SlidingWindowLimiter
 from .runtime import ActivaMoE
 from .sampling import SamplingParams
@@ -351,6 +351,16 @@ class _Handler(BaseHTTPRequestHandler):
             self._start_request()
             if ok:
                 self._late_init()
+                # 请求定界头必须全局一致：重复 CL/TE、CL+TE 歧义、
+                # HTTP/1.1 缺 Host 都是代理与服务端解释不一致的走私面。
+                # 在 parse_request 阶段就拒绝，且强制断连（body 未消费）。
+                try:
+                    check_framing(self.headers,
+                                  getattr(self, "request_version", None))
+                except BodyError as e:
+                    self.close_connection = True
+                    self._err(e, 400)
+                    return False
         return ok
 
     def _late_init(self):

@@ -26,22 +26,62 @@ class BodyError(ValueError):
     """请求体边界/格式错误；调用方应关闭连接。"""
 
 
-def check_transfer_encoding(headers):
-    te = (headers.get("Transfer-Encoding") or "").strip()
+def _all(headers, name):
+    """取某个头的全部出现值（email.message.Message.get_all）。"""
+    getter = getattr(headers, "get_all", None)
+    if getter is not None:
+        return [str(v).strip() for v in (getter(name) or [])]
+    v = headers.get(name)
+    return [] if v is None else [str(v).strip()]
+
+
+def check_framing(headers, request_version=None):
+    """校验请求定界相关的头，拒绝一切可被代理/服务端解释不一致的形态。
+
+    实测过的真实问题：
+    * 两个 Content-Length 头（5 和 9）：email.message.get() 只返回第一个，
+      前端代理若取最后一个就是经典 CL/CL 请求走私；双 CL(9,5) 还会让
+      服务端按 9 读、客户端只发 5 字节，线程白等 30 秒。
+      仅当所有重复值完全一致时才按单值处理（RFC 7230 允许合并）。
+    * 两个 Transfer-Encoding 头（identity + chunked）：get() 只看到
+      identity，chunked 被完全忽略，又退化成「chunked 请求体被静默丢弃、
+      返回 200 用默认参数生成」。
+    * HTTP/1.1 缺 Host：标准库 BaseHTTPRequestHandler 不校验，直接 200。
+
+    返回规范化的 Content-Length 整数，供 read_body_bytes 复用。
+    """
+    cls = _all(headers, "Content-Length")
+    tes = _all(headers, "Transfer-Encoding")
+    if len(set(cls)) > 1:
+        raise BodyError("重复的 Content-Length 且取值不一致")
+    if len(tes) > 1:
+        raise BodyError("重复的 Transfer-Encoding")
+    te = tes[0] if tes else ""
     if te and te.lower() != "identity":
-        if headers.get("Content-Length") is not None:
+        if cls:
             raise BodyError("Content-Length 与 Transfer-Encoding 不能同时存在")
         raise BodyError(
             f"不支持 Transfer-Encoding: {te}，请使用 Content-Length")
+    # identity 表示「无传输编码」，与 Content-Length 并存不产生定界歧义，
+    # 保持历史契约（旧版 check_transfer_encoding 即如此）。
+    if request_version and str(request_version).upper() == "HTTP/1.1" \
+            and not _all(headers, "Host"):
+        raise BodyError("HTTP/1.1 请求必须带 Host 头")
+    try:
+        n = int(cls[0]) if cls and cls[0] else 0
+    except (TypeError, ValueError):
+        raise BodyError("Content-Length 必须是非负整数") from None
+    return n
+
+
+def check_transfer_encoding(headers):
+    """兼容旧调用名：只做 framing 头校验，返回规范化 CL。"""
+    return check_framing(headers)
 
 
 def read_body_bytes(headers, rfile, connection):
     """读取并返回请求体字节；失败抛 BodyError。"""
-    check_transfer_encoding(headers)
-    try:
-        n = int(headers.get("Content-Length", "0") or 0)
-    except (TypeError, ValueError):
-        raise BodyError("Content-Length 必须是非负整数") from None
+    n = check_framing(headers)
     if n < 0:
         raise BodyError("Content-Length 不能为负")
     if n == 0:

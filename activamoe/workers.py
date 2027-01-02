@@ -39,7 +39,7 @@ from .observability import (PROM_CONTENT_TYPE, REQUEST_ID_HEADER,
                             JsonAccessLogger, normalize_request_id,
                             render_prometheus)
 from .client_ip import XFF_HEADER, client_ip as resolve_client_ip
-from .http_body import read_body_bytes
+from .http_body import BodyError, check_framing, read_body_bytes
 from .ratelimit import SlidingWindowLimiter
 from .server import (DEFAULT_CONNECTION_TIMEOUT, GENERATE_PATHS,
                      HEALTH_PATHS, INTERNAL_PROBE_HEADER,
@@ -582,6 +582,13 @@ class _ProxyHandler(BaseHTTPRequestHandler):
             self._start_request()
             if ok:
                 self._late_init()
+                try:
+                    check_framing(self.headers,
+                                  getattr(self, "request_version", None))
+                except BodyError as e:
+                    self.close_connection = True
+                    self._err(e, 400)
+                    return False
         return ok
 
     def _late_init(self):
